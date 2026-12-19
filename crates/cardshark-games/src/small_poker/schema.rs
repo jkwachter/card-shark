@@ -115,9 +115,10 @@ pub fn leduc() -> &'static Schema {
                 ),
                 rule(
                     "There are two betting rounds, in which the players take turns. Without a \
-                     bet to answer, a player checks, which costs nothing, or bets. A bet is \
-                     answered with a fold, which gives up, with a call, which pays as much as \
-                     the other player has paid, or with a raise, which pays that and more.",
+                     bet to answer, a player checks, which costs nothing, or bets. A bet or \
+                     raise is answered with a fold, which gives up, with a call, which adds what \
+                     is missing to match the other player, or, while the limit allows, with a \
+                     raise, which matches and adds more.",
                     southey_at(
                         "p. 2, section 2, on betting, where a check is a call of nothing, and \
                          \"Leduc Hold 'Em\"",
