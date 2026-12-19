@@ -47,9 +47,12 @@ impl DeckBuilder {
 
     /// Adds a card type. The order of these calls becomes the numbering.
     ///
+    /// The name and the code of `label` must belong to this card type alone;
+    /// its symbol may be shared. See [`Label`].
+    ///
     /// `values` holds pairs of an attribute and the name, symbol or code of
     /// its value. Attributes that the card does not have are left out.
-    pub fn card(&mut self, label: Label, copies: u16, values: &[(&str, &str)]) -> &mut Self {
+    pub fn card(&mut self, label: Label, copies: usize, values: &[(&str, &str)]) -> &mut Self {
         self.cards.push(CardEntry {
             data: CardData { label, copies },
             values: values
@@ -79,11 +82,7 @@ impl DeckBuilder {
             attributes: self.attributes.clone(),
             cards: self.cards.iter().map(|card| card.data.clone()).collect(),
             values,
-            card_count: self
-                .cards
-                .iter()
-                .map(|card| usize::from(card.data.copies))
-                .sum(),
+            card_count: self.cards.iter().map(|card| card.data.copies).sum(),
         })
     }
 
@@ -122,6 +121,7 @@ impl DeckBuilder {
             check_labels(
                 &format!("{name:?} value"),
                 attribute.values.iter(),
+                false,
                 problems,
             );
         }
@@ -132,12 +132,20 @@ impl DeckBuilder {
             problems.push("the deck has no cards".to_owned());
         }
         check_count("card types", self.cards.len(), problems);
-        check_labels("card", self.cards.iter().map(|c| &c.data.label), problems);
+        let labels = self.cards.iter().map(|card| &card.data.label);
+        check_labels("card", labels, true, problems);
+        // Keeps the number of all cards below 2^32.
+        let limit = usize::from(u16::MAX);
         for (i, card) in self.cards.iter().enumerate() {
-            if card.data.copies == 0 {
+            let (name, copies) = (card.data.label.name(), card.data.copies);
+            if copies == 0 {
                 problems.push(format!(
-                    "card {i} ({:?}) has 0 copies; leave it out instead",
-                    card.data.label.name()
+                    "card {i} ({name:?}) has 0 copies; leave it out instead"
+                ));
+            }
+            if copies > limit {
+                problems.push(format!(
+                    "card {i} ({name:?}) has {copies} copies; the limit is {limit}"
                 ));
             }
         }

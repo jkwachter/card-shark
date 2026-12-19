@@ -42,14 +42,15 @@ const SUITS: [(&str, &str, &str); 4] = [
     ("spades", "♠", "s"),
 ];
 
-/// The French deck of 52 cards, without jokers.
+/// The French deck of 52 cards, without jokers. Always version 1; a later
+/// version gets a function of its own.
 ///
 /// Attributes: `rank`, from 2 to ace, and `suit`.
 pub fn french_52() -> Deck {
     ranks_and_suits("french-52", &RANKS, &SUITS)
 }
 
-/// The deck of Kuhn poker: jack, queen and king.
+/// The deck of Kuhn poker: jack, queen and king. Always version 1.
 ///
 /// Attribute: `rank`. These cards have no suit, because the game has
 /// just three cards that differ in strength (Kuhn 1950).
@@ -64,7 +65,7 @@ pub fn kuhn_3() -> Deck {
 }
 
 /// The deck of Leduc hold'em: jack, queen and king in two suits (Southey et
-/// al. 2005).
+/// al. 2005). Always version 1.
 ///
 /// Attributes: `rank` and `suit`. The paper speaks of two suits with three cards
 /// each and names none of them; hearts and spades are our choice.

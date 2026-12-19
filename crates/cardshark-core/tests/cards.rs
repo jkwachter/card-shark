@@ -62,6 +62,15 @@ fn zero_copies_are_refused() {
 }
 
 #[test]
+fn too_many_copies_are_refused() {
+    assert!(valid().card(label("z"), 65_535, &[]).build().is_ok());
+    assert_refused(
+        valid().card(label("z"), 65_536, &[]),
+        &["card 2 (\"z\") has 65536 copies; the limit is 65535"],
+    );
+}
+
+#[test]
 fn unusable_texts_are_refused() {
     for name in ["", " a", "a ", "a\nb"] {
         assert_refused(
@@ -91,16 +100,64 @@ fn unusable_texts_are_refused() {
 }
 
 #[test]
-fn a_text_never_stands_for_two_cards() {
-    // The new card's name is the old card's code, and so on: every text can be
-    // used to look a card up, so a clash between any two of them counts.
-    assert_refused(
-        valid().card(Label::new("x", "R1", "red"), 1, &[]),
-        &[
-            "card 2: the text \"x\" already belongs to card 1",
-            "card 2: the text \"R1\" already belongs to card 0",
-        ],
+fn a_name_or_code_never_stands_for_two_cards() {
+    // `valid` has the cards (red one, R1, r1) and (star, *, x). A clash counts
+    // whatever the text is on the other card, also if it is its symbol.
+    for (label, text, owner) in [
+        (Label::new("red one", "n", "n"), "red one", 0),
+        (Label::new("n", "n", "r1"), "r1", 0),
+        (Label::new("x", "n", "m"), "x", 1),
+        (Label::new("n", "x", "n"), "x", 1),
+        (Label::new("*", "n", "n"), "*", 1),
+        (Label::new("n", "n", "*"), "*", 1),
+    ] {
+        let problem = format!("card 2: the text {text:?} already belongs to card {owner}");
+        assert_refused(valid().card(label, 1, &[]), &[&problem]);
+    }
+}
+
+#[test]
+fn cards_that_look_alike_may_share_a_symbol() {
+    let deck = valid()
+        .card(Label::new("second star", "*", "y"), 1, &[])
+        .build()
+        .unwrap();
+    for (text, index) in [("star", 1), ("x", 1), ("second star", 2), ("y", 2)] {
+        assert_eq!(deck.parse(text).unwrap().index(), index);
+    }
+    assert_eq!(
+        deck.parse("*").unwrap_err().to_string(),
+        "several cards of deck \"test-deck\" have the symbol \"*\"; \
+         expected one of their codes: x y"
     );
+}
+
+#[test]
+fn attribute_values_that_look_alike_are_refused() {
+    let dots = [Label::new("red", "●", "r"), Label::new("blue", "●", "b")];
+    assert_refused(
+        valid().attribute("dot", dots),
+        &["\"dot\" value 1: the text \"●\" already belongs to \"dot\" value 0"],
+    );
+}
+
+#[test]
+fn spelling_is_exact_down_to_capital_letters() {
+    let pair = || [label("c1"), label("C1")];
+    let mut builder = Deck::builder("case", 1);
+    builder.attribute("kind", pair());
+    for label in pair() {
+        builder.card(label, 1, &[]);
+    }
+    let deck = builder.build().unwrap();
+    let kind = deck.attribute_named("kind").unwrap();
+    for (i, code) in ["c1", "C1"].into_iter().enumerate() {
+        assert_eq!(deck.parse(code).unwrap().index(), i);
+        assert_eq!(deck.value_named(kind, code).unwrap().index(), i);
+    }
+    // Without a twin, the wrong case is unknown, not corrected.
+    assert!(valid().build().unwrap().parse("X").is_err());
+    assert_eq!(deck.attribute_named("Kind"), None);
 }
 
 #[test]

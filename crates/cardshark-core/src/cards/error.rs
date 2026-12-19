@@ -27,23 +27,34 @@ impl fmt::Display for DeckError {
 
 impl Error for DeckError {}
 
-/// A text that names no card of the deck.
+/// A text that does not stand for exactly one card type of the deck.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnknownCard {
+pub struct ParseCardError {
     pub(super) text: String,
     pub(super) deck: String,
+    /// Whether the text is the symbol of several card types.
+    pub(super) ambiguous: bool,
+    /// The codes to choose from.
     pub(super) codes: String,
 }
 
-impl fmt::Display for UnknownCard {
+impl fmt::Display for ParseCardError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{:?} is no card of deck {:?}; expected the name, symbol or code of one, \
-             in exact spelling. Codes: {}",
-            self.text, self.deck, self.codes
-        )
+        let (text, deck, codes) = (&self.text, &self.deck, &self.codes);
+        if self.ambiguous {
+            write!(
+                f,
+                "several cards of deck {deck:?} have the symbol {text:?}; \
+                 expected one of their codes: {codes}"
+            )
+        } else {
+            write!(
+                f,
+                "{text:?} is no card of deck {deck:?}; expected the name, symbol or \
+                 code of one, in exact spelling. Codes: {codes}"
+            )
+        }
     }
 }
 
-impl Error for UnknownCard {}
+impl Error for ParseCardError {}

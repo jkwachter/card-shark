@@ -220,7 +220,7 @@ fn mahjong_set() {
             builder.card(label, 4, &[("suit", suit), ("number", &number)]);
         }
     }
-    let others: [(&str, &Texts, u16); 4] = [
+    let others: [(&str, &Texts, usize); 4] = [
         ("wind", &winds, 4),
         ("dragon", &dragons, 4),
         ("flower", &flowers, 1),

@@ -1,4 +1,4 @@
-use super::{DeckBuilder, Label, UnknownCard};
+use super::{DeckBuilder, Label, ParseCardError};
 
 /// One kind of card in a [`Deck`], as a small number.
 ///
@@ -27,9 +27,11 @@ impl Attribute {
 
 /// One value of an [`Attribute`].
 ///
-/// Values of different attributes are never equal. Within an attribute, the
-/// order is the one in which the deck lists the values. Whether that order
-/// means anything is for the game to say.
+/// Values of different attributes are never equal, even if both attributes list
+/// the same values, as the two ends of a domino do. Compare those by
+/// [`index`](Value::index). Within an attribute, the order is the one in which
+/// the deck lists the values. Whether that order means anything is for the game
+/// to say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Value {
     pub(super) attribute: Attribute,
@@ -57,7 +59,7 @@ pub(super) struct AttributeData {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CardData {
     pub(super) label: Label,
-    pub(super) copies: u16,
+    pub(super) copies: usize,
 }
 
 /// The definition of a deck. It never changes after it is built.
@@ -129,7 +131,7 @@ impl Deck {
 
     /// How many copies of this card type the deck holds. At least 1.
     pub fn copies(&self, card: CardType) -> usize {
-        usize::from(self.cards[card.index()].copies)
+        self.cards[card.index()].copies
     }
 
     /// How this card type is written.
@@ -137,28 +139,35 @@ impl Deck {
         &self.cards[card.index()].label
     }
 
-    /// Finds a card type by its name, symbol or code, in exact spelling.
-    pub fn parse(&self, text: &str) -> Result<CardType, UnknownCard> {
-        self.card_types()
-            .find(|&card| self.label(card).matches(text))
-            .ok_or_else(|| UnknownCard {
-                text: text.to_owned(),
-                deck: self.id.clone(),
-                codes: self.some_codes(),
-            })
+    /// Finds a card type by its name, symbol or code, in exact spelling,
+    /// capital letters included. A name or a code always leads to one card
+    /// type. A symbol that several card types share is refused, not guessed.
+    pub fn parse(&self, text: &str) -> Result<CardType, ParseCardError> {
+        let mut matching = self
+            .card_types()
+            .filter(|&card| self.label(card).matches(text));
+        let error = |ambiguous, codes| ParseCardError {
+            text: text.to_owned(),
+            deck: self.id.clone(),
+            ambiguous,
+            codes,
+        };
+        match (matching.next(), matching.next()) {
+            (Some(card), None) => Ok(card),
+            (None, _) => Err(error(false, self.some_codes(|_| true))),
+            (Some(_), Some(_)) => Err(error(true, self.some_codes(|label| label.matches(text)))),
+        }
     }
 
-    /// The codes of all card types, or of the first ones in a very large deck.
-    fn some_codes(&self) -> String {
+    /// The codes of the chosen card types, or of the first ones if there are
+    /// very many.
+    fn some_codes(&self, chosen: impl Fn(&Label) -> bool) -> String {
         const SHOWN: usize = 100;
-        let codes: Vec<_> = self
-            .card_types()
-            .take(SHOWN)
-            .map(|card| self.label(card).code())
-            .collect();
-        let mut text = codes.join(" ");
-        if self.type_count() > SHOWN {
-            text.push_str(&format!(" and {} more", self.type_count() - SHOWN));
+        let labels = self.cards.iter().map(|card| &card.label);
+        let codes: Vec<_> = labels.filter(|l| chosen(l)).map(Label::code).collect();
+        let mut text = codes[..codes.len().min(SHOWN)].join(" ");
+        if codes.len() > SHOWN {
+            text.push_str(&format!(" and {} more", codes.len() - SHOWN));
         }
         text
     }

@@ -45,9 +45,15 @@ fn check_texts(deck: &Deck) {
         let label = deck.label(card);
         assert!(!label.name().is_empty());
         assert!(names.insert(label.name()), "{} twice", label.name());
-        for text in [label.name(), label.symbol(), label.code()] {
-            assert_eq!(deck.parse(text), Ok(card));
-        }
+        assert_eq!(deck.parse(label.name()), Ok(card));
+        assert_eq!(deck.parse(label.code()), Ok(card));
+        // A symbol is read back unless another card looks the same.
+        let alike = deck
+            .card_types()
+            .filter(|&c| deck.label(c).symbol() == label.symbol())
+            .count();
+        let expected = (alike == 1).then_some(card);
+        assert_eq!(deck.parse(label.symbol()).ok(), expected);
     }
     // A hand written as codes can be read back, copies included.
     let written: Vec<_> = deck.cards().map(|card| deck.label(card).code()).collect();

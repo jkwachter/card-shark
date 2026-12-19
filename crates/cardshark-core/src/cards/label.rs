@@ -1,6 +1,15 @@
 use std::collections::HashMap;
 
 /// How a card or an attribute value is written.
+///
+/// Name and code identify: within a deck, no two card types share one, and
+/// within an attribute, no two values do. The symbol repeats what is printed,
+/// so card types that look alike may have the same one, such as two jokers with
+/// one picture. It may not equal the name or code of another card type, because
+/// that name or code would then no longer be clear.
+///
+/// The symbols of an attribute's values must all differ. They tell cards apart
+/// for someone who cannot see colours.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Label {
     name: String,
@@ -13,7 +22,8 @@ impl Label {
     /// checks it.
     ///
     /// - `name` is the full name, to be read aloud.
-    /// - `symbol` is what stands on the card. It has no white space.
+    /// - `symbol` is what stands on the card, in short. It has no white space
+    ///   and is never empty: a card without print needs a stand-in, such as "□".
     /// - `code` is for typing and for files: printable ASCII without spaces,
     ///   so that a list of codes can be separated by spaces. One letter is
     ///   usual for a value, but longer codes are allowed.
@@ -34,7 +44,7 @@ impl Label {
         &self.name
     }
 
-    /// What stands on the card.
+    /// What stands on the card, in short. Another card type may have the same.
     pub fn symbol(&self) -> &str {
         &self.symbol
     }
@@ -51,16 +61,21 @@ impl Label {
     fn texts(&self) -> [&str; 3] {
         [&self.name, &self.symbol, &self.code]
     }
+
+    fn identified_by(&self, text: &str) -> bool {
+        self.name == text || self.code == text
+    }
 }
 
 /// Reports every label that cannot be written or read back. `what` names the
-/// kind of thing that is labelled.
+/// kind of thing that is labelled. With `look_alikes`, symbols may repeat.
 pub(super) fn check_labels<'a>(
     what: &str,
     labels: impl Iterator<Item = &'a Label>,
+    look_alikes: bool,
     problems: &mut Vec<String>,
 ) {
-    let mut seen: HashMap<&str, usize> = HashMap::new();
+    let mut seen: HashMap<&str, (usize, &Label)> = HashMap::new();
     for (i, label) in labels.enumerate() {
         if label.name.is_empty()
             || label.name.trim() != label.name
@@ -89,11 +104,12 @@ pub(super) fn check_labels<'a>(
             ));
         }
         // One label may use the same text twice, for example as symbol and
-        // code. Two labels may not share any, or reading it back would be a guess.
+        // code. A text shared by two labels may not identify either of them.
         let mut reported = None;
         for text in label.texts() {
-            let first = *seen.entry(text).or_insert(i);
-            if first != i && reported != Some(text) {
+            let (first, owner) = *seen.entry(text).or_insert((i, label));
+            let only_symbols = !owner.identified_by(text) && !label.identified_by(text);
+            if first != i && !(look_alikes && only_symbols) && reported != Some(text) {
                 problems.push(format!(
                     "{what} {i}: the text {text:?} already belongs to {what} {first}"
                 ));

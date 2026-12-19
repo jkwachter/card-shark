@@ -51,15 +51,44 @@ fn cards_are_called_by_their_usual_names() {
             "king of spades"
         ]
     );
+
+    // Written out once more, so that a slip in the definition is noticed.
+    let ranks = "two three four five six seven eight nine ten jack queen king ace";
+    let ranks = ranks
+        .split(' ')
+        .zip("2 3 4 5 6 7 8 9 10 J Q K A".split(' '));
+    let suits = [
+        ("clubs", "♣"),
+        ("diamonds", "♦"),
+        ("hearts", "♥"),
+        ("spades", "♠"),
+    ];
     let deck = french_52();
-    for (code, symbol, name) in [
-        ("2c", "2♣", "two of clubs"),
-        ("Td", "10♦", "ten of diamonds"),
-        ("Qs", "Q♠", "queen of spades"),
-        ("Ah", "A♥", "ace of hearts"),
-    ] {
-        let label = deck.label(deck.parse(code).unwrap());
-        assert_eq!((label.symbol(), label.name()), (symbol, name));
+    let mut cards = deck.card_types();
+    for (rank, rank_symbol) in ranks {
+        for (suit, suit_symbol) in suits {
+            let label = deck.label(cards.next().unwrap());
+            assert_eq!(label.name(), format!("{rank} of {suit}"));
+            assert_eq!(label.symbol(), format!("{rank_symbol}{suit_symbol}"));
+        }
+    }
+    assert_eq!(cards.next(), None);
+}
+
+/// With the test above, this also fixes the names and symbols of the values.
+#[test]
+fn values_are_called_what_the_cards_say() {
+    for deck in [french_52(), kuhn_3(), leduc_6()] {
+        for card in deck.card_types() {
+            let labels: Vec<_> = deck
+                .attributes()
+                .map(|a| deck.value_label(deck.value(card, a).unwrap()))
+                .collect();
+            let names: Vec<_> = labels.iter().map(|label| label.name()).collect();
+            let symbols: String = labels.iter().map(|label| label.symbol()).collect();
+            assert_eq!(deck.label(card).name(), names.join(" of "));
+            assert_eq!(deck.label(card).symbol(), symbols);
+        }
     }
 }
 

@@ -13,7 +13,8 @@
 //!   none, and "none" is never a value in disguise. If a card can show two
 //!   values of one kind, as a domino does, the deck defines two attributes.
 //! - A [`Label`] is how a card or a value is written: a name to read aloud, a
-//!   symbol, and a short ASCII code.
+//!   symbol, and a short ASCII code. Cards that look alike may share a symbol,
+//!   but never a name or a code.
 //!
 //! A deck says what is printed on a card, never what the card is worth. That
 //! is the game's business.
@@ -67,5 +68,5 @@ mod label;
 
 pub use builder::DeckBuilder;
 pub use deck::{Attribute, CardType, Deck, Value};
-pub use error::{DeckError, UnknownCard};
+pub use error::{DeckError, ParseCardError};
 pub use label::Label;
