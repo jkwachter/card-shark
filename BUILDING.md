@@ -17,6 +17,21 @@ python ci/check.py
 
 This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
 
+`PASSED` means no more than this list says. These things stay green:
+
+- **Code for the other system.** The container does not compile Windows-only code, and Windows does not compile Linux-only code. This is why a review needs `--both`.
+- **Code behind a Cargo feature,** even if it does not compile. There is no feature yet.
+- **A `.rs` file that no `mod` line names,** with its tests.
+- **An example that panics** when somebody runs it. Examples are only compiled.
+- **A cast in code that exists only in release builds.** Lint looks at the debug build.
+- **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
+- **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
+- **A broken link in the documentation.**
+- **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
+- **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
+
+An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
+
 `--native` needs Python 3.11 or newer and exactly the Rust version of the container.
 
 ## How fast is it?
@@ -51,16 +66,21 @@ python ci/container.py cargo build --workspace --locked
 python ci/container.py cargo test --workspace --locked
 ```
 
-`ci/container.py` runs any command in the container. The first call builds the image, which downloads about 1 GB and takes 2.7 GB on disk. A later call builds it again only if a pinned version changed.
+`ci/container.py` runs any command in the container. The first call builds the image, which downloads about 1 GB and takes 2.7 GB on disk. A later call builds it again if the Rust version, `ci/Dockerfile` or `ci/tools.txt` changed.
 
 - **Your source folder** is mounted, so edits count at once, and a command that changes files changes yours.
-- **Build output** goes to a Docker volume, one for each checkout, named `cardshark-target-...`. Downloaded crates are kept in `cardshark-cargo-registry`.
+- **Build output** goes to a Docker volume, one for each checkout, named `cardshark-target-...`. Downloaded crates are kept in `cardshark-cargo-home`, which all checkouts share.
+- **Upper and lower case:** on Windows and macOS, the container sees your folder as the system does, which ignores case. `mod cards;` with a file `Cards.rs` builds there and fails on Linux. Write the names of Rust files in lower case.
+- **Git** does not work in the container if your checkout is a Git worktree. Ask it on your computer.
+- **In Git Bash,** absolute paths in the command are changed (`/target` becomes a Windows path); write `//target`. Variables set on your computer do not reach the container.
 
-When you delete a checkout, delete its volume too. The first command lists the names:
+When you delete a checkout, delete its volume too. Otherwise another checkout at the same place could run its old output. Images of earlier versions also stay until you delete them:
 
 ```
 docker volume ls --filter name=cardshark-target
 docker volume rm <name>
+docker images cardshark-build
+docker rmi <image>
 ```
 
 The container is for x86-64. It is the oldest Linux our packages support, manylinux 2_28.

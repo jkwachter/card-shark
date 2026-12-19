@@ -20,10 +20,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 sys.dont_write_bytecode = True
+from container import pinned_rust  # noqa: E402
 
 # Overflow checks do not see a cast that cuts a number short, so Clippy refuses it.
 CASTS = ["cast_possible_truncation", "cast_sign_loss", "cast_possible_wrap"]
-CLIPPY = ["-D", "warnings", *(word for lint in CASTS for word in ("-D", f"clippy::{lint}"))]
+# An exception to a rule must say why.
+CLIPPY = ["-D", "warnings", "-D", "clippy::allow_attributes_without_reason", *(word for lint in CASTS for word in ("-D", f"clippy::{lint}"))]
 STEPS = [
     ("crate rules, self-test", [sys.executable, "ci/test_crate_rules.py"]),
     ("crate rules", None),
@@ -40,10 +42,10 @@ HINTS = {
 
 
 def wrong_rust() -> str | None:
-    manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    wanted = re.search(r'^rust-version = "(.*)"$', manifest, re.M).group(1)
+    wanted = pinned_rust()
     try:
-        answer = subprocess.run(["rustc", "--version"], capture_output=True, text=True, cwd=ROOT).stdout
+        done = subprocess.run(["rustc", "--version"], capture_output=True, text=True, cwd=ROOT)
+        answer = done.stdout or done.stderr
     except FileNotFoundError:
         answer = "no Rust"
     if answer.split()[1:2] != [wanted]:
@@ -93,7 +95,8 @@ def check_here(place: str) -> int:
                 if tests:
                     cause = ", ".join(tests) + (f". {HINTS[name]}" if name in HINTS else "")
                 else:
-                    cause = HINTS["format"] if name == "format" else first_complaint(done.stdout)
+                    badly_formatted = name == "format" and not re.search(r"^error", done.stdout, re.M)
+                    cause = HINTS["format"] if badly_formatted else first_complaint(done.stdout)
                 return failed(name, cause, done.stdout)
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
@@ -101,6 +104,16 @@ def check_here(place: str) -> int:
         print(f"  ok  {name:24} {time.perf_counter() - began:6.1f} s{note}", flush=True)
     print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s", flush=True)
     return 0
+
+
+def capital_letters(files: list[str]) -> list[str]:
+    """Rust files whose names Linux would not find.
+
+    Windows ignores case, also inside the container: `mod cards;` finds Cards.rs
+    there and nowhere else. Clippy already wants module names in lower case. Git
+    is asked, because it holds the name that others will get.
+    """
+    return [file for file in files if file.endswith(".rs") and file != file.lower()]
 
 
 def main() -> int:
@@ -118,6 +131,8 @@ def main() -> int:
 
     changes = len(git("status", "--porcelain").splitlines())
     print(f"Commit {git('rev-parse', '--short', 'HEAD')}" + (f" with {changes} uncommitted changes" if changes else ""), flush=True)
+    if found := capital_letters(git("ls-files", "--cached", "--others", "--exclude-standard").splitlines()):
+        return failed("file names", f"Linux tells upper from lower case. Use lower case in: {', '.join(found)}")
     result = 0
     if not asked.native:
         from container import main as in_container
@@ -127,6 +142,8 @@ def main() -> int:
         from machine_lock import together
 
         result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native"))
+    if not result and changes:
+        print(f"Not in the commit: {changes} changed or new files. The result holds only with them.")
     return result
 
 
