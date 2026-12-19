@@ -38,6 +38,8 @@ It runs the build 10 times, and 10 more times as a control, all in turns and on 
 
 While somebody measures, `ci/check.py` and `ci/container.py` wait, in every checkout. A measurement waits until they have finished. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits too.
 
+The same laptop can be a third slower for hours without any visible reason. The result therefore also gives the speed now, in percent of the best seen so far. Below 90%, do not read a missed limit as final, and compare two builds only within one measurement.
+
 It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state.
 
 ## Linux container

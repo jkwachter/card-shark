@@ -201,6 +201,23 @@ def calibrate() -> float:
     return sorted(times)[len(times) // 4]
 
 
+def against_best(calibration: list[float], folder: Path) -> float:
+    """Today's speed in percent of the best that earlier measurements met.
+
+    A computer can be slow for hours without any sign. Both series of one build
+    slow down alike, so only this tells that a figure is too low.
+    """
+    best = min(calibration)
+    for file in folder.glob("*.json"):
+        try:
+            earlier = json.loads(file.read_text(encoding="utf-8"))
+            if earlier["python"] == platform.python_version():
+                best = min(best, *earlier["conditions"]["calibration s"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue  # not one of ours, or from an older version of this tool
+    return best / median(calibration) * 100
+
+
 # --- The program
 
 
@@ -386,6 +403,8 @@ def report(result: dict, unit: str, verdicts: list[str]) -> None:
     now = result["conditions"]
     print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy and the other half of our core {now['other half of our core']:.0%}; "
           f"calibration {now['calibration s'][0]:.4f} s, drift {now['calibration drift %']:.1f}%")
+    print(f"          Speed now: {now['speed, % of best']:.0f}% of the best seen on this computer" +
+          (". WARNING: a figure against a fixed limit may be too low." if now["speed, % of best"] < 90 else ""))
     if "void" in result:
         print("\nVOID, no figures:\n  " + "\n  ".join(result["void"]))
         return
@@ -444,13 +463,14 @@ def main() -> int:
             verdicts += [f"{'At least' if at_least else 'At most'} {number(limit)} {unit}: {judge(last, limit, margin, at_least)}" for limit in limits]
         if verdicts:
             verdicts[-1] += f"\nUndecided means: within {margin:.2f}%, the difference that one build can show against itself."
+    folder = FOLDER / "measurements"
+    folder.mkdir(exist_ok=True)
+    result["conditions"]["speed, % of best"] = round(against_best(result["conditions"]["calibration s"], folder), 1)
     version = platform.version()
     result = {"date": datetime.now().astimezone().isoformat(timespec="seconds"),
               "computer": f"{os.environ.get('PROCESSOR_IDENTIFIER', 'unknown')}, {os.cpu_count()} processors, Windows {version}",
-              "tool": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12], "command": words, "unit": unit, "verdicts": verdicts, **result}
+              "tool": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12], "python": platform.python_version(), "command": words, "unit": unit, "verdicts": verdicts, **result}
     report(result, unit, verdicts)
-    folder = FOLDER / "measurements"
-    folder.mkdir(exist_ok=True)
     file = folder / f"{datetime.now():%Y-%m-%d_%H%M%S}_{re.sub(r'[^A-Za-z0-9-]', '-', Path(words[0]).stem)}.json"
     file.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"Saved in {file}")

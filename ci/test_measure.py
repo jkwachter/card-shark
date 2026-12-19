@@ -1,6 +1,8 @@
 """Plants every fault that the measuring tool must notice. Run by ci/check.py."""
 
+import json
 import os
+import platform
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,14 @@ class Verdicts(unittest.TestCase):
     def test_scatter_counts_even_if_two_medians_agree(self):
         self.assertEqual(measure.by_chance([5.0] * 20), 0)
         self.assertGreater(measure.by_chance([90.0, 110.0] * 10), 10)
+
+    def test_a_slow_day_is_noticed(self):
+        with tempfile.TemporaryDirectory() as place:
+            folder = Path(place)
+            self.assertEqual(measure.against_best([2.0, 2.0, 2.0], folder), 100)
+            (folder / "broken.json").write_text("{")
+            (folder / "a.json").write_text(json.dumps({"python": platform.python_version(), "conditions": {"calibration s": [1.0, 1.1]}}))
+            self.assertEqual(measure.against_best([2.0, 2.0, 2.0], folder), 50)
 
     def test_quiet_is_neither_refused_nor_void(self):
         self.assertEqual(measure.obstacles(QUIET), [])
