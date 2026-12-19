@@ -15,15 +15,15 @@
 //! - an empty name for an action, or one name for two actions;
 //! - a card shown to one seat too many by an event that is not a deal, such as a
 //!   pass;
-//! - a visible order of cards outside the hands, or in a deal after the first;
-//! - an encoder that leaves old numbers in its output. They may belong to
-//!   another seat.
+//! - a visible order of cards outside the hands, or in a deal after the first.
+//!
+//! [`encoder_is_sound`] is not part of [`all`], because it needs an encoder.
 
 use std::error::Error;
 use std::fmt;
 
 use super::{draw_outcome, legal_actions, Action, Actor, Game, Mask, Node, Place, Seat};
-use crate::view::{CardsSeen, EventKind, SeatView, Viewer};
+use crate::view::{CardsSeen, Encoder, EventKind, Field, SeatView, Viewer};
 
 /// What is wrong with a game.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -395,6 +395,41 @@ pub fn weights_and_returns_are_sound<G: Game>(
         "the returns keep or add to what the list held before"
     );
     Ok(())
+}
+
+/// The fields of an encoder are its whole observation, and in every state of one
+/// game and for every viewer, it overwrites every number. An old number could
+/// belong to another seat.
+pub fn encoder_is_sound<G: Game, E: Encoder<G>>(
+    game: &G,
+    encoder: &E,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let size = encoder.shape().iter().product();
+    let fields = encoder.fields();
+    let named: usize = fields.iter().map(Field::size).sum();
+    require!(
+        named == size,
+        "the fields have {named} numbers, the observation has {size}"
+    );
+    walk(game, carried, choose, &mut |state| {
+        for viewer in viewers(game) {
+            let view = view(game, state, viewer);
+            let [mut one, mut two] = [-7_777.0, 7_777.0].map(|before| vec![before; size]);
+            encoder.encode(game, view.knowledge(), &mut one);
+            encoder.encode(game, view.knowledge(), &mut two);
+            let parts = Field::split(fields, &mut one).zip(Field::split(fields, &mut two));
+            for (field, (one, two)) in fields.iter().zip(parts) {
+                require!(
+                    one == two,
+                    "{viewer:?}: old numbers stay in the field {:?}",
+                    field.name
+                );
+            }
+        }
+        Ok(())
+    })
 }
 
 fn begin<G: Game>(game: &G, carried: &[i64]) -> Result<G::State, Fault> {
