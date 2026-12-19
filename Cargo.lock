@@ -13,3 +13,6 @@ version = "0.1.0"
 [[package]]
 name = "cardshark-games"
 version = "0.1.0"
+dependencies = [
+ "cardshark-core",
+]
