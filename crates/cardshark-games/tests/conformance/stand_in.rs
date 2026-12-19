@@ -25,6 +25,9 @@ pub enum Mistake {
     FoldAlwaysAccepted,
     RefusalChangesState,
     SeatSeesOtherHand,
+    AnybodyMayMove,
+    FoldedHandShown,
+    HandsNeverShown,
     SuitsNotShown,
     CheckIsCalledCall,
 }
@@ -78,7 +81,7 @@ impl StandIn {
             most_raises: most + usize::from(mistake == Some(Mistake::OneRaiseMore)),
             names: Names {
                 places: text(&["hand 1", "hand 2", "board", "stock"]),
-                events: text(&["bet"]),
+                events: text(&["bet", "showdown"]),
                 ..Names::default()
             },
             mistake,
@@ -177,7 +180,9 @@ impl Game for StandIn {
             (Actor::Chance, Node::Chance) => {
                 index < self.cards.len() && !state.cards[..state.dealt].contains(&index)
             }
-            (Actor::Seat(seat), Node::Decision(seats)) if seats.contains(seat) => {
+            (Actor::Seat(seat), Node::Decision(seats))
+                if seats.contains(seat) || self.has(Mistake::AnybodyMayMove) =>
+            {
                 self.legal(&self.table_of(state)).contains(&index)
                     || index == FOLD && self.has(Mistake::FoldAlwaysAccepted)
             }
@@ -225,18 +230,26 @@ impl Game for StandIn {
             };
             self.cards[state.cards[i] - suit]
         };
-        let hand = |seat| {
-            let own =
-                viewer == Viewer::Seat(Seat::new(seat)) || self.has(Mistake::SeatSeesOtherHand);
+        let table = self.table_of(state);
+        let shown = match table.folded {
+            Some(_) => self.has(Mistake::FoldedHandShown),
+            None => table.round == self.raises.len() && !self.has(Mistake::HandsNeverShown),
+        };
+        let hand = |seat, shown| {
+            let own = shown
+                || viewer == Viewer::Seat(Seat::new(seat))
+                || self.has(Mistake::SeatSeesOtherHand);
             let dealt = seat < state.dealt;
             (
                 (dealt && own).then(|| card(seat)),
                 usize::from(dealt && !own),
             )
         };
-        for (seat, (shown, hidden)) in [hand(0), hand(1)].into_iter().enumerate() {
-            out.place(Place::new(seat), shown, hidden);
-            out.dealt(Place::new(seat), shown, hidden);
+        for seat in [0, 1] {
+            let (place, (open, hidden)) = (Place::new(seat), hand(seat, shown));
+            out.place(place, open, hidden);
+            let (open, hidden) = hand(seat, false);
+            out.dealt(place, open, hidden);
         }
         let mut board = (state.dealt == 3).then(|| card(2));
         out.place(Place::new(2), board, 0);
@@ -254,6 +267,11 @@ impl Game for StandIn {
                 };
                 out.event(head, [], 0);
             }
+        }
+        if shown {
+            let hands = [hand(0, true).0, hand(1, true).0];
+            let head = EventHead::new(EventKind::Named(1));
+            out.event(head, hands.into_iter().flatten(), 0);
         }
     }
 

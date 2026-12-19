@@ -1,9 +1,10 @@
 //! Compares a game with the lists. Every check stops at the first difference
 //! and says it in words.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Debug;
 
+use cardshark_core::cards::CardType;
 use cardshark_core::game::{legal_actions, Action, Actor, Game, Mask, Node, Seat};
 use cardshark_core::view::{SeatView, Viewer};
 use serde_json::Value;
@@ -61,22 +62,26 @@ impl<G: Game> Runner<'_, G> {
         ]
     }
 
-    /// All histories: cards, seats, legal actions, probabilities and returns.
+    /// All histories: cards, seats, legal actions, probabilities and returns. On
+    /// the way, nobody else may act, and nobody sees a hand that is not shown.
     fn histories(&self) -> Checked {
-        let listed = lines(self.paper.histories);
-        for (i, line) in listed.iter().enumerate() {
+        let mut listed = BTreeSet::new();
+        for (i, line) in lines(self.paper.histories).iter().enumerate() {
             let problem = |text| format!("history {}: {text}", i + 1);
-            self.history(line).map_err(problem)?;
+            listed.insert(self.history(line).map_err(problem)?);
         }
         let mut endings = 0;
-        self.walk(&self.start(), &mut Vec::new(), &mut |_, state| {
+        self.walk(&self.start(), &mut Vec::new(), &mut |path, state| {
             endings += usize::from(self.game.node(state) == Node::Terminal);
-            Ok(())
+            let checked = self
+                .only_legal(state)
+                .and_then(|()| self.hands(path, state));
+            checked.map_err(|text| format!("after '{}': {text}", path.join(" ")))
         })?;
-        same("the number of histories", &endings, &listed.len())
+        same("the number of different histories", &endings, &listed.len())
     }
 
-    fn history(&self, line: &Value) -> Checked {
+    fn history(&self, line: &Value) -> Checked<String> {
         let whole = std::slice::from_ref(&line["steps"]);
         let rounds = line["rounds"].as_array().map_or(whole, Vec::as_slice);
         let steps = rounds.iter().flat_map(array).map(|step| Step {
@@ -91,6 +96,7 @@ impl<G: Game> Runner<'_, G> {
         )
         .and_then(|()| self.same_returns(&state, &line["returns"]))
         .map_err(|text| format!("{}: {text}", path.join(" ")))
+        .map(|()| path.join(" "))
     }
 
     /// What each seat can tell apart, neither more nor less, and what it may do.
@@ -339,6 +345,12 @@ impl<G: Game> Runner<'_, G> {
         word.ok_or(format!("the papers have no '{name}'"))
     }
 
+    /// The papers name no suits; the lists call them a and b.
+    fn card(&self, card: CardType) -> String {
+        let code = self.game.deck().label(card).code();
+        code.replace('h', "a").replace('s', "b")
+    }
+
     /// Every card that can come next, with its probability.
     fn outcomes(&self, state: &G::State) -> Vec<(String, Action, Ratio)> {
         let mut found = Vec::new();
@@ -348,9 +360,7 @@ impl<G: Game> Runner<'_, G> {
         let deck = self.game.deck();
         let in_words = |(action, weight): (Action, u32)| {
             let card = deck.card_type(action.index()).expect("a card of the deck");
-            // The papers name no suits; the lists call them a and b.
-            let code = deck.label(card).code().replace('h', "a").replace('s', "b");
-            (code, action, ratio(weight.into(), total))
+            (self.card(card), action, ratio(weight.into(), total))
         };
         found.into_iter().map(in_words).collect()
     }
@@ -396,15 +406,67 @@ impl<G: Game> Runner<'_, G> {
                 if self.word(by, action)? != word {
                     continue;
                 }
-                let name = self.name(by, action);
-                let mut after = *state;
-                let refused = self.game.apply(&mut after, by, action).is_err();
-                require!(refused, "seat {seat} may {name}, which the list forbids");
-                require!(after == *state, "the refused '{name}' changed the state");
+                self.refuses(state, seat, action)?;
                 tried += 1;
             }
         }
         require!(tried > 0, "the game has no action for '{word}'");
+        Ok(())
+    }
+
+    fn refuses(&self, state: &G::State, seat: usize, action: Action) -> Checked {
+        let by = Actor::Seat(Seat::new(seat - 1));
+        let name = self.name(by, action);
+        let mut after = *state;
+        let refused = self.game.apply(&mut after, by, action).is_err();
+        require!(refused, "seat {seat} may {name}, which the list forbids");
+        require!(after == *state, "the refused '{name}' changed the state");
+        Ok(())
+    }
+
+    /// Neither seat can do anything but what [`turn`](Runner::turn) offers.
+    fn only_legal(&self, state: &G::State) -> Checked {
+        let (acts, legal) = match self.game.node(state) {
+            Node::Decision(_) => self.turn(state)?,
+            _ => (0, Vec::new()),
+        };
+        for action in (0..self.game.action_count()).map(Action::new) {
+            for seat in [1, 2] {
+                if seat != acts || legal.iter().all(|entry| entry.1 != action) {
+                    self.refuses(state, seat, action)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Southey et al.: both hands are shown at the end, but not if somebody has
+    /// folded. Kuhn does not say it; for his game it is our choice.
+    fn hands(&self, path: &[String], state: &G::State) -> Checked {
+        let last: Vec<&str> = path.iter().rev().take(2).map(String::as_str).collect();
+        let folded = matches!(last[..], ["fold", _] | ["pass", "bet"]);
+        let shown = self.game.node(state) == Node::Terminal && !folded;
+        let seats = [0, 1].map(|seat| Viewer::Seat(Seat::new(seat)));
+        let viewers = [
+            ("seat 1", seats[0]),
+            ("seat 2", seats[1]),
+            ("a spectator", Viewer::Public),
+        ];
+        for (who, viewer) in viewers {
+            let mut view = SeatView::new();
+            view.fill(self.game, state, viewer);
+            let known = view.knowledge();
+            let told = known.events().flat_map(|event| event.cards.shown);
+            let told: Vec<String> = told.map(|&card| self.card(card)).collect();
+            let lies = known.places().flat_map(|place| place.shown);
+            let lies: Vec<String> = lies.map(|&card| self.card(card)).collect();
+            for (i, hand) in path.iter().take(2).enumerate() {
+                let sees = [told.contains(hand), lies.contains(hand)];
+                let what = format!("{who} is told, and sees, the hand of seat {}", i + 1);
+                let due = shown || viewer == seats[i];
+                require!(sees == [due; 2], "{what}: {sees:?}, not {due}");
+            }
+        }
         Ok(())
     }
 

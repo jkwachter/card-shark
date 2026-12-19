@@ -79,20 +79,23 @@ fn a_right_game_passes() {
 /// Each mistake, and how the histories, the information sets, the scenarios and
 /// the value report it. An empty text: this check cannot see the mistake.
 #[rustfmt::skip]
-const KUHN_MISTAKES: [(Mistake, [&str; 4]); 5] = [
+const KUHN_MISTAKES: [(Mistake, [&str; 4]); 6] = [
     (Mistake::AnteOfTwo, ["the returns: [-2, 2] in the game, [-1, 1] in the list", "", "K-03", "gamma \"0\": (-7, 54) in the game, (-1, 18) in the list"]),
     (Mistake::OneRaiseMore, ["after 'J Q pass bet': the legal actions", "seat 2 with Q sees bet: the legal actions", "K-05", ""]),
     (Mistake::UnevenDeal, ["the cards: (1, 4) in the game, (1, 6) in the list", "", "K-01", "'J Q pass pass': (1, 4)"]),
-    (Mistake::RefusalChangesState, ["", "", "K-22", ""]),
-    (Mistake::SeatSeesOtherHand, ["", "J K: seat 1 sees something it must not know", "K-25", ""]),
+    (Mistake::RefusalChangesState, ["the refused 'fold' changed the state", "", "K-22", ""]),
+    (Mistake::AnybodyMayMove, ["seat 2 may", "", "", ""]),
+    (Mistake::SeatSeesOtherHand, ["the hand of seat 1", "J K: seat 1 sees something it must not know", "K-25", ""]),
 ];
 #[rustfmt::skip]
-const LEDUC_MISTAKES: [(Mistake, [&str; 4]); 6] = [
+const LEDUC_MISTAKES: [(Mistake, [&str; 4]); 8] = [
     (Mistake::TiesToFirstSeat, ["the returns: [1, -1] in the game, [0, 0] in the list", "", "L-25", ""]),
     (Mistake::OneRaiseMore, ["call raise raise': the legal actions", "call raise raise: the legal actions", "L-08", ""]),
     (Mistake::LastSeatOpensRoundTwo, ["the seat to act: 2 in the game, 1 in the list", "is not in the list", "L-15", ""]),
-    (Mistake::FoldAlwaysAccepted, ["", "", "L-05", ""]),
-    (Mistake::SuitsNotShown, ["", "the seat cannot tell", "L-37", ""]),
+    (Mistake::FoldAlwaysAccepted, ["seat 1 may fold", "", "L-05", ""]),
+    (Mistake::SuitsNotShown, ["the hand of seat", "the seat cannot tell", "L-37", ""]),
+    (Mistake::FoldedHandShown, ["fold': seat 1 is told", "", "", ""]),
+    (Mistake::HandsNeverShown, ["call': seat 1 is told", "", "", ""]),
     (Mistake::CheckIsCalledCall, ["", "'call' is the wrong word here", "", ""]),
 ];
 
