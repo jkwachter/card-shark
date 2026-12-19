@@ -1,0 +1,4 @@
+//! What every card game shares: cards, the game trait, what a seat may see,
+//! and random numbers.
+//!
+//! This crate depends on no other cardshark crate, and never on Python.
