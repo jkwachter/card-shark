@@ -5,3 +5,4 @@
 //! only. It never depends on Python.
 
 pub mod decks;
+pub mod small_poker;
