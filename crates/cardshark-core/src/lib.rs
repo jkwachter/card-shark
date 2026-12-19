@@ -2,3 +2,5 @@
 //! and random numbers.
 //!
 //! This crate depends on no other cardshark crate, and never on Python.
+
+pub mod cards;
