@@ -23,6 +23,7 @@ mod runner;
 mod stand_in;
 
 use cardshark_core::game::Game;
+use cardshark_games::small_poker::{self, SmallPoker};
 use runner::{lines, Checked, Paper, Runner};
 use stand_in::{Mistake, StandIn};
 
@@ -52,6 +53,18 @@ fn the_lists_are_complete() {
     };
     assert_eq!(sizes(&KUHN), [30, 12, 28]);
     assert_eq!(sizes(&LEDUC), [5_520, 936, 39]);
+}
+
+#[test]
+fn kuhn_poker_agrees_with_the_paper() {
+    let game = SmallPoker::new(&small_poker::kuhn().default_variant());
+    assert_eq!(compare(&game, &KUHN), [const { Ok(()) }; 4]);
+}
+
+#[test]
+fn leduc_holdem_agrees_with_the_paper() {
+    let game = SmallPoker::new(&small_poker::leduc().default_variant());
+    assert_eq!(compare(&game, &LEDUC), [const { Ok(()) }; 4]);
 }
 
 #[test]
