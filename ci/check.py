@@ -56,7 +56,8 @@ def first_complaint(output: str) -> str:
         if found:
             more = f" (and {len(set(found)) - 1} more)" if len(set(found)) > 1 else ""
             return f"{found[0][0]}, {found[0][1]}{more}"
-    return "see the output above."
+    other = re.search(r"^error: (.+)", output, re.M)
+    return other.group(1) if other else "see the output above."
 
 
 def failed(step: str, cause: str, output: str = "") -> int:
