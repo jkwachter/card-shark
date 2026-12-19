@@ -1,0 +1,3 @@
+# The same bytes on every system. Tests compare stored files byte by byte, and
+# Git for Windows would otherwise write CRLF line endings.
+* text=auto eol=lf
