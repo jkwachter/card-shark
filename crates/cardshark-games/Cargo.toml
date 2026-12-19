@@ -9,3 +9,6 @@ publish.workspace = true
 
 [dependencies]
 cardshark-core = { path = "../cardshark-core" }
+
+[dev-dependencies]
+serde_json = "1"

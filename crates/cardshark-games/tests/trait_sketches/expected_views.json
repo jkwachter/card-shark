@@ -1,0 +1,2579 @@
+{
+ "about": "What each seat should see in eleven situations of Hearts and Bridge, written from the rules before the code existed. Field names are descriptions, not names in the code.",
+ "conventions": {
+  "cards": "rank then suit, T = ten. Outside 'deals', lists of cards are sets",
+  "deals": "each list is in dealt order",
+  "hearts": "seats 0 to 3 clockwise; seat s passes to s+1 on hands 1, 5, 9; no pass on hand 4",
+  "actions": "applied in the order listed; for passes this is the order of the clicks",
+  "decides": "the seats that owe a decision; from_hand_of names the hand each plays from",
+  "mask": "cards that may be chosen; empty = this seat decides nothing now",
+  "same_and_different": "compare what YOUR code produces for the two states, not your bytes with this file"
+ },
+ "sources": {
+  "hearts": "https://www.pagat.com/reverse/hearts.html, full text read 2026-12-19, page last modified 2026-12-02",
+  "bridge": "The Laws of Duplicate Bridge 2017, https://www.bridgewebs.com/stives/EBULawBook2017.pdf, read 2026-12-19. EBU printing on a third-party host, not compared with a WBF copy"
+ },
+ "carried_in": {
+  "hand5": {
+   "hand_number": 5,
+   "scores": [12, 40, 8, 44]
+  },
+  "hand5_other_scores": {
+   "hand_number": 5,
+   "scores": [8, 44, 12, 40]
+  },
+  "hand4": {
+   "hand_number": 4,
+   "scores": [10, 30, 20, 18]
+  },
+  "board1": {
+   "board": 1,
+   "dealer": "N",
+   "vulnerable": "none"
+  }
+ },
+ "deals": {
+  "H-A": {
+   "0": ["2C", "3C", "6C", "8C", "TC", "JC", "QC", "9D", "QD", "9H", "QH", "AH", "2S"],
+   "1": ["5C", "3D", "5D", "JD", "KD", "2H", "4H", "5H", "TH", "4S", "6S", "TS", "KS"],
+   "2": ["4C", "7C", "2D", "4D", "6D", "AD", "6H", "7H", "JH", "KH", "5S", "QS", "AS"],
+   "3": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"]
+  },
+  "H-A-dealt-backwards": {
+   "0": ["2S", "AH", "QH", "9H", "QD", "9D", "QC", "JC", "TC", "8C", "6C", "3C", "2C"],
+   "1": ["KS", "TS", "6S", "4S", "TH", "5H", "4H", "2H", "KD", "JD", "5D", "3D", "5C"],
+   "2": ["AS", "QS", "5S", "KH", "JH", "7H", "6H", "AD", "6D", "4D", "2D", "7C", "4C"],
+   "3": ["JS", "9S", "8S", "7S", "3S", "8H", "3H", "TD", "8D", "7D", "AC", "KC", "9C"]
+  },
+  "H-A-02-swapped": {
+   "0": ["2C", "3C", "6C", "8C", "TC", "JC", "QC", "6D", "QD", "9H", "QH", "AH", "2S"],
+   "1": ["5C", "3D", "5D", "JD", "KD", "2H", "4H", "5H", "TH", "4S", "6S", "TS", "KS"],
+   "2": ["4C", "7C", "2D", "4D", "9D", "AD", "6H", "7H", "JH", "KH", "5S", "QS", "AS"],
+   "3": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"]
+  },
+  "H-A-received-was-dealt": {
+   "0": ["2C", "3C", "6C", "8C", "TC", "JC", "QC", "9D", "QD", "9H", "QH", "AH", "2S"],
+   "1": ["5C", "3D", "5D", "JD", "KD", "2H", "4H", "5H", "TH", "4S", "6S", "TS", "KS"],
+   "2": ["4C", "7C", "2D", "4D", "6D", "8D", "6H", "7H", "JH", "KH", "5S", "QS", "AS"],
+   "3": ["9C", "KC", "AC", "7D", "AD", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"]
+  },
+  "H-F": {
+   "0": ["2C", "3C", "4C", "5C", "7C", "9C", "KC", "3D", "AD", "2S", "4S", "5S", "9S"],
+   "1": ["6C", "TC", "QC", "2D", "4D", "6D", "7D", "8D", "9D", "QD", "2H", "TS", "JS"],
+   "2": ["8C", "JC", "5D", "TD", "JD", "KD", "3S", "6S", "7S", "8S", "QS", "KS", "AS"],
+   "3": ["AC", "3H", "4H", "5H", "6H", "7H", "8H", "9H", "TH", "JH", "QH", "KH", "AH"]
+  },
+  "H-F-queen": {
+   "0": ["2C", "3C", "4C", "5C", "7C", "9C", "KC", "3D", "AD", "2S", "4S", "5S", "9S"],
+   "1": ["6C", "TC", "QC", "2D", "4D", "6D", "7D", "8D", "9D", "QD", "2H", "TS", "JS"],
+   "2": ["8C", "JC", "5D", "TD", "JD", "KD", "3S", "6S", "7S", "8S", "3H", "KS", "AS"],
+   "3": ["AC", "QS", "4H", "5H", "6H", "7H", "8H", "9H", "TH", "JH", "QH", "KH", "AH"]
+  },
+  "H-F-01-swapped": {
+   "0": ["2C", "3C", "4C", "5C", "7C", "9C", "KC", "2D", "AD", "2S", "4S", "5S", "9S"],
+   "1": ["6C", "TC", "QC", "3D", "4D", "6D", "7D", "8D", "9D", "QD", "2H", "TS", "JS"],
+   "2": ["8C", "JC", "5D", "TD", "JD", "KD", "3S", "6S", "7S", "8S", "QS", "KS", "AS"],
+   "3": ["AC", "3H", "4H", "5H", "6H", "7H", "8H", "9H", "TH", "JH", "QH", "KH", "AH"]
+  },
+  "B-A": {
+   "N": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+   "E": ["2C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+   "S": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+   "W": ["4C", "7C", "QC", "3D", "5D", "7D", "8D", "2H", "3H", "4H", "AH", "4S", "KS"]
+  },
+  "B-A-dealt-backwards": {
+   "N": ["AS", "5S", "JH", "8H", "7H", "AD", "KD", "QD", "JD", "4D", "9C", "6C", "3C"],
+   "E": ["QS", "JS", "9S", "8S", "7S", "6S", "3S", "KH", "QH", "KC", "TC", "5C", "2C"],
+   "S": ["TS", "2S", "TH", "9H", "6H", "5H", "TD", "9D", "6D", "2D", "AC", "JC", "8C"],
+   "W": ["KS", "4S", "AH", "4H", "3H", "2H", "8D", "7D", "5D", "3D", "QC", "7C", "4C"]
+  },
+  "B-A-NE-swapped": {
+   "N": ["2C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+   "E": ["3C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+   "S": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+   "W": ["4C", "7C", "QC", "3D", "5D", "7D", "8D", "2H", "3H", "4H", "AH", "4S", "KS"]
+  },
+  "B-A-EW-swapped": {
+   "N": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+   "E": ["4C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+   "S": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+   "W": ["2C", "7C", "QC", "3D", "5D", "7D", "8D", "2H", "3H", "4H", "AH", "4S", "KS"]
+  },
+  "B-A-SE-swapped": {
+   "N": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+   "E": ["8C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+   "S": ["2C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+   "W": ["4C", "7C", "QC", "3D", "5D", "7D", "8D", "2H", "3H", "4H", "AH", "4S", "KS"]
+  },
+  "B-A-SW-swapped": {
+   "N": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+   "E": ["2C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+   "S": ["4C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+   "W": ["8C", "7C", "QC", "3D", "5D", "7D", "8D", "2H", "3H", "4H", "AH", "4S", "KS"]
+  }
+ },
+ "cases": [
+  {
+   "id": "H1",
+   "title": "Passing: seat 1 has chosen, seat 3 has not",
+   "state": {
+    "game": "hearts",
+    "deal": "H-A",
+    "carried_in": "hand5",
+    "actions": [
+     {
+      "seat": 1,
+      "pass": ["JD", "KD", "KS"]
+     }
+    ]
+   },
+   "viewer": 3,
+   "rule": "pagat, Deal and Passing: three cards, face down, to the left on the first hand of the cycle of four",
+   "must_not_contain": [
+    "the three cards of seat 1, or any event for them",
+    "a lower card count for seat 1",
+    "the order in which seats chose (who still owes is allowed)"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["3D", "2H", "4H"]
+       }
+      ]
+     },
+     "why": "seat 1 chose other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A-02-swapped",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       }
+      ]
+     },
+     "why": "seats 0 and 2 hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A-dealt-backwards",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5",
+      "actions": []
+     },
+     "why": "nobody has chosen yet; the views differ only in who still owes",
+     "must_be_byte_identical": ["key", "observation", "mask"]
+    }
+   ],
+   "different": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5_other_scores",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       }
+      ]
+     },
+     "why": "other scores carried in",
+     "must_differ": ["view", "key"],
+     "expected_mask": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"]
+    }
+   ],
+   "expected": {
+    "view": {
+     "seat": 3,
+     "carried_in": {
+      "hand_number": 5,
+      "scores": [12, 40, 8, 44]
+     },
+     "own_cards": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"],
+     "cards_of_others": {
+      "0": {
+       "shown": [],
+       "hidden": 13
+      },
+      "1": {
+       "shown": [],
+       "hidden": 13
+      },
+      "2": {
+       "shown": [],
+       "hidden": 13
+      }
+     },
+     "decides": [0, 2, 3],
+     "from_hand_of": [0, 2, 3],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": 0,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 1,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 2,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 3,
+       "cards": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"],
+       "count": 13
+      }
+     ]
+    },
+    "mask": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"],
+    "cards_to_choose": 3,
+    "outside_key_and_observation": ["own_choice_pending", "decides", "from_hand_of"]
+   }
+  },
+  {
+   "id": "H2",
+   "title": "Passing: seat 1 after its own pass",
+   "state": {
+    "game": "hearts",
+    "deal": "H-A",
+    "carried_in": "hand5",
+    "actions": [
+     {
+      "seat": 1,
+      "pass": ["JD", "KD", "KS"]
+     }
+    ]
+   },
+   "viewer": 1,
+   "rule": "pagat, Deal and Passing: only after placing your cards may you pick up and look at those passed to you",
+   "must_not_contain": [
+    "cards on their way to seat 1, even if seat 0 has already chosen",
+    "a pass event",
+    "the own choice as final; it is marked pending"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A-02-swapped",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       }
+      ]
+     },
+     "why": "seats 0 and 2 hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A-dealt-backwards",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 0,
+        "pass": ["QD", "QH", "AH"]
+       },
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       }
+      ]
+     },
+     "why": "seat 0 has chosen as well; the views differ only in who still owes",
+     "must_be_byte_identical": ["key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5",
+      "actions": []
+     },
+     "why": "before its own pass; the views differ in who still owes and in the pending choice",
+     "must_be_byte_identical": ["key", "observation"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": 1,
+     "carried_in": {
+      "hand_number": 5,
+      "scores": [12, 40, 8, 44]
+     },
+     "own_cards": ["5C", "3D", "5D", "JD", "KD", "2H", "4H", "5H", "TH", "4S", "6S", "TS", "KS"],
+     "cards_of_others": {
+      "0": {
+       "shown": [],
+       "hidden": 13
+      },
+      "2": {
+       "shown": [],
+       "hidden": 13
+      },
+      "3": {
+       "shown": [],
+       "hidden": 13
+      }
+     },
+     "decides": [0, 2, 3],
+     "from_hand_of": [0, 2, 3],
+     "own_choice_pending": ["JD", "KD", "KS"],
+     "events": [
+      {
+       "event": "dealt",
+       "to": 0,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 1,
+       "cards": ["5C", "3D", "5D", "JD", "KD", "2H", "4H", "5H", "TH", "4S", "6S", "TS", "KS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 2,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 3,
+       "cards": "hidden",
+       "count": 13
+      }
+     ]
+    },
+    "mask": [],
+    "cards_to_choose": 0,
+    "outside_key_and_observation": ["own_choice_pending", "decides", "from_hand_of"]
+   }
+  },
+  {
+   "id": "H3",
+   "title": "All have passed, nobody has led; seat 3 looks on",
+   "state": {
+    "game": "hearts",
+    "deal": "H-A",
+    "carried_in": "hand5",
+    "actions": [
+     {
+      "seat": 1,
+      "pass": ["JD", "KD", "KS"]
+     },
+     {
+      "seat": 3,
+      "pass": ["KC", "AC", "JS"]
+     },
+     {
+      "seat": 0,
+      "pass": ["QD", "QH", "AH"]
+     },
+     {
+      "seat": 2,
+      "pass": ["AD", "KH", "AS"]
+     }
+    ]
+   },
+   "viewer": 3,
+   "rule": "pagat, Deal and Passing; Play of the Hand: the holder of the 2 of clubs must lead it, so seeing who decides is allowed",
+   "must_not_contain": [
+    "the cards passed from 0 to 1 and from 1 to 2",
+    "the order in which the seats chose"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 0,
+        "pass": ["QD", "QH", "AH"]
+       },
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       },
+       {
+        "seat": 2,
+        "pass": ["AD", "KH", "AS"]
+       },
+       {
+        "seat": 3,
+        "pass": ["KC", "AC", "JS"]
+       }
+      ]
+     },
+     "why": "the seats chose in another order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 0,
+        "pass": ["3C", "6C", "2S"]
+       },
+       {
+        "seat": 1,
+        "pass": ["3D", "2H", "4H"]
+       },
+       {
+        "seat": 2,
+        "pass": ["AD", "KH", "AS"]
+       },
+       {
+        "seat": 3,
+        "pass": ["KC", "AC", "JS"]
+       }
+      ]
+     },
+     "why": "seats 0 and 1 passed other cards; seat 0 still holds the 2 of clubs",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A-dealt-backwards",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       },
+       {
+        "seat": 3,
+        "pass": ["KC", "AC", "JS"]
+       },
+       {
+        "seat": 0,
+        "pass": ["QD", "QH", "AH"]
+       },
+       {
+        "seat": 2,
+        "pass": ["AD", "KH", "AS"]
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-A-received-was-dealt",
+      "carried_in": "hand5",
+      "actions": [
+       {
+        "seat": 0,
+        "pass": ["QD", "QH", "AH"]
+       },
+       {
+        "seat": 1,
+        "pass": ["JD", "KD", "KS"]
+       },
+       {
+        "seat": 2,
+        "pass": ["8D", "KH", "AS"]
+       },
+       {
+        "seat": 3,
+        "pass": ["KC", "AC", "JS"]
+       }
+      ]
+     },
+     "why": "seat 3 holds the same 13 cards now, but another one of them was received instead of dealt",
+     "must_differ": ["view", "key"],
+     "expected_mask": []
+    }
+   ],
+   "expected": {
+    "view": {
+     "seat": 3,
+     "carried_in": {
+      "hand_number": 5,
+      "scores": [12, 40, 8, 44]
+     },
+     "own_cards": ["9C", "7D", "8D", "TD", "AD", "3H", "8H", "KH", "3S", "7S", "8S", "9S", "AS"],
+     "cards_of_others": {
+      "0": {
+       "shown": [],
+       "hidden": 13
+      },
+      "1": {
+       "shown": [],
+       "hidden": 13
+      },
+      "2": {
+       "shown": [],
+       "hidden": 13
+      }
+     },
+     "decides": [0],
+     "from_hand_of": [0],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": 0,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 1,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 2,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 3,
+       "cards": ["9C", "KC", "AC", "7D", "8D", "TD", "3H", "8H", "3S", "7S", "8S", "9S", "JS"],
+       "count": 13
+      },
+      {
+       "event": "pass",
+       "from": 0,
+       "to": 1,
+       "cards": "hidden",
+       "count": 3
+      },
+      {
+       "event": "pass",
+       "from": 1,
+       "to": 2,
+       "cards": "hidden",
+       "count": 3
+      },
+      {
+       "event": "pass",
+       "from": 2,
+       "to": 3,
+       "cards": ["AD", "KH", "AS"],
+       "count": 3
+      },
+      {
+       "event": "pass",
+       "from": 3,
+       "to": 0,
+       "cards": ["KC", "AC", "JS"],
+       "count": 3
+      }
+     ]
+    },
+    "mask": [],
+    "cards_to_choose": 0,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "H4",
+   "title": "Forced heart lead: seat 3 won trick 1, holds only hearts, and hearts are not broken",
+   "state": {
+    "game": "hearts",
+    "deal": "H-F",
+    "carried_in": "hand4",
+    "actions": [
+     {
+      "seat": 0,
+      "play": "2C"
+     },
+     {
+      "seat": 1,
+      "play": "6C"
+     },
+     {
+      "seat": 2,
+      "play": "8C"
+     },
+     {
+      "seat": 3,
+      "play": "AC"
+     }
+    ]
+   },
+   "viewer": 3,
+   "rule": "pagat, Play of the Hand: no heart lead before a heart was played, unless the hand contains nothing but hearts",
+   "must_not_contain": ["hands of the other seats"],
+   "same": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-F-01-swapped",
+      "carried_in": "hand4",
+      "actions": [
+       {
+        "seat": 0,
+        "play": "2C"
+       },
+       {
+        "seat": 1,
+        "play": "6C"
+       },
+       {
+        "seat": 2,
+        "play": "8C"
+       },
+       {
+        "seat": 3,
+        "play": "AC"
+       }
+      ]
+     },
+     "why": "seats 0 and 1 hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-F-queen",
+      "carried_in": "hand4",
+      "actions": [
+       {
+        "seat": 0,
+        "play": "2C"
+       },
+       {
+        "seat": 1,
+        "play": "6C"
+       },
+       {
+        "seat": 2,
+        "play": "8C"
+       },
+       {
+        "seat": 3,
+        "play": "AC"
+       }
+      ]
+     },
+     "why": "with the queen of spades in place of one heart, only the queen may be led (the softer rule is a variant: pagat, Variations)",
+     "must_differ": ["view", "key", "mask"],
+     "expected_mask": ["QS"]
+    }
+   ],
+   "expected": {
+    "view": {
+     "seat": 3,
+     "carried_in": {
+      "hand_number": 4,
+      "scores": [10, 30, 20, 18]
+     },
+     "own_cards": ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "TH", "JH", "QH", "KH", "AH"],
+     "cards_of_others": {
+      "0": {
+       "shown": [],
+       "hidden": 12
+      },
+      "1": {
+       "shown": [],
+       "hidden": 12
+      },
+      "2": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": [3],
+     "from_hand_of": [3],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": 0,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 1,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 2,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 3,
+       "cards": ["AC", "3H", "4H", "5H", "6H", "7H", "8H", "9H", "TH", "JH", "QH", "KH", "AH"],
+       "count": 13
+      },
+      {
+       "event": "play",
+       "from": 0,
+       "card": "2C"
+      },
+      {
+       "event": "play",
+       "from": 1,
+       "card": "6C"
+      },
+      {
+       "event": "play",
+       "from": 2,
+       "card": "8C"
+      },
+      {
+       "event": "play",
+       "from": 3,
+       "card": "AC"
+      }
+     ]
+    },
+    "mask": ["3H", "4H", "5H", "6H", "7H", "8H", "9H", "TH", "JH", "QH", "KH", "AH"],
+    "cards_to_choose": 1,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "H5",
+   "title": "The same moment, seen by seat 1",
+   "state": {
+    "game": "hearts",
+    "deal": "H-F",
+    "carried_in": "hand4",
+    "actions": [
+     {
+      "seat": 0,
+      "play": "2C"
+     },
+     {
+      "seat": 1,
+      "play": "6C"
+     },
+     {
+      "seat": 2,
+      "play": "8C"
+     },
+     {
+      "seat": 3,
+      "play": "AC"
+     }
+    ]
+   },
+   "viewer": 1,
+   "rule": "as H4",
+   "must_not_contain": [
+    "seat 3's mask, or any sign that its lead is forced"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "hearts",
+      "deal": "H-F-queen",
+      "carried_in": "hand4",
+      "actions": [
+       {
+        "seat": 0,
+        "play": "2C"
+       },
+       {
+        "seat": 1,
+        "play": "6C"
+       },
+       {
+        "seat": 2,
+        "play": "8C"
+       },
+       {
+        "seat": 3,
+        "play": "AC"
+       }
+      ]
+     },
+     "why": "seat 3 may lead only the queen of spades; seat 1 must not notice",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": 1,
+     "carried_in": {
+      "hand_number": 4,
+      "scores": [10, 30, 20, 18]
+     },
+     "own_cards": ["TC", "QC", "2D", "4D", "6D", "7D", "8D", "9D", "QD", "2H", "TS", "JS"],
+     "cards_of_others": {
+      "0": {
+       "shown": [],
+       "hidden": 12
+      },
+      "2": {
+       "shown": [],
+       "hidden": 12
+      },
+      "3": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": [3],
+     "from_hand_of": [3],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": 0,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 1,
+       "cards": ["6C", "TC", "QC", "2D", "4D", "6D", "7D", "8D", "9D", "QD", "2H", "TS", "JS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 2,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": 3,
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "play",
+       "from": 0,
+       "card": "2C"
+      },
+      {
+       "event": "play",
+       "from": 1,
+       "card": "6C"
+      },
+      {
+       "event": "play",
+       "from": 2,
+       "card": "8C"
+      },
+      {
+       "event": "play",
+       "from": 3,
+       "card": "AC"
+      }
+     ]
+    },
+    "mask": [],
+    "cards_to_choose": 0,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "Auction over, no lead yet; the presumed declarer S looks on",
+   "state": {
+    "game": "bridge",
+    "deal": "B-A",
+    "carried_in": "board1",
+    "actions": [
+     {
+      "seat": "N",
+      "call": "Pass"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "1NT"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "N",
+      "call": "3NT"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     }
+    ]
+   },
+   "viewer": "S",
+   "rule": "Law 22A ends the auction; Law 41A, 41C, 41D: dummy is spread only after the opening lead is faced",
+   "must_not_contain": ["any card of N, E or W"],
+   "same": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-NE-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       }
+      ]
+     },
+     "why": "N (the future dummy) and E hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-dealt-backwards",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": "S",
+     "carried_in": {
+      "board": 1,
+      "dealer": "N",
+      "vulnerable": "none"
+     },
+     "own_cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+     "cards_of_others": {
+      "N": {
+       "shown": [],
+       "hidden": 13
+      },
+      "E": {
+       "shown": [],
+       "hidden": 13
+      },
+      "W": {
+       "shown": [],
+       "hidden": 13
+      }
+     },
+     "decides": ["W"],
+     "from_hand_of": ["W"],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": "N",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "E",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "S",
+       "cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "W",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "1NT"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "3NT"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      }
+     ]
+    },
+    "mask": [],
+    "cards_to_choose": 0,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "Opening lead faced, dummy open; declarer S plays from N's hand",
+   "state": {
+    "game": "bridge",
+    "deal": "B-A",
+    "carried_in": "board1",
+    "actions": [
+     {
+      "seat": "N",
+      "call": "Pass"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "1NT"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "N",
+      "call": "3NT"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "hand": "W",
+      "play": "4S"
+     }
+    ]
+   },
+   "viewer": "S",
+   "rule": "Law 41D: declarer plays both hands; footnote 10: his first turn is from dummy; Law 44C: follow suit",
+   "must_not_contain": [
+    "which defender holds which unseen card",
+    "a mask built from S's own hand"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-EW-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       }
+      ]
+     },
+     "why": "E and W hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-dealt-backwards",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-NE-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       }
+      ]
+     },
+     "why": "dummy holds another card, now visible",
+     "must_differ": ["view", "key"],
+     "expected_mask": ["5S", "AS"]
+    }
+   ],
+   "expected": {
+    "view": {
+     "seat": "S",
+     "carried_in": {
+      "board": 1,
+      "dealer": "N",
+      "vulnerable": "none"
+     },
+     "own_cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+     "cards_of_others": {
+      "N": {
+       "shown": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+       "hidden": 0
+      },
+      "E": {
+       "shown": [],
+       "hidden": 13
+      },
+      "W": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": ["S"],
+     "from_hand_of": ["N"],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": "N",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "E",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "S",
+       "cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "W",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "1NT"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "3NT"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "play",
+       "from": "W",
+       "decided_by": "W",
+       "card": "4S"
+      },
+      {
+       "event": "dummy_shown",
+       "from": "N",
+       "cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"]
+      }
+     ]
+    },
+    "mask": ["5S", "AS"],
+    "cards_to_choose": 1,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "B3",
+   "title": "The same moment in dummy's own view (N)",
+   "state": {
+    "game": "bridge",
+    "deal": "B-A",
+    "carried_in": "board1",
+    "actions": [
+     {
+      "seat": "N",
+      "call": "Pass"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "1NT"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "N",
+      "call": "3NT"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "hand": "W",
+      "play": "4S"
+     }
+    ]
+   },
+   "viewer": "N",
+   "rule": "Law 43A1(c), 43A2(a) to (c): dummy takes no part in the play and looks at neither declarer's nor a defender's hand",
+   "must_not_contain": [
+    "any unplayed card of S, E or W",
+    "a mask; N decides nothing"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-SE-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       }
+      ]
+     },
+     "why": "declarer and E hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-SW-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       }
+      ]
+     },
+     "why": "declarer and W hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-dealt-backwards",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": "N",
+     "carried_in": {
+      "board": 1,
+      "dealer": "N",
+      "vulnerable": "none"
+     },
+     "own_cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+     "cards_of_others": {
+      "E": {
+       "shown": [],
+       "hidden": 13
+      },
+      "S": {
+       "shown": [],
+       "hidden": 13
+      },
+      "W": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": ["S"],
+     "from_hand_of": ["N"],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": "N",
+       "cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "E",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "S",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "W",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "1NT"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "3NT"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "play",
+       "from": "W",
+       "decided_by": "W",
+       "card": "4S"
+      },
+      {
+       "event": "dummy_shown",
+       "from": "N",
+       "cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"]
+      }
+     ]
+    },
+    "mask": [],
+    "cards_to_choose": 0,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "B4",
+   "title": "Dummy has played; defender E decides",
+   "state": {
+    "game": "bridge",
+    "deal": "B-A",
+    "carried_in": "board1",
+    "actions": [
+     {
+      "seat": "N",
+      "call": "Pass"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "1NT"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "N",
+      "call": "3NT"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "hand": "W",
+      "play": "4S"
+     },
+     {
+      "seat": "S",
+      "hand": "N",
+      "play": "AS"
+     }
+    ]
+   },
+   "viewer": "E",
+   "rule": "Law 41D, 44B, 44C",
+   "must_not_contain": [
+    "any unplayed card of S or W"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-SW-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       },
+       {
+        "seat": "S",
+        "hand": "N",
+        "play": "AS"
+       }
+      ]
+     },
+     "why": "declarer and W hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    },
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-dealt-backwards",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       },
+       {
+        "seat": "S",
+        "hand": "N",
+        "play": "AS"
+       }
+      ]
+     },
+     "why": "same hands, dealt in the opposite order",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": "E",
+     "carried_in": {
+      "board": 1,
+      "dealer": "N",
+      "vulnerable": "none"
+     },
+     "own_cards": ["2C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+     "cards_of_others": {
+      "N": {
+       "shown": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S"],
+       "hidden": 0
+      },
+      "S": {
+       "shown": [],
+       "hidden": 13
+      },
+      "W": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": ["E"],
+     "from_hand_of": ["E"],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": "N",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "E",
+       "cards": ["2C", "5C", "TC", "KC", "QH", "KH", "3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "S",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "W",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "1NT"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "3NT"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "play",
+       "from": "W",
+       "decided_by": "W",
+       "card": "4S"
+      },
+      {
+       "event": "dummy_shown",
+       "from": "N",
+       "cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"]
+      },
+      {
+       "event": "play",
+       "from": "N",
+       "decided_by": "S",
+       "card": "AS"
+      }
+     ]
+    },
+    "mask": ["3S", "6S", "7S", "8S", "9S", "JS", "QS"],
+    "cards_to_choose": 1,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "B5",
+   "title": "E has followed; S decides from his own hand",
+   "state": {
+    "game": "bridge",
+    "deal": "B-A",
+    "carried_in": "board1",
+    "actions": [
+     {
+      "seat": "N",
+      "call": "Pass"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "1NT"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "N",
+      "call": "3NT"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "hand": "W",
+      "play": "4S"
+     },
+     {
+      "seat": "S",
+      "hand": "N",
+      "play": "AS"
+     },
+     {
+      "seat": "E",
+      "hand": "E",
+      "play": "3S"
+     }
+    ]
+   },
+   "viewer": "S",
+   "rule": "Law 41D, 44C",
+   "must_not_contain": [
+    "which defender holds which unseen card",
+    "a mask built from dummy's hand"
+   ],
+   "same": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-EW-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       },
+       {
+        "seat": "S",
+        "hand": "N",
+        "play": "AS"
+       },
+       {
+        "seat": "E",
+        "hand": "E",
+        "play": "3S"
+       }
+      ]
+     },
+     "why": "E and W hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": "S",
+     "carried_in": {
+      "board": 1,
+      "dealer": "N",
+      "vulnerable": "none"
+     },
+     "own_cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+     "cards_of_others": {
+      "N": {
+       "shown": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S"],
+       "hidden": 0
+      },
+      "E": {
+       "shown": [],
+       "hidden": 12
+      },
+      "W": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": ["S"],
+     "from_hand_of": ["S"],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": "N",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "E",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "S",
+       "cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "W",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "1NT"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "3NT"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "play",
+       "from": "W",
+       "decided_by": "W",
+       "card": "4S"
+      },
+      {
+       "event": "dummy_shown",
+       "from": "N",
+       "cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"]
+      },
+      {
+       "event": "play",
+       "from": "N",
+       "decided_by": "S",
+       "card": "AS"
+      },
+      {
+       "event": "play",
+       "from": "E",
+       "decided_by": "E",
+       "card": "3S"
+      }
+     ]
+    },
+    "mask": ["2S", "TS"],
+    "cards_to_choose": 1,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  },
+  {
+   "id": "B6",
+   "title": "Dummy won the first trick; S leads from dummy",
+   "state": {
+    "game": "bridge",
+    "deal": "B-A",
+    "carried_in": "board1",
+    "actions": [
+     {
+      "seat": "N",
+      "call": "Pass"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "1NT"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "N",
+      "call": "3NT"
+     },
+     {
+      "seat": "E",
+      "call": "Pass"
+     },
+     {
+      "seat": "S",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "call": "Pass"
+     },
+     {
+      "seat": "W",
+      "hand": "W",
+      "play": "4S"
+     },
+     {
+      "seat": "S",
+      "hand": "N",
+      "play": "AS"
+     },
+     {
+      "seat": "E",
+      "hand": "E",
+      "play": "3S"
+     },
+     {
+      "seat": "S",
+      "hand": "S",
+      "play": "2S"
+     }
+    ]
+   },
+   "viewer": "S",
+   "rule": "Law 44A, 44G: the lead comes from the hand that won the trick, any card",
+   "must_not_contain": ["cards of S in the mask"],
+   "same": [
+    {
+     "state": {
+      "game": "bridge",
+      "deal": "B-A-EW-swapped",
+      "carried_in": "board1",
+      "actions": [
+       {
+        "seat": "N",
+        "call": "Pass"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "1NT"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "N",
+        "call": "3NT"
+       },
+       {
+        "seat": "E",
+        "call": "Pass"
+       },
+       {
+        "seat": "S",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "call": "Pass"
+       },
+       {
+        "seat": "W",
+        "hand": "W",
+        "play": "4S"
+       },
+       {
+        "seat": "S",
+        "hand": "N",
+        "play": "AS"
+       },
+       {
+        "seat": "E",
+        "hand": "E",
+        "play": "3S"
+       },
+       {
+        "seat": "S",
+        "hand": "S",
+        "play": "2S"
+       }
+      ]
+     },
+     "why": "E and W hold other cards",
+     "must_be_byte_identical": ["view", "key", "observation", "mask"]
+    }
+   ],
+   "different": [],
+   "expected": {
+    "view": {
+     "seat": "S",
+     "carried_in": {
+      "board": 1,
+      "dealer": "N",
+      "vulnerable": "none"
+     },
+     "own_cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "TS"],
+     "cards_of_others": {
+      "N": {
+       "shown": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S"],
+       "hidden": 0
+      },
+      "E": {
+       "shown": [],
+       "hidden": 12
+      },
+      "W": {
+       "shown": [],
+       "hidden": 12
+      }
+     },
+     "decides": ["S"],
+     "from_hand_of": ["N"],
+     "own_choice_pending": null,
+     "events": [
+      {
+       "event": "dealt",
+       "to": "N",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "E",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "S",
+       "cards": ["8C", "JC", "AC", "2D", "6D", "9D", "TD", "5H", "6H", "9H", "TH", "2S", "TS"],
+       "count": 13
+      },
+      {
+       "event": "dealt",
+       "to": "W",
+       "cards": "hidden",
+       "count": 13
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "1NT"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "N",
+       "call": "3NT"
+      },
+      {
+       "event": "call",
+       "from": "E",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "S",
+       "call": "Pass"
+      },
+      {
+       "event": "call",
+       "from": "W",
+       "call": "Pass"
+      },
+      {
+       "event": "play",
+       "from": "W",
+       "decided_by": "W",
+       "card": "4S"
+      },
+      {
+       "event": "dummy_shown",
+       "from": "N",
+       "cards": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S", "AS"]
+      },
+      {
+       "event": "play",
+       "from": "N",
+       "decided_by": "S",
+       "card": "AS"
+      },
+      {
+       "event": "play",
+       "from": "E",
+       "decided_by": "E",
+       "card": "3S"
+      },
+      {
+       "event": "play",
+       "from": "S",
+       "decided_by": "S",
+       "card": "2S"
+      }
+     ]
+    },
+    "mask": ["3C", "6C", "9C", "4D", "JD", "QD", "KD", "AD", "7H", "8H", "JH", "5S"],
+    "cards_to_choose": 1,
+    "outside_key_and_observation": ["own_choice_pending"]
+   }
+  }
+ ]
+}
