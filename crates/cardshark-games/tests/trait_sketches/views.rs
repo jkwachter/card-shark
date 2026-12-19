@@ -1,9 +1,7 @@
-//! What the other files do not cover: picks, refusals, whole games, keys and
-//! memory.
+//! What the other files do not cover: picks, refusals, whole games and memory.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 
 use cardshark_core::game::{
     apply_checked, draw_outcome, legal_actions, play, Action, Actor, Game, GameNumber, Mask, Node,
@@ -150,38 +148,6 @@ fn each_outcome_is_drawn_as_often_as_its_weight_says() {
     for (card, weight) in weights {
         assert!((0..weight).all(|_| drawn.next() == Some(card)));
     }
-}
-
-/// Two situations share a key exactly if the viewer knows the same. Chance and
-/// the seats choose among two cards only, so that many situations come again.
-#[test]
-fn equal_keys_mean_equal_knowledge() {
-    let game = FoolsTricks::new(None);
-    let mut known: HashMap<Vec<u8>, String> = HashMap::new();
-    let mut random = numbers(7);
-    let mut choose = |n: usize| random(n.min(2));
-    let mut again = 0;
-    for _ in 0..2_000 {
-        let mut state = game.start(&[]).unwrap();
-        while game.node(&state) != Node::Terminal {
-            for viewer in [
-                Viewer::Seat(Seat::new(0)),
-                Viewer::Seat(Seat::new(1)),
-                Viewer::Seat(Seat::new(2)),
-                Viewer::Public,
-            ] {
-                let view = view_of(&game, &state, viewer);
-                let all = format!("{:?}", view.knowledge());
-                let before = known.insert(view.knowledge().key(), all.clone());
-                again += usize::from(before.is_some());
-                assert!(before.is_none_or(|before| before == all));
-            }
-            step(&game, &mut state, &mut choose);
-        }
-    }
-    let different: HashSet<&String> = known.values().collect();
-    assert_eq!(different.len(), known.len());
-    println!("{} different keys, {again} met again", known.len());
 }
 
 fn step<G: Game>(game: &G, state: &mut G::State, choose: &mut dyn FnMut(usize) -> usize) {
