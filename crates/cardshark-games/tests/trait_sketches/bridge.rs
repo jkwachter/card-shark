@@ -26,6 +26,8 @@ pub struct Bridge {
     deck: Deck,
     cards: Vec<CardType>,
     names: Names,
+    /// Planted: dummy's cards lie open, but no event reports them.
+    pub dummy_is_silent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,6 +121,7 @@ impl Bridge {
         Bridge {
             cards: deck.card_types().collect(),
             deck,
+            dummy_is_silent: false,
             names: Names {
                 places: text(&["north", "east", "south", "west", "stock", "played"]),
                 events: text(&["call", "play", "dummy shown"]),
@@ -343,7 +346,7 @@ impl Game for Bridge {
                 ..EventHead::new(PLAY)
             };
             out.event(head, [self.cards[usize::from(card)]], 0);
-            if i == 0 {
+            if i == 0 && !self.dummy_is_silent {
                 let from = Some(Place::new(contract.dummy()));
                 let head = EventHead {
                     from,

@@ -35,6 +35,9 @@ pub struct ViewWriter<'a> {
 
 pub(super) fn fill<G: Game>(view: &mut SeatView, game: &G, state: &G::State, viewer: Viewer) {
     let (known, status) = (&mut view.knowledge, &mut view.status);
+    // Not empty if the game panicked while it filled this view before.
+    view.wave.clear();
+    view.wave_hidden.clear();
     known.viewer = viewer;
     known.carried_in.clear();
     known.places.clear();

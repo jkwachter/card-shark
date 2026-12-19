@@ -116,6 +116,7 @@ fn playable(hand: u64, played: usize, trick: &[usize], broken: bool) -> u64 {
         Some(led) => {
             let follow = hand & (0x1111_1111_1111_1111 << (led % 4));
             let harmless = hand & !HEARTS & !(1 << QUEEN_OF_SPADES);
+            // No points in the first trick. The real game will make this an option.
             let discard = if played < 4 { or(harmless, hand) } else { hand };
             or(follow, discard)
         }

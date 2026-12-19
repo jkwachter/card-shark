@@ -3,7 +3,7 @@
 //! for another seat (Bridge), and hands with equal cards (the invented deck).
 //!
 //! These are sketches of games. Their scoring is not the real one, and nobody
-//! should play them.
+//! should play them. Each goes once the real game gives the same expected views.
 
 #[path = "../decks/checks.rs"]
 mod checks;

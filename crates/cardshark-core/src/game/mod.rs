@@ -130,7 +130,8 @@ pub trait Game: Send + Sync + 'static {
     fn undo(&self, state: &mut Self::State, undo: Self::Undo);
 
     /// Writes the result of each seat at a terminal node. Whole numbers, so
-    /// that nothing is rounded; the options of the game say how many make one
+    /// that nothing is rounded. Every seat is overwritten, whatever `out` held
+    /// before; the options of the game say how many make one
     /// chip or point.
     fn returns(&self, state: &Self::State, out: &mut [i64]);
 

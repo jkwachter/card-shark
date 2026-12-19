@@ -27,6 +27,13 @@ pub enum Mistake {
     DealNotReported,
     /// Shows a played card in its place, but reports it as hidden.
     PlayReportedHidden,
+    SeatSeesOtherHand,
+    SpectatorSeesHands,
+    /// Gives each kind of card the same chance, however many are left.
+    WeightOfOne,
+    ReturnsAddUp,
+    /// Stops in the middle of showing the cards of seat 0.
+    PanicsInView,
 }
 
 pub struct EqualCards {
@@ -131,6 +138,11 @@ impl Game for EqualCards {
                 (0..state.cards_dealt).filter(|i| state.dealt[i % 2][i / 2] == card.index());
             let left = self.deck.copies(card) - dealt.count();
             if left > 0 {
+                let left = if self.has(Mistake::WeightOfOne) {
+                    1
+                } else {
+                    left
+                };
                 each(Action::card(card), u32::try_from(left).unwrap());
             }
         }
@@ -178,10 +190,20 @@ impl Game for EqualCards {
     fn returns(&self, state: &State, out: &mut [i64]) {
         let sum = |seat: usize| state.plays.iter().skip(seat).step_by(2).sum::<usize>();
         let lead = i64::try_from(sum(0)).unwrap() - i64::try_from(sum(1)).unwrap();
-        out.copy_from_slice(&[lead, -lead]);
+        let before = if self.has(Mistake::ReturnsAddUp) {
+            out[0]
+        } else {
+            0
+        };
+        out.copy_from_slice(&[before + lead, -lead]);
     }
 
     fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
+        let own = |seat: usize| {
+            viewer == Viewer::Seat(Seat::new(seat))
+                || self.has(Mistake::SeatSeesOtherHand) && viewer == Viewer::Seat(Seat::new(0))
+                || self.has(Mistake::SpectatorSeesHands) && viewer == Viewer::Public
+        };
         out.carried_in(&[if self.has(Mistake::CarriedInNotShown) {
             0
         } else {
@@ -189,7 +211,7 @@ impl Game for EqualCards {
         }]);
         for seat in 0..2 {
             let mut hand = state.in_hand(seat);
-            if viewer == Viewer::Seat(Seat::new(seat)) {
+            if own(seat) {
                 if self.has(Mistake::HandAsSet) {
                     hand.sort_unstable();
                     hand.dedup();
@@ -211,12 +233,13 @@ impl Game for EqualCards {
         let silent = self.has(Mistake::DealNotReported);
         for i in (0..state.cards_dealt).filter(|_| !silent) {
             let card = self.cards[state.dealt[i % 2][i / 2]];
-            let own = viewer == Viewer::Seat(Seat::new(i % 2));
+            let own = own(i % 2);
             out.dealt(Place::new(i % 2), own.then_some(card), usize::from(!own));
             if self.has(Mistake::WaveForEachCard) {
                 out.next_wave();
             }
         }
+        assert!(!self.has(Mistake::PanicsInView), "planted");
         for (i, &card) in plays.iter().enumerate() {
             if self.has(Mistake::PlayReportedHidden) {
                 out.event(EventHead::new(EventKind::Named(0)), [], 1);

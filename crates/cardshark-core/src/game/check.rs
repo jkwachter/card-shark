@@ -6,13 +6,24 @@
 //! situations.
 //!
 //! They find slips that are easy to make and hard to see. They do not know the
-//! rules, and they do not prove that a view hides everything it should.
+//! rules, so every game also needs expected positions and views, for every seat
+//! and late in the deal. What they cannot find:
+//!
+//! - a rule that is misread in `apply` and `mask` alike, or returns that should
+//!   sum to zero and do not;
+//! - a wrong `plays_from` that the mask does not use;
+//! - an empty name for an action, or one name for two actions;
+//! - a card shown to one seat too many by an event that is not a deal, such as a
+//!   pass;
+//! - a visible order of cards outside the hands, or in a deal after the first;
+//! - an encoder that leaves old numbers in its output. They may belong to
+//!   another seat.
 
 use std::error::Error;
 use std::fmt;
 
 use super::{draw_outcome, legal_actions, Action, Actor, Game, Mask, Node, Place, Seat};
-use crate::view::{EventKind, SeatView, Viewer};
+use crate::view::{CardsSeen, EventKind, SeatView, Viewer};
 
 /// What is wrong with a game.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +58,8 @@ pub fn all<G: Game>(
         no_card_is_lost(game, carried, choose)?;
         dealt_order_is_hidden(game, carried, choose)?;
         key_holds_everything(game, carried, choose)?;
+        only_reported_cards_are_shown(game, carried, choose)?;
+        weights_and_returns_are_sound(game, carried, choose)?;
     }
     Ok(())
 }
@@ -278,6 +291,110 @@ pub fn key_holds_everything<G: Game>(
         }
         state = moments[2];
     }
+}
+
+/// In every state of one game:
+///
+/// - a card shown in a place was shown to the same viewer in an event;
+/// - a spectator is shown nothing that a seat is not shown;
+/// - a card dealt to another place is shown to a seat only if a spectator sees it
+///   too. A game in which players see only the cards of others breaks this rule.
+pub fn only_reported_cards_are_shown<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    // How often each card is shown: in each place, in deals to each place, in
+    // all places, in all events.
+    let types = game.deck().type_count();
+    let count = |view: &SeatView| {
+        let places = view.knowledge().places().len();
+        let mut counts = [places, places, 1, 1].map(|rows| vec![0usize; rows * types]);
+        let mut add = |table: usize, row: usize, cards: CardsSeen<'_>| {
+            for card in cards.shown {
+                counts[table][row * types + card.index()] += 1;
+            }
+        };
+        for (place, cards) in view.knowledge().places().enumerate() {
+            add(0, place, cards);
+            add(2, 0, cards);
+        }
+        for event in view.knowledge().events() {
+            add(3, 0, event.cards);
+            if let (EventKind::Dealt, Some(to)) = (event.head.kind, event.head.to) {
+                add(1, to.index(), event.cards);
+            }
+        }
+        counts
+    };
+    walk(game, carried, choose, &mut |state| {
+        let [places, dealt, _, events] = count(&view(game, state, Viewer::Public));
+        for viewer in viewers(game) {
+            let [own_places, mut own_dealt, shown, reported] = count(&view(game, state, viewer));
+            if let Viewer::Seat(seat) = viewer {
+                own_dealt[seat.index() * types..][..types].fill(0);
+            }
+            for (most, some, what) in [
+                (&reported, &shown, "and no event reports it"),
+                (
+                    &own_places,
+                    &places,
+                    "to a spectator, but not to this viewer",
+                ),
+                (&reported, &events, "to a spectator, but not to this viewer"),
+                (&dealt, &own_dealt, "although it was dealt to somebody else"),
+            ] {
+                let wrong = most.iter().zip(some).position(|(most, some)| some > most);
+                if let Some(card) = wrong.and_then(|at| game.deck().card_types().nth(at % types)) {
+                    let name = game.deck().label(card).name();
+                    return Err(Fault(format!("{viewer:?}: {name:?} is shown {what}")));
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Plays one game. At every chance node, the weight of each card must be the
+/// number of its copies that chance has not dealt yet. At the end, the returns
+/// must not depend on what their list held before.
+pub fn weights_and_returns_are_sound<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let mut state = begin(game, carried)?;
+    let cards = game.deck().card_types();
+    let mut left: Vec<_> = cards
+        .map(|card| (Action::card(card), game.deck().copies(card)))
+        .collect();
+    while let Some((by, action)) = any_action(game, &state, choose) {
+        if by == Actor::Chance {
+            let mut listed = Vec::new();
+            game.outcomes(&state, |card, weight| {
+                listed.push((card, usize::try_from(weight).expect("fits")))
+            });
+            left.retain(|entry| entry.1 > 0);
+            require!(
+                listed == left,
+                "the weights are {listed:?}, but these cards are left: {left:?}"
+            );
+            left.iter_mut()
+                .filter(|entry| entry.0 == action)
+                .for_each(|entry| entry.1 -= 1);
+        }
+        step(game, &mut state, by, action)?;
+    }
+    let results = [-7_777, 7_777].map(|before| {
+        let mut out = vec![before; game.seats()];
+        game.returns(&state, &mut out);
+        out
+    });
+    require!(
+        results[0] == results[1],
+        "the returns keep or add to what the list held before"
+    );
+    Ok(())
 }
 
 fn begin<G: Game>(game: &G, carried: &[i64]) -> Result<G::State, Fault> {

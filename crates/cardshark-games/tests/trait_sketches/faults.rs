@@ -2,8 +2,9 @@
 //! finds the mistake it is there for.
 
 use cardshark_core::game::check::{self, Fault};
-use cardshark_core::game::Action;
-use cardshark_core::view::Viewer;
+use cardshark_core::game::{Action, Game, Seat};
+use cardshark_core::view::{SeatView, Viewer};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::bridge::Bridge;
 use crate::equal_cards::{EqualCards, Mistake};
@@ -39,6 +40,8 @@ fn each_check_finds_its_mistakes() {
     let lost: Check = |game, choose| check::no_card_is_lost(game, &[7], choose);
     let order: Check = |game, choose| check::dealt_order_is_hidden(game, &[7], choose);
     let key: Check = |game, choose| check::key_holds_everything(game, &[7], choose);
+    let shown: Check = |game, choose| check::only_reported_cards_are_shown(game, &[7], choose);
+    let sound: Check = |game, choose| check::weights_and_returns_are_sound(game, &[7], choose);
     for (mistake, check, message) in [
         (
             Mistake::WaveForEachCard,
@@ -72,6 +75,14 @@ fn each_check_finds_its_mistakes() {
         (Mistake::UndoForgetsTurn, mask, "does not restore the state"),
         (Mistake::DealNotReported, key, "no event reports: hand 0"),
         (Mistake::PlayReportedHidden, key, "no event reports: "),
+        (Mistake::SeatSeesOtherHand, shown, "dealt to somebody else"),
+        (
+            Mistake::SpectatorSeesHands,
+            shown,
+            "is shown to a spectator, but not",
+        ),
+        (Mistake::WeightOfOne, sound, "but these cards are left"),
+        (Mistake::ReturnsAddUp, sound, "the returns keep or add"),
     ] {
         let game = EqualCards::new(Some(mistake));
         let choose = &mut numbers(2);
@@ -86,17 +97,34 @@ fn each_check_finds_its_mistakes() {
     }
 }
 
-/// The other checks cannot replace the one for the key.
+/// The public lead changes the key at the same moment, so only the rule that
+/// every shown card was reported finds this.
 #[test]
-fn only_the_key_shows_what_no_event_reports() {
-    for mistake in [Mistake::DealNotReported, Mistake::PlayReportedHidden] {
-        let (game, choose) = (EqualCards::new(Some(mistake)), &mut numbers(2));
-        for _ in 0..100 {
-            assert_eq!(check::mask_equals_rules(&game, &[7], choose), Ok(()));
-            assert_eq!(check::no_card_is_lost(&game, &[7], choose), Ok(()));
-            assert_eq!(check::dealt_order_is_hidden(&game, &[7], choose), Ok(()));
-        }
-    }
+fn a_dummy_that_no_event_shows_is_found() {
+    let mut game = Bridge::new();
+    game.dummy_is_silent = true;
+    let found = check::all(&game, &[1, 0, 0], 20, &mut numbers(2)).unwrap_err();
+    assert!(
+        found.to_string().contains("and no event reports it"),
+        "{found}"
+    );
+}
+
+/// Views are used again, also after a game panicked while it filled one.
+#[test]
+fn a_panic_leaves_no_cards_in_a_view() {
+    let (sound, broken) = (
+        EqualCards::new(None),
+        EqualCards::new(Some(Mistake::PanicsInView)),
+    );
+    let mut state = sound.start(&[7]).unwrap();
+    deal(&sound, &mut state, [0, 1, 5, 2, 5, 3]);
+    let mut view = SeatView::new();
+    let fill = || view.fill(&broken, &state, Viewer::Seat(Seat::new(0)));
+    assert!(catch_unwind(AssertUnwindSafe(fill)).is_err());
+    let other = Viewer::Seat(Seat::new(1));
+    view.fill(&sound, &state, other);
+    assert_eq!(view, view_of(&sound, &state, other));
 }
 
 /// The case that a game with one card in each hand never shows.

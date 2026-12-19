@@ -122,17 +122,34 @@ fn a_finished_game_can_be_played_again_from_its_moves() {
     let mut state = game.start(&carried).unwrap();
     let mut left = 52;
     for step in &finished.moves {
-        if step.by == Actor::Chance {
+        if let Actor::Seat(seat) = step.by {
+            let legal = Parts::of(&game, &state, seat.index()).mask.len();
+            assert_eq!(step.legal, legal);
+        } else {
             assert_eq!(step.legal, left);
             left -= 1;
         }
-        assert!(step.legal > 0);
         assert!(game.apply(&mut state, step.by, step.action).is_ok());
     }
     assert_eq!(game.node(&state), Node::Terminal);
     let mut returns = vec![0; 4];
     game.returns(&state, &mut returns);
     assert_eq!(returns, finished.returns);
+}
+
+#[test]
+fn each_outcome_is_drawn_as_often_as_its_weight_says() {
+    let game = EqualCards::new(None);
+    let mut state = game.start(&[0]).unwrap();
+    crate::deal(&game, &mut state, [0, 1, 5]);
+    let mut weights = Vec::new();
+    game.outcomes(&state, |card, weight| weights.push((card, weight)));
+    assert!(weights.iter().any(|entry| entry.1 != weights[0].1));
+    let sum = weights.iter().map(|entry| entry.1).sum();
+    let mut drawn = (0..sum).map(|number| draw_outcome(&game, &state, |_| number));
+    for (card, weight) in weights {
+        assert!((0..weight).all(|_| drawn.next() == Some(card)));
+    }
 }
 
 /// Two situations share a key exactly if the viewer knows the same.
