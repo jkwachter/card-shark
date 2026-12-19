@@ -6,11 +6,12 @@ use std::collections::HashMap;
 use cardshark_core::cards::Deck;
 use cardshark_core::game::*;
 use cardshark_core::variant::Schema;
-use cardshark_core::view::{CardsSeen, Event, EventKind, SeatView, ViewWriter, Viewer};
+use cardshark_core::view::{CardsSeen, Event, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, SmallPoker, State};
 
 use crate::{game, numbers, play, view, walk, Step};
 
+const STOCK: usize = 2;
 const BOARD: usize = 3;
 
 /// All that happened, as the viewer may know it, worked out from the actions
@@ -242,8 +243,8 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
 
 enum Fault {
     None,
-    /// Adds a public number that is made from the state.
-    Leak(fn(&SmallPoker, &State) -> i64),
+    /// Adds a number that is made from the state to the size of the stock.
+    Leak(fn(&SmallPoker, &State) -> usize),
     /// The open card lies on the table, but no event reports it.
     BoardNotReported,
 }
@@ -251,18 +252,13 @@ enum Fault {
 /// The real game with a fault in its view. It copies the view of the real one.
 struct Spoiled {
     real: SmallPoker,
-    names: Names,
     fault: Fault,
 }
 
 impl Spoiled {
     fn new(schema: &Schema, fault: Fault) -> Spoiled {
         let real = game(schema);
-        let mut names = real.names().clone();
-        if matches!(fault, Fault::Leak(_)) {
-            names.facts.push("leak".into());
-        }
-        Spoiled { real, names, fault }
+        Spoiled { real, fault }
     }
 }
 
@@ -280,7 +276,7 @@ impl Game for Spoiled {
         self.real.action_count()
     }
     fn names(&self) -> &Names {
-        &self.names
+        self.real.names()
     }
     fn start(&self, carried: &[i64]) -> Result<State, CarriedInError> {
         self.real.start(carried)
@@ -300,6 +296,9 @@ impl Game for Spoiled {
     fn returns(&self, state: &State, out: &mut [i64]) {
         self.real.returns(state, out);
     }
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
+        self.real.facts(known, out);
+    }
     fn mask(&self, view: &SeatView, out: &mut Mask) {
         self.real.mask(view, out);
     }
@@ -311,7 +310,12 @@ impl Game for Spoiled {
         let real = view(&self.real, state, viewer);
         let known = real.knowledge();
         for (i, cards) in known.places().enumerate() {
-            out.place(Place::new(i), cards.shown.iter().copied(), cards.hidden);
+            let more = match self.fault {
+                Fault::Leak(leak) if i == STOCK => leak(&self.real, state),
+                _ => 0,
+            };
+            let shown = cards.shown.iter().copied();
+            out.place(Place::new(i), shown, cards.hidden + more);
         }
         for event in known.events() {
             let (shown, hidden) = (event.cards.shown.iter().copied(), event.cards.hidden);
@@ -324,10 +328,6 @@ impl Game for Spoiled {
                 }
                 _ => out.event(event.head, shown, hidden),
             }
-        }
-        known.facts().iter().for_each(|&fact| out.fact(fact));
-        if let Fault::Leak(leak) = self.fault {
-            out.fact(leak(&self.real, state));
         }
     }
 }
@@ -342,11 +342,11 @@ fn rank(game: &SmallPoker, state: &State, place: usize) -> Option<usize> {
 
 #[test]
 fn a_planted_leak_is_found() {
-    let hand: fn(&SmallPoker, &State) -> i64 =
-        |game, state| rank(game, state, 1).map_or(-1, |rank| i64::try_from(rank).unwrap());
-    let pair: fn(&SmallPoker, &State) -> i64 = |game, state| {
+    let hand: fn(&SmallPoker, &State) -> usize =
+        |game, state| rank(game, state, 1).map_or(0, |rank| rank + 1);
+    let pair: fn(&SmallPoker, &State) -> usize = |game, state| {
         let board = rank(game, state, BOARD);
-        i64::from(board.is_some() && board == rank(game, state, 1))
+        usize::from(board.is_some() && board == rank(game, state, 1))
     };
     for (schema, leak) in [(kuhn(), hand), (leduc(), hand), (leduc(), pair)] {
         // Without a fault, the copy is as good as the real game.

@@ -3,7 +3,7 @@ use cardshark_core::game::{
     Action, Actor, CarriedInError, Game, Illegal, Mask, Names, Node, Place, Seat,
 };
 use cardshark_core::variant::Variant;
-use cardshark_core::view::{EventHead, EventKind, SeatView, ViewWriter, Viewer};
+use cardshark_core::view::{EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 
 use super::betting::{Betting, Move};
 use super::{deck, metadata, Stakes};
@@ -80,6 +80,16 @@ impl SmallPoker {
     fn strength(&self, hand: CardType, board: Option<CardType>) -> (bool, usize) {
         let rank = |card: CardType| self.ranks[card.index()];
         (Some(rank(hand)) == board.map(rank), rank(hand))
+    }
+
+    /// The betting as a viewer can follow it.
+    fn betting(&self, known: &Knowledge) -> Betting {
+        let mut betting = Betting::new(&self.stakes);
+        for event in known.events().filter(|event| event.head.kind == MOVE) {
+            let made = event.head.action.and_then(Move::from_action);
+            betting.make(made.expect("every move is public"), &self.stakes);
+        }
+        betting
     }
 }
 
@@ -247,16 +257,14 @@ impl Game for SmallPoker {
                 out.event(head, hand, 0);
             }
         }
-        betting.paid.iter().for_each(|&paid| out.fact(paid));
+    }
+
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
+        out.extend(self.betting(known).paid);
     }
 
     fn mask(&self, view: &SeatView, out: &mut Mask) {
-        let mut betting = Betting::new(&self.stakes);
-        let events = view.knowledge().events();
-        for event in events.filter(|event| event.head.kind == MOVE) {
-            let made = event.head.action.and_then(Move::from_action);
-            betting.make(made.expect("every move is public"), &self.stakes);
-        }
+        let betting = self.betting(view.knowledge());
         let legal = |made: &Move| betting.allows(*made, &self.stakes);
         let moves = Move::ALL.into_iter().filter(legal);
         moves.for_each(|made| out.insert(made.action()));

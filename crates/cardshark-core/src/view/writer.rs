@@ -60,6 +60,9 @@ pub(super) fn fill<G: Game>(view: &mut SeatView, game: &G, state: &G::State, vie
     let mut writer = ViewWriter { view };
     game.view(state, viewer, &mut writer);
     writer.next_wave();
+    let mut facts = std::mem::take(&mut view.knowledge.facts);
+    game.facts(&view.knowledge, &mut facts);
+    view.knowledge.facts = facts;
     let (known, names) = (&view.knowledge, game.names());
     assert_eq!(known.places.len(), names.places.len(), "places in the view");
     assert_eq!(known.facts.len(), names.facts.len(), "facts in the view");
@@ -180,12 +183,6 @@ impl ViewWriter<'_> {
         let known = &mut self.view.knowledge;
         let cards = append(&mut known.event_cards, shown, hidden);
         known.events.push((head, cards));
-    }
-
-    /// The next of the numbers in [`Names::facts`](crate::game::Names::facts).
-    /// It must follow from the events that this viewer saw.
-    pub fn fact(&mut self, value: i64) {
-        self.view.knowledge.facts.push(value);
     }
 
     /// For a viewer that is choosing several cards: those it has picked so far,

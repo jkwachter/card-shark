@@ -21,7 +21,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::cards::Deck;
-use crate::view::{SeatView, ViewWriter, Viewer};
+use crate::view::{Knowledge, SeatView, ViewWriter, Viewer};
 
 pub use play::{apply_checked, draw_outcome, legal_actions, play, FinishedGame, GameNumber};
 pub use play::{IllegalAction, Move};
@@ -59,7 +59,8 @@ pub struct Names {
     pub places: Vec<String>,
     /// The kinds of event of this game, apart from dealing.
     pub events: Vec<String>,
-    /// Public numbers that follow from the events, such as the size of a pot.
+    /// Numbers that follow from the events, such as the size of a pot. See
+    /// [`Game::facts`].
     pub facts: Vec<String>,
     /// What a match brings into a deal, such as scores. Often nothing.
     pub carried_in: Vec<String>,
@@ -137,6 +138,13 @@ pub trait Game: Send + Sync + 'static {
 
     /// Writes down what this viewer knows. Called through [`SeatView::fill`].
     fn view(&self, state: &Self::State, viewer: Viewer, out: &mut ViewWriter<'_>);
+
+    /// Adds the numbers named in [`Names::facts`] to an empty list. Called
+    /// through [`SeatView::fill`], after [`view`](Game::view).
+    ///
+    /// They are there for convenience. Because they are computed from what the
+    /// viewer knows and not from the state, none can betray a hidden card.
+    fn facts(&self, _known: &Knowledge, _out: &mut Vec<i64>) {}
 
     /// Adds the legal actions of the viewer to an empty mask. Called through
     /// [`legal_actions`], and only if the viewer is a seat that owes a decision.

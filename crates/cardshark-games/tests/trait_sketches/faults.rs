@@ -49,7 +49,7 @@ fn each_check_finds_its_mistakes() {
             "in which order the cards of a hand were dealt",
         ),
         (
-            Mistake::FirstCardInFact,
+            Mistake::FirstCardInAction,
             order,
             "in which order the cards of a hand were dealt",
         ),
