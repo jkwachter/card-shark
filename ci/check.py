@@ -4,7 +4,8 @@
     python ci/check.py --native   on this computer, with the tools installed here
     python ci/check.py --both     one after the other, as a review needs it
 
-It stops at the first failure and names the cause.
+It stops at the first failure and names the cause. While somebody measures speed
+on this computer, it waits.
 """
 
 import argparse
@@ -122,7 +123,9 @@ def main() -> int:
 
         result = in_container(["python", "ci/check.py", "--inside"])
     if not result and (asked.native or asked.both):
-        result = check_here(f"{platform.system()}, native")
+        from machine_lock import together
+
+        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native"))
     return result
 
 
