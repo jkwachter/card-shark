@@ -154,7 +154,11 @@ impl Schema {
             if changes[..i].iter().any(|earlier| earlier.0 == *name) {
                 problems.push(format!("option {name:?} is given twice"));
             } else if !allowed.contains(value) {
-                problems.push(format!("option {name:?} is {value}, but must be {allowed}"));
+                let mut problem = format!("option {name:?} is {value}, but must be {allowed}");
+                if *only_default_yet {
+                    problem += &format!("; for now, only {default} is supported");
+                }
+                problems.push(problem);
             } else if *only_default_yet && value != default {
                 problems.push(format!(
                     "option {name:?} = {value} is not supported yet; leave it at {default}"

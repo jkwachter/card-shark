@@ -155,7 +155,9 @@ fn a_variant_holds_the_values_and_refuses_others() {
         ),
         (
             vec![("seats", Value::Number(7))],
-            "option \"seats\" is 7, but must be a number from 2 to 6".into(),
+            "option \"seats\" is 7, but must be a number from 2 to 6; \
+             for now, only 2 is supported"
+                .into(),
         ),
         (
             vec![stakes(&[])],

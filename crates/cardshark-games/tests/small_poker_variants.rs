@@ -49,7 +49,8 @@ fn other_members_of_the_family_are_refused_for_now() {
     assert_eq!(
         refused("raise_caps", Value::Numbers(vec![2, 5])),
         "\"leduc\" cannot be played like this:\n\
-         - option \"raise_caps\" is [2, 5], but must be a list of 1 to 4 numbers, each from 1 to 4"
+         - option \"raise_caps\" is [2, 5], but must be a list of 1 to 4 numbers, each from 1 to 4; \
+         for now, only [2, 2] is supported"
     );
 }
 
