@@ -1,0 +1,37 @@
+# deck seed origin env game shuffle: cards in the order of the draws
+kuhn-3 0 1 0 0 0: K Q
+kuhn-3 0 1 0 0 1: Q K
+kuhn-3 0 1 0 1 0: K Q
+kuhn-3 0 1 1 0 0: Q J
+kuhn-3 0 2 0 0 0: K J
+kuhn-3 0 5 0 0 0: K Q
+kuhn-3 1 1 0 0 0: K J
+kuhn-3 7 3 12 345 6: J K
+kuhn-3 4294967296 1 0 0 0: K J
+kuhn-3 18446744073709551615 4 4294967295 281474976710655 4294967295: J Q
+kuhn-3 18446744073709551615 2 4294967295 4294967296 0: J K
+kuhn-3 18446744073709551615 1 1 4294967295 0: Q K
+leduc-6 0 1 0 0 0: Qh Qs Ks
+leduc-6 0 1 0 0 1: Kh Ks Js
+leduc-6 0 1 0 1 0: Qh Js Qs
+leduc-6 0 1 1 0 0: Js Qh Kh
+leduc-6 0 2 0 0 0: Qh Qs Kh
+leduc-6 0 5 0 0 0: Qh Js Kh
+leduc-6 1 1 0 0 0: Ks Kh Js
+leduc-6 7 3 12 345 6: Jh Ks Qs
+leduc-6 4294967296 1 0 0 0: Qh Jh Ks
+leduc-6 18446744073709551615 4 4294967295 281474976710655 4294967295: Jh Kh Qh
+leduc-6 18446744073709551615 2 4294967295 4294967296 0: Jh Kh Js
+leduc-6 18446744073709551615 1 1 4294967295 0: Kh Ks Qh
+french-52 0 1 0 0 0: 3c As 6h 6s 6c 5d Th Ts Qd Ks 2c 4c Jh 8h 5c Qh 9s Kc 3h Td Kh 9c Jc 2d Ah 9h 7c Js Qc 4s Kd 3d 8d Tc 3s 4h Qs Jd Ad 4d 7s 7h 5s 8c Ac 5h 6d 9d 7d 8s 2s 2h
+french-52 0 1 0 0 1: 3c Kh 9h 4h 6h 8c 6c Qs 2c 9c 7c Qd Kd Jd 8d 5s 7h 2d 6d 3d Jc Tc 2s 5d Th 7d 8s Ts Ah 9s Ad Kc 5c As 2h 3h Td 7s 6s Ac 5h 9d 8h 3s Qh 4d Qc Js Ks 4c Jh 4s
+french-52 0 1 0 1 0: 9h Tc Ts Jc 9d 5c 7d 4c Qd Ad Qs 5s 4s 2s 5d Kh Ah 7s 5h Kd Qc 3c 8c 9c 4d 7h 6h As 2c 2d 4h 6d 6s 3h 2h 3d 8d Ks 8s 7c Td Js Jd Qh Jh Th 8h Ac 9s 3s 6c Kc
+french-52 0 1 1 0 0: 4s Jd 4c 6h Td 4h 5c Th Js Jh 9h Ah 7h 2c As 8s 9d 5h 9c 3d Kd 6s 8h 7d Kh Tc 3c 6c Qh 3h 2h 7c 5s 2d 3s 9s 6d Ts Qd Qc 5d 8c Kc 7s Ac Jc Ks 2s Ad Qs 4d 8d
+french-52 0 2 0 0 0: 4c Kd Ts 4h 7d 3s 3c 6s Qc 3d Td 9h 7c 8d Ad As Kh 6d Ac 8h 9s 5c 2d 2h 2c 4d 2s 5h 7h 8c Qs Js Th 7s Jd 9c Qh Qd Jc Jh 5d Tc 4s 8s 5s Kc 3h Ah 9d 6c 6h Ks
+french-52 0 5 0 0 0: Th Qd 7h 9c As 8h 4s 7c Tc Qc 9h Td 7s 2c 8s 2d 6c 3d 9d Kc 8c 2h Ah 4h 6s Jd 3s 4c 5d 6h 5h Js 2s Ks Qh 8d Ad 7d 3c 9s Ts 5c 6d 5s Jc Qs 4d Ac 3h Kh Kd Jh
+french-52 1 1 0 0 0: 5s Kd 2s Jc 5h Kc Tc Qh Qs Ah 4s Td 7h 7c 8s Qd 3c 6s Th Qc 2d 2c 4h 7d 6d 9h 9c 5d Js Kh 3h Ks 7s Ad Ts 9d 9s 3s 3d 4d 2h 5c 8d Jh 6c Ac 6h As 4c Jd 8h 8c
+french-52 7 3 12 345 6: 9c 6h 6s Jh 3d As 3s Qc 9d 7s 4s Tc 5h Qh Th 4h 9s 7d 7h Kh 2c 4d 8h Jd Kc 6d 8c 7c 3c Ks Jc 2d Ad 8d Ac Qs Td 2h 6c 9h Kd Ts 5c 5s Ah 2s 4c 3h 8s Qd Js 5d
+french-52 4294967296 1 0 0 0: Jc 6d 3s Kc 6c 5d 5h 8s 3d 8c As Kh Ac 9s Jh 7h 6s 5s 4h Ts Qc Kd Ah 4d Tc 9d 2d Th 8d Td 2c Qh 3h 7d 6h Qs Ks 4c 9h Jd Js Qd 2h 4s 5c 3c 2s 7c Ad 9c 7s 8h
+french-52 18446744073709551615 4 4294967295 281474976710655 4294967295: 2h 9d 7c 4h 8c 3c 6s Th 8d 2d 4c Qs 5d 2s Qc Qh Kc 7d 7h Ah Ts As Qd 9c 5c Ks Jh Kh Js Td 3d 8h Jc 9h 6h Jd 6c Ac 4s 2c Kd Tc 5h 6d 9s 4d 3h 5s 7s Ad 3s 8s
+french-52 18446744073709551615 2 4294967295 4294967296 0: 4h Js Qh 5c Ts 8d Qc 4s 9h 8h 9d 6s Ks Ah 7c Jd 3c 6c 2c Th Kh 4c As 3h 5d Kc 7d Ad Qs Jh 8c 4d Ac Qd 6d 7s Tc 3s 9c 8s 9s Kd 3d Td 5h 2s 5s 2d 2h Jc 7h 6h
+french-52 18446744073709551615 1 1 4294967295 0: 4h 7c 2h Kh Kc 7h As 3s 6d Qd 2c 3h 2d 4c 8d 8h 8c Th Jh 9s 5c Jd Qc 5h 3d 4s 5s 6h Ks 7d Td Ts Jc 3c 2s 4d Qh Ad 5d Js 8s 6c Tc Ah 9c 9d Ac Qs 7s 9h Kd 6s
