@@ -152,12 +152,15 @@ fn each_outcome_is_drawn_as_often_as_its_weight_says() {
     }
 }
 
-/// Two situations share a key exactly if the viewer knows the same.
+/// Two situations share a key exactly if the viewer knows the same. Chance and
+/// the seats choose among two cards only, so that many situations come again.
 #[test]
 fn equal_keys_mean_equal_knowledge() {
     let game = FoolsTricks::new(None);
     let mut known: HashMap<Vec<u8>, String> = HashMap::new();
-    let mut choose = numbers(7);
+    let mut random = numbers(7);
+    let mut choose = |n: usize| random(n.min(2));
+    let mut again = 0;
     for _ in 0..2_000 {
         let mut state = game.start(&[]).unwrap();
         while game.node(&state) != Node::Terminal {
@@ -170,6 +173,7 @@ fn equal_keys_mean_equal_knowledge() {
                 let view = view_of(&game, &state, viewer);
                 let all = format!("{:?}", view.knowledge());
                 let before = known.insert(view.knowledge().key(), all.clone());
+                again += usize::from(before.is_some());
                 assert!(before.is_none_or(|before| before == all));
             }
             step(&game, &mut state, &mut choose);
@@ -177,7 +181,7 @@ fn equal_keys_mean_equal_knowledge() {
     }
     let different: HashSet<&String> = known.values().collect();
     assert_eq!(different.len(), known.len());
-    println!("{} different keys", known.len());
+    println!("{} different keys, {again} met again", known.len());
 }
 
 fn step<G: Game>(game: &G, state: &mut G::State, choose: &mut dyn FnMut(usize) -> usize) {
