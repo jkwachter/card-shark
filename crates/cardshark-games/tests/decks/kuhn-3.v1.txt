@@ -1,0 +1,5 @@
+kuhn-3 1
+rank: J Q K
+0 J x1 rank=J
+1 Q x1 rank=Q
+2 K x1 rank=K
