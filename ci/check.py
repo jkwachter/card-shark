@@ -4,7 +4,8 @@
     python ci/check.py --native   on this computer, with the tools installed here
     python ci/check.py --both     one after the other, as a review needs it
 
-It stops at the first failure and names the cause.
+It stops at the first failure and names the cause. While somebody measures speed
+on this computer, it waits.
 """
 
 import argparse
@@ -28,6 +29,7 @@ CLIPPY = ["-D", "warnings", "-D", "clippy::allow_attributes_without_reason", *(w
 STEPS = [
     ("crate rules, self-test", [sys.executable, "ci/test_crate_rules.py"]),
     ("crate rules", None),
+    ("measuring, self-test", [sys.executable, "ci/test_measure.py"]),
     ("format", ["cargo", "fmt", "--all", "--check"]),
     ("lint", ["cargo", "clippy", "--workspace", "--locked", "--all-targets", "--", *CLIPPY]),
     ("tests, debug", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast"]),
@@ -137,7 +139,9 @@ def main() -> int:
 
         result = in_container(["python", "ci/check.py", "--inside"])
     if not result and (asked.native or asked.both):
-        result = check_here(f"{platform.system()}, native")
+        from machine_lock import together
+
+        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native"))
     if not result and changes:
         print(f"Not in the commit: {changes} changed or new files. The result holds only with them.")
     return result

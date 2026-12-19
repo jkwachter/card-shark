@@ -27,12 +27,38 @@ This runs every check in the official container and stops at the first failure, 
 - **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
 - **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
 - **A broken link in the documentation.**
+- **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
 - **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
 - **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
 
 An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
 
 `--native` needs Python 3.11 or newer and exactly the Rust version of the container.
+
+## How fast is it?
+
+```
+python ci/measure.py target/release/examples/leduc.exe --games 1000000
+python ci/measure.py --metric steps/s --at-least 120000 target/release/examples/leduc.exe
+python ci/measure.py --old ../before/target/release/examples/leduc.exe target/release/examples/leduc.exe
+```
+
+The program names are examples; any program works. Build it first, then measure the program itself and not `cargo run`. One run should take a second or more. Without `--metric`, the tool measures seconds from start to end. With it, the tool reads the number the program prints in a line `steps/s: 123456`.
+
+It runs the build 10 times, and 10 more times as a control, all in turns and on one processor. With `--old`, the older build takes its turns in between. The result is the median, with the spread and **the difference of one build against itself**. A difference between two builds that is no larger is "undecided".
+
+Give a speed a limit with `--at-least`, a time with `--at-most`. Other programs can cost up to 10% without any other sign, and nearly always make a program slower. So "met" needs 3% more than the limit, and "missed" means that the limit is out of reach even after adding 10%, or more if the computer is slower than at its best. In between, the answer is "undecided". To judge a limit that matters, take three trusted measurements at least 10 minutes apart and report all of them; it is missed only if all three say so.
+
+| It ends with | Because |
+|---|---|
+| REFUSED | The computer runs on battery, a container runs, somebody builds, or other programs keep more than three processors, or the other half of our core, busy. An idle Docker engine is fine. |
+| VOID, no figures | One of these began during the measurement, the computer slept, or the processor changed its speed by more than 3% |
+
+While somebody measures, `ci/check.py` and `ci/container.py` wait, in every checkout. A measurement waits until they have finished. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits too.
+
+The same laptop can be a third slower for hours without any visible reason. The result therefore also gives the speed now, in percent of the best before, which is kept in `C:\ProgramData\cardshark\best-calibration.json`. Without that file the speed is "unknown" and no limit is called missed. Compare two builds only within one measurement.
+
+It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state.
 
 ## Linux container
 

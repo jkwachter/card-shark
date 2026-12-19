@@ -2,7 +2,8 @@
 
     python ci/container.py cargo test --workspace --locked
 
-The image is built on first use, and again when one of its pins changes.
+The image is built on first use, and again when one of its pins changes. While
+somebody measures speed on this computer, it waits.
 """
 
 import hashlib
@@ -13,6 +14,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "ci"))
+sys.dont_write_bytecode = True
+from machine_lock import together
 
 
 def pinned_rust() -> str:
@@ -47,6 +51,10 @@ def main(command: list[str]) -> int:
     if not command:
         print(__doc__)
         return 2
+    return together(f"container of {ROOT.name}", lambda: run(command))
+
+
+def run(command: list[str]) -> int:
     if shutil.which("docker") is None:
         print("Docker is not installed, or not on the PATH.", file=sys.stderr)
         return 1

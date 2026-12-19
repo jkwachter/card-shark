@@ -4,9 +4,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crate_rules import problems
+from crate_rules import ALLOWED, problems
 
 CORE = 'cardshark-core = { path = "../cardshark-core" }'
 GAMES = 'cardshark-games = { path = "../cardshark-games" }'
@@ -75,6 +76,18 @@ class CrateRules(unittest.TestCase):
         """Cargo builds a crate into ours because a path points to it."""
         self.refused("testkit is new", crates={"cardshark-batch": '[dependencies]\ntestkit = { path = "../../testkit" }'},
                      lock='[[package]]\nname = "testkit"\ndependencies = ["cardshark-games"]\n[[package]]\nname = "cardshark-games"\n')
+
+    def test_a_planned_helper_needs_permission_at_both_ends(self):
+        with mock.patch.dict(ALLOWED, {"dealkit": ({"cardshark-games"}, set())}):
+            self.refused("cardshark-batch depends on dealkit", crates={"cardshark-batch": '[dependencies]\ndealkit = { path = "../dealkit" }'})
+
+    def test_the_table_leaves_no_way_round(self):
+        """What a crate may use must not bring in more than the crate itself may use."""
+        for crate, (normal, for_tests) in ALLOWED.items():
+            for used in normal:
+                self.assertLessEqual(ALLOWED[used][0], normal, f"{crate} gets these through {used}")
+            for used in for_tests:
+                self.assertLessEqual(ALLOWED[used][0], normal | for_tests, f"tests of {crate} get these through {used}")
 
     def test_the_old_spelling_of_a_table(self):
         self.refused("[dev_dependencies]", crates={"cardshark-core": f"[dev_dependencies]\n{GAMES}"})

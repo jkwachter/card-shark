@@ -112,7 +112,8 @@ def _problems(root: Path) -> list[str]:
         built = dependencies(manifest, ("dependencies", "build-dependencies"), shared)
         tested = dependencies(manifest, ("dev-dependencies",), shared)
         normal, for_tests = ALLOWED[crate]
-        others = {name for name in built | tested if name.startswith("cardshark-")} - {crate}
+        # Local crates that the table does not know are refused below, as new.
+        others = {name for name in built | tested if name in ALLOWED or name.startswith("cardshark-")} - {crate}
         for name in sorted(others - normal - (for_tests - built)):
             allowed = ", ".join(sorted(normal)) or "no other cardshark crate"
             extra = f" (its tests also {', '.join(sorted(for_tests))})" if for_tests else ""
