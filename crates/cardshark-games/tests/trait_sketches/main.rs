@@ -1,9 +1,11 @@
 //! The hardest situations for the game trait, played through it: seats that
 //! choose cards for each other at the same time (Hearts), a player who moves
-//! for another seat (Bridge), and hands with equal cards (the invented deck).
+//! for another seat (Bridge), and a deck that breaks the habits of the French
+//! one (Fool's Tricks).
 //!
-//! These are sketches of games. Their scoring is not the real one, and nobody
-//! should play them. Each goes once the real game gives the same expected views.
+//! Hearts and Bridge are sketches. Their scoring is not the real one, and each
+//! goes once the real game gives the same expected views. Fool's Tricks is a
+//! whole game and stays: it shows that the core can carry one with another deck.
 
 #[path = "../decks/checks.rs"]
 mod checks;
@@ -11,9 +13,10 @@ mod checks;
 mod invented;
 
 mod bridge;
-mod equal_cards;
 mod expected;
 mod faults;
+mod fools_scenes;
+mod fools_tricks;
 mod hearts;
 mod rebuild;
 mod views;

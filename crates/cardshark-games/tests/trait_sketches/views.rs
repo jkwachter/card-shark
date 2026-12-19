@@ -12,8 +12,8 @@ use cardshark_core::game::{
 use cardshark_core::view::{SeatView, Viewer};
 
 use crate::bridge::{Bridge, BID, PASS};
-use crate::equal_cards::EqualCards;
 use crate::expected::{case, data, hearts, Parts};
+use crate::fools_tricks::FoolsTricks;
 use crate::hearts::Hearts;
 use crate::{act, numbers, view_of};
 
@@ -139,8 +139,8 @@ fn a_finished_game_can_be_played_again_from_its_moves() {
 
 #[test]
 fn each_outcome_is_drawn_as_often_as_its_weight_says() {
-    let game = EqualCards::new(None);
-    let mut state = game.start(&[0]).unwrap();
+    let game = FoolsTricks::new(None);
+    let mut state = game.start(&[]).unwrap();
     crate::deal(&game, &mut state, [0, 1, 5]);
     let mut weights = Vec::new();
     game.outcomes(&state, |card, weight| weights.push((card, weight)));
@@ -155,15 +155,16 @@ fn each_outcome_is_drawn_as_often_as_its_weight_says() {
 /// Two situations share a key exactly if the viewer knows the same.
 #[test]
 fn equal_keys_mean_equal_knowledge() {
-    let game = EqualCards::new(None);
+    let game = FoolsTricks::new(None);
     let mut known: HashMap<Vec<u8>, String> = HashMap::new();
     let mut choose = numbers(7);
-    for hand in 0..2_000 {
-        let mut state = game.start(&[hand % 2]).unwrap();
+    for _ in 0..2_000 {
+        let mut state = game.start(&[]).unwrap();
         while game.node(&state) != Node::Terminal {
             for viewer in [
                 Viewer::Seat(Seat::new(0)),
                 Viewer::Seat(Seat::new(1)),
+                Viewer::Seat(Seat::new(2)),
                 Viewer::Public,
             ] {
                 let view = view_of(&game, &state, viewer);
