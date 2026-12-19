@@ -17,6 +17,21 @@ python ci/check.py
 
 This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
 
+`PASSED` means no more than this list says. These things stay green:
+
+- **Code for the other system.** The container does not compile Windows-only code, and Windows does not compile Linux-only code. This is why a review needs `--both`.
+- **Code behind a Cargo feature,** even if it does not compile. There is no feature yet.
+- **A `.rs` file that no `mod` line names,** with its tests.
+- **An example that panics** when somebody runs it. Examples are only compiled.
+- **A cast in code that exists only in release builds.** Lint looks at the debug build.
+- **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
+- **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
+- **A broken link in the documentation.**
+- **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
+- **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
+
+An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
+
 `--native` needs Python 3.11 or newer and exactly the Rust version of the container.
 
 ## Linux container
