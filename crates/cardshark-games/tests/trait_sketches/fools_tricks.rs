@@ -417,7 +417,7 @@ impl Game for FoolsTricks {
         let play = |event: Event<'_>| Some((event.head.decided_by?, *event.cards.shown.first()?));
         let plays: Vec<_> = plays.filter_map(play).collect();
         let mut tricks = [0; SEATS];
-        for trick in plays.chunks_exact(SEATS) {
+        for trick in plays.as_chunks::<SEATS>().0 {
             let turned = known.place(Place::new(TURNED)).shown[0];
             tricks[self.winner(trick, turned).index()] += 1;
         }
