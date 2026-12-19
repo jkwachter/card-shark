@@ -4,4 +4,7 @@
 //! only, as any later deck will.
 
 mod checks;
+mod foreign;
+mod invented;
 mod shipped;
+mod versions;
