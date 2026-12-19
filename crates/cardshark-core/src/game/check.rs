@@ -15,6 +15,9 @@
 //! - an empty name for an action, or one name for two actions;
 //! - a card shown to one seat too many by an event that is not a deal, such as a
 //!   pass;
+//! - another sign of a hidden card in a view: in the action, the seat or a place
+//!   of an event, in the picks, or in the sizes of two places that begin to
+//!   depend on it only late in a game. Facts repeat what the view betrays;
 //! - a visible order of cards outside the hands, or in a deal after the first.
 //!
 //! [`encoder_is_sound`] is not part of [`all`], because it needs an encoder.
