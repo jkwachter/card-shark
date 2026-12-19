@@ -27,6 +27,7 @@ CLIPPY = ["-D", "warnings", *(word for lint in CASTS for word in ("-D", f"clippy
 STEPS = [
     ("crate rules, self-test", [sys.executable, "ci/test_crate_rules.py"]),
     ("crate rules", None),
+    ("measuring, self-test", [sys.executable, "ci/test_measure.py"]),
     ("format", ["cargo", "fmt", "--all", "--check"]),
     ("lint", ["cargo", "clippy", "--workspace", "--locked", "--all-targets", "--", *CLIPPY]),
     ("tests, debug", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast"]),

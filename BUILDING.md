@@ -19,6 +19,27 @@ This runs every check in the official container and stops at the first failure, 
 
 `--native` needs Python 3.11 or newer and exactly the Rust version of the container.
 
+## How fast is it?
+
+```
+python ci/measure.py target/release/examples/leduc.exe --games 1000000
+python ci/measure.py --metric steps/s --at-least 120000 target/release/examples/leduc.exe
+python ci/measure.py --old ../before/target/release/examples/leduc.exe target/release/examples/leduc.exe
+```
+
+The program names are examples; any program works. Build it first, then measure the program itself and not `cargo run`. One run should take a second or more. Without `--metric`, the tool measures seconds from start to end. With it, the tool reads the number the program prints in a line `steps/s: 123456`.
+
+It runs the build 10 times, and 10 more times as a control, all in turns and on one processor. With `--old`, the older build takes its turns in between. The result is the median, with the spread and **the difference of one build against itself**. A result closer to its limit than that is "undecided". So is a difference between two builds that is no larger.
+
+| It ends with | Because |
+|---|---|
+| REFUSED | The computer runs on battery, a container runs, somebody builds, or other programs keep more than one processor busy. An idle Docker engine is fine. |
+| VOID, no figures | One of these began during the measurement, or the processor changed its speed by more than 3% |
+
+While somebody measures, `ci/check.py` and `ci/container.py` wait, in every checkout. A measurement waits until they have finished. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits too.
+
+It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state.
+
 ## Linux container
 
 You need Docker (on Windows: Docker Desktop, started) and Python 3.
