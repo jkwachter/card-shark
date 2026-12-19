@@ -27,6 +27,7 @@ This runs every check in the official container and stops at the first failure, 
 - **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
 - **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
 - **A broken link in the documentation.**
+- **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
 - **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
 - **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
 
