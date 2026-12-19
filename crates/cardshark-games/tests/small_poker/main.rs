@@ -1,5 +1,7 @@
 //! Kuhn poker and Leduc hold'em, played completely.
 
+mod views;
+
 use std::collections::{HashMap, HashSet};
 
 use cardshark_core::game::{check, Action, Actor, Game, Mask, Node, Seat};
@@ -30,9 +32,17 @@ fn both_games_pass_every_check() {
     }
 }
 
-/// Visits every state of the game, with undo.
-fn walk(game: &SmallPoker, state: &mut State, visit: &mut dyn FnMut(&State)) {
-    visit(state);
+type Step = (Actor, Action);
+
+/// Visits every state of the game, with undo, and gives the actions that led
+/// there.
+fn walk<G: Game>(
+    game: &G,
+    state: &mut G::State,
+    path: &mut Vec<Step>,
+    visit: &mut dyn FnMut(&G::State, &[Step]),
+) {
+    visit(state, path);
     let mut actions = Vec::new();
     let by = match game.node(state) {
         Node::Terminal => return,
@@ -47,19 +57,21 @@ fn walk(game: &SmallPoker, state: &mut State, visit: &mut dyn FnMut(&State)) {
         }
     };
     for action in actions {
-        let undo = game.apply(state, by, action).unwrap();
-        walk(game, state, visit);
+        let undo = game.apply(state, by, action).ok().unwrap();
+        path.push((by, action));
+        walk(game, state, path, visit);
+        path.pop();
         game.undo(state, undo);
     }
 }
 
-fn view(game: &SmallPoker, state: &State, viewer: Viewer) -> SeatView {
+fn view<G: Game>(game: &G, state: &G::State, viewer: Viewer) -> SeatView {
     let mut view = SeatView::new();
     view.fill(game, state, viewer);
     view
 }
 
-fn legal(game: &SmallPoker, state: &State, seat: Seat) -> Mask {
+fn legal<G: Game>(game: &G, state: &G::State, seat: Seat) -> Mask {
     let mut mask = Mask::new();
     let view = view(game, state, Viewer::Seat(seat));
     cardshark_core::game::legal_actions(game, &view, &mut mask);
@@ -81,7 +93,8 @@ fn the_whole_tree_has_the_right_size_and_stays_within_the_metadata() {
         walk(
             &game,
             &mut game.start(&[]).unwrap(),
-            &mut |state| match game.node(state) {
+            &mut vec![],
+            &mut |state, _| match game.node(state) {
                 Node::Chance => counts[0] += 1,
                 Node::Decision(seats) => {
                     counts[1] += 1;
