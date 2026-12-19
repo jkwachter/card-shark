@@ -119,7 +119,7 @@ impl Deck {
 
     /// All card types, in canonical order.
     pub fn card_types(&self) -> impl DoubleEndedIterator<Item = CardType> + '_ {
-        (0..self.cards.len()).map(|i| CardType(i as u16))
+        (0..self.cards.len()).map(|i| CardType(number(i)))
     }
 
     /// Every single card, in canonical order. A type with three copies appears
@@ -174,7 +174,7 @@ impl Deck {
 
     /// All attributes. A deck may have none.
     pub fn attributes(&self) -> impl DoubleEndedIterator<Item = Attribute> + '_ {
-        (0..self.attributes.len()).map(|i| Attribute(i as u16))
+        (0..self.attributes.len()).map(|i| Attribute(number(i)))
     }
 
     /// The attribute with this name, or `None` if the deck does not have it.
@@ -197,7 +197,7 @@ impl Deck {
     pub fn values(&self, attribute: Attribute) -> impl DoubleEndedIterator<Item = Value> + '_ {
         (0..self.value_count(attribute)).map(move |i| Value {
             attribute,
-            index: i as u16,
+            index: number(i),
         })
     }
 
@@ -225,4 +225,9 @@ impl Deck {
         );
         self.values[card.index() * width + attribute.index()]
     }
+}
+
+/// The number for a position in one of the deck's lists.
+fn number(position: usize) -> u16 {
+    u16::try_from(position).expect("`DeckBuilder::build` refuses lists this long")
 }
