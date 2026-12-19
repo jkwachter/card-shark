@@ -29,9 +29,9 @@ The lobby does not use seeds. **Every match gets a new root key:** 32 secret byt
 from the operating system, read as 8 words, each with its lowest byte first. A
 match is everything that is played at one table until its final result stands,
 whether that takes one hand or many; a rematch is a new match. Its address has
-`env` = 0 and `game` = 0, and the hands or boards in it are its shuffles, from 0.
-So the cards of one match say nothing about those of another, at one table or at
-several. Sections 7 and 8 are not about the lobby.
+`env` = 0 and `game` = 0, and its shuffles, as section 2 defines them, are
+numbered from 0. So the cards of one match say nothing about those of another, at
+one table or at several. Sections 7 and 8 are not about the lobby.
 
 ## 2. Shuffle key
 
