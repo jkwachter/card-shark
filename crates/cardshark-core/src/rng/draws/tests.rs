@@ -56,7 +56,7 @@ fn the_limit_is_right_at_full_width() {
 #[test]
 fn a_refused_word_leads_to_the_next_attempt() {
     let mut asked = vec![];
-    let result = even(416, W32, |attempt| {
+    let result = uniform(416, W32, |attempt| {
         asked.push(attempt);
         [W32, 4_294_967_040, 1000][usize::try_from(attempt).unwrap()]
     });
@@ -129,4 +129,11 @@ fn an_outcome_without_weight_never_comes() {
     let weights = [0, 2, 0, 1, 0];
     let places: Vec<_> = (0..3).map(|r| place(weights.into_iter(), r)).collect();
     assert_eq!(places, [1, 1, 3]);
+}
+
+#[test]
+fn the_last_draw_is_the_last() {
+    let mut next = u64::from(u32::MAX);
+    assert_eq!(take_number(&mut next), u64::from(u32::MAX));
+    assert!(std::panic::catch_unwind(move || take_number(&mut next)).is_err());
 }

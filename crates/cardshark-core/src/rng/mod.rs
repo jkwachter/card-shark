@@ -11,7 +11,7 @@
 //! let mut games = GameCounter::new(RootKey::from_seed(7), Origin::Training, 0);
 //! let game = games.next_game()?;
 //! let mut draws = game.shuffle(0).draws();
-//! // Three cards are left, one of each kind: an even choice among them.
+//! // Three cards are left, one of each kind: each is equally likely.
 //! let first = draws.choose([1, 1, 1]);
 //! assert!(first < 3);
 //! // The same address always gives the same card.

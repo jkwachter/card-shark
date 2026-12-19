@@ -77,13 +77,13 @@ impl ShuffleDraws {
         place(weights, self.below(total))
     }
 
-    /// An even number below `n`.
+    /// A uniform number: each of 0 to `n` - 1 is equally likely.
     ///
     /// Panics if `n` is 0.
     pub fn below(&mut self, n: u32) -> u32 {
         let draw = take_number(&mut self.next);
         let first = self.words.next_u32();
-        let result = even(u64::from(n), u64::from(u32::MAX), |attempt| {
+        let result = uniform(u64::from(n), u64::from(u32::MAX), |attempt| {
             u64::from(match attempt {
                 0 => first,
                 _ => self.key.words(draw, [attempt, 0, 0]).next_u32(),
@@ -113,14 +113,14 @@ impl DecisionDraws {
         }
     }
 
-    /// An even number below `n`.
+    /// A uniform number: each of 0 to `n` - 1 is equally likely.
     ///
     /// Panics if `n` is 0 or above 2^63.
     pub fn below(&mut self, n: u64) -> u64 {
         assert!(n <= 1 << 63, "{n} is above 2^63");
         let draw = take_number(&mut self.next);
         let first = self.words.next_u64();
-        even(n, u64::MAX, |attempt| match attempt {
+        uniform(n, u64::MAX, |attempt| match attempt {
             0 => first,
             _ => self
                 .key
@@ -140,7 +140,7 @@ fn take_number(next: &mut u64) -> u64 {
 
 /// Section 3 of the contract. `word` gives the word of each attempt, and
 /// `largest` is the largest word there is: 2^w - 1.
-fn even(n: u64, largest: u64, mut word: impl FnMut(u32) -> u64) -> u64 {
+fn uniform(n: u64, largest: u64, mut word: impl FnMut(u32) -> u64) -> u64 {
     assert!(n > 0, "there is no number below 0");
     let mut attempt = 0;
     loop {

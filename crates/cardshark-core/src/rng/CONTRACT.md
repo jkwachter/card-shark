@@ -25,8 +25,13 @@ A seed is a number below 2^64. It gives the root key
 K = [seed mod 2^32, seed div 2^32, 0, 0, 0, 0, 0, 0]
 ```
 
-The lobby does not use seeds. Its root key is 32 secret bytes from the operating
-system, read as 8 words, each with its lowest byte first.
+The lobby does not use seeds. **Every match gets a new root key:** 32 secret bytes
+from the operating system, read as 8 words, each with its lowest byte first. A
+match is everything that is played at one table until its final result stands,
+whether that takes one hand or many; a rematch is a new match. Its address has
+`env` = 0 and `game` = 0, and the hands or boards in it are its shuffles, from 0.
+So the cards of one match say nothing about those of another, at one table or at
+several. Sections 7 and 8 are not about the lobby.
 
 ## 2. Shuffle key
 
@@ -44,9 +49,10 @@ S = out[0 .. 7] of B(K, [shuffle, game mod 2^32, env, origin × 2^16 + game div 
 | `env` | below 2^32 | Number of the environment, see section 7 |
 | `origin` | 1 to 2^16 − 1 | What the game is for: 1 training, 2 evaluation, 3 benchmark, 4 lobby, 5 test. *This list may grow* |
 
-## 3. An even number below n
+## 3. A uniform number below n
 
-Every draw has a number d, and turns one word x of w bits into a number below n.
+Every draw has a number d, and turns one word x of w bits into a number from 0 to
+n − 1. *Uniform* means that each of these n numbers is equally likely.
 
 - If `x < (2^w div n) × n`, the result is `x mod n`. The limit on the right can
   be 2^w itself, which does not fit into w bits; then every x is accepted.
@@ -72,7 +78,7 @@ deck. Cards that are equal stand side by side.
 |---|---|
 | `kuhn-3`, version 1 | J Q K |
 | `leduc-6`, version 1 | Jh Js Qh Qs Kh Ks |
-| `french-52`, version 1 | 2c 2d 2h 2s 3c 3d 3h 3s 4c ... Kh Ks Ac Ad Ah As |
+| `french-52`, version 1 | 2c 2d 2h 2s, then in the same way the four cards of each of 3 4 5 6 7 8 9 T J Q K A |
 
 Every other deck states its order in its definition.
 
@@ -162,5 +168,25 @@ starts again from 0 by itself.
   perhaps stopped. For an independent judgement, use another seed.
 - **In a set of mirrored games,** the agents that sit in one seat also draw the
   same numbers, as long as they have made equally many decisions.
-- **The deals are as fair as ChaCha20 is even.** If its words are evenly spread,
-  sections 3 and 4 give every order of the cards the same chance.
+- **The deals are as fair as ChaCha20 is uniform.** If all its words are equally
+  likely, sections 3 and 4 give every order of the cards the same chance.
+
+## A worked example
+
+Leduc hold'em with seed 4294967303 = 2^32 + 7, origin 1, env 3, game 21, shuffle 1. The keys
+are written as hexadecimal numbers, one for each word.
+
+```text
+K =  00000007 00000001 00000000 00000000
+     00000000 00000000 00000000 00000000
+S =  9e19f602 7e951699 c3f441ab a50308ef
+     81e96377 18267db8 431c2ba0 54299462
+```
+
+| Draw | For | Word x | n | r | Card |
+|---|---|---|---|---|---|
+| 0 | seat 0 | 920929903 | 6 | 1 | Js |
+| 1 | seat 1 | 1949225583 | 5 | 3 | Kh |
+| 2 | board | 2490716114 | 4 | 2 | Qs |
+
+More deals to compare with are in `crates/cardshark-games/tests/deals.v1.txt`.

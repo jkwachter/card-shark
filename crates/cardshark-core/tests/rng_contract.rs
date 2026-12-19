@@ -53,15 +53,18 @@ mod by_the_text {
         half(block(root, [shuffle, word(game % m), env, last]))
     }
 
-    fn even(w: u32, n: u64, x: impl Fn(u32) -> u64) -> u64 {
+    fn uniform(w: u32, n: u64, x: impl Fn(u32) -> u64) -> u64 {
         let limit = (1u128 << w) / u128::from(n) * u128::from(n);
         let x = (0..).map(x).find(|&x| u128::from(x) < limit).unwrap();
         x % n
     }
 
     pub fn deal_draw(s: Key, d: u32, n: u32) -> u32 {
-        let x = |a| block(s, [d / 16, a, 0, 0])[(d % 16) as usize];
-        word(even(32, n.into(), |a| x(a).into()))
+        word(uniform(32, n.into(), |a| deal_word(s, d, a).into()))
+    }
+
+    pub fn deal_word(s: Key, d: u32, a: u32) -> u32 {
+        block(s, [d / 16, a, 0, 0])[(d % 16) as usize]
     }
 
     pub fn decision_key(s: Key, k: u32, seat: u32, purpose: u32) -> Key {
@@ -69,7 +72,7 @@ mod by_the_text {
     }
 
     pub fn wide_draw(key: Key, world: u32, d: u32, n: u64) -> u64 {
-        even(64, n, |a| {
+        uniform(64, n, |a| {
             let o = block(key, [d / 8, a, world, 0]);
             let j = (2 * (d % 8)) as usize;
             u64::from(o[j]) + (1 << 32) * u64::from(o[j + 1])
@@ -164,6 +167,52 @@ fn agents_and_samplers_follow_the_text() {
     }
 }
 
+/// Far behind the numbers that fit into 16 bits. The range refuses half of all
+/// words, so the second attempts have to be at the right place too.
+#[test]
+fn late_draws_follow_the_text() {
+    const HALF: u32 = (1 << 31) + 1;
+    let key = by_the_text::shuffle_key(1, 5, 0, 0, 0);
+    let shuffle = address(1, Origin::Test, 0, 0).shuffle(0);
+    let (mut deal, mut agent) = (shuffle.draws(), shuffle.agent(2, 3));
+    let agent_key = by_the_text::decision_key(key, 3, 2, 1);
+    for _ in 0..70_000 {
+        deal.below(1);
+        agent.below(1);
+    }
+    for d in 70_000..70_040 {
+        assert_eq!(deal.below(HALF), by_the_text::deal_draw(key, d, HALF));
+        let third = u64::MAX / 3 + 2;
+        let expected = by_the_text::wide_draw(agent_key, 0, d, third);
+        assert_eq!(agent.below(third), expected);
+    }
+}
+
+#[test]
+fn the_worked_example_in_the_text_is_right() {
+    let text = include_str!("../src/rng/CONTRACT.md");
+    let key = by_the_text::shuffle_key((1 << 32) + 7, 1, 3, 21, 1);
+    let words = key.map(|word| format!("{word:08x}"));
+    let lines = format!(
+        "S =  {}\n     {}\n",
+        words[..4].join(" "),
+        words[4..].join(" ")
+    );
+    assert!(text.contains(&lines), "{lines}");
+
+    let mut left = vec!["Jh", "Js", "Qh", "Qs", "Kh", "Ks"];
+    let mut draws = address((1 << 32) + 7, Origin::Training, 3, 21)
+        .shuffle(1)
+        .draws();
+    for (d, who) in (0..).zip(["seat 0", "seat 1", "board"]) {
+        let (x, n) = (by_the_text::deal_word(key, d, 0), 6 - d);
+        let r = draws.below(n);
+        let card = left.remove(r as usize);
+        let line = format!("| {d} | {who} | {x} | {n} | {r} | {card} |\n");
+        assert!(text.contains(&line), "{line}");
+    }
+}
+
 /// One seed, two environments, training, an evaluation that looks twice, and a
 /// stop in the middle of both: no game has the address of another.
 #[test]
@@ -213,7 +262,7 @@ fn numbers_out_of_range_are_errors() {
     let shuffle = address(1, Origin::Test, 0, 0).shuffle(0);
     assert!(catch_unwind(|| shuffle.draws().below(0)).is_err());
     assert!(catch_unwind(|| shuffle.draws().choose([0, 0])).is_err());
-    assert!(catch_unwind(|| shuffle.draws().choose([u32::MAX, 1])).is_err());
+    assert!(catch_unwind(|| shuffle.draws().choose([u32::MAX, 2])).is_err());
     assert!(catch_unwind(|| shuffle.agent(0, 0).below(0)).is_err());
     assert!(catch_unwind(|| shuffle.agent(0, 0).below((1 << 63) + 1)).is_err());
 }
