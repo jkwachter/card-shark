@@ -31,4 +31,8 @@ RUN /opt/python/cp311-cp311/bin/python -m venv /opt/cardshark-tools \
 # Build output goes to a volume: a folder shared with Windows is slow, and
 # would mix Linux and Windows output.
 ENV CARGO_TARGET_DIR=/target
+# Downloaded crates go to a volume that all checkouts share. It must hold all of
+# Cargo's home: Cargo's lock file lies beside the downloads, and without it two
+# containers would unpack the same crate at once and fail.
+ENV CARGO_HOME=/cargo
 WORKDIR /cardshark
