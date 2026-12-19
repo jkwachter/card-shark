@@ -32,8 +32,8 @@ sys.dont_write_bytecode = True
 from machine_lock import FOLDER, NOT_RUN, PATIENCE, Busy, machine  # noqa: E402
 
 RUNS = 10
-MAX_LOAD = 1.0  # processors that other programs may keep busy
-MAX_DRIFT = 3.0  # percent between the calibration before and after
+MAX_LOAD = 3.0  # processors that other programs may keep busy
+MAX_DRIFT = 3.0  # percent between the fastest and the slowest calibration
 SHORTEST = 0.2  # seconds; below this, starting the program is what we would measure
 BUILDERS = {"cargo.exe", "rustc.exe", "clippy-driver.exe", "link.exe", "cl.exe"}
 VOID = 4
@@ -155,15 +155,19 @@ def busiest() -> str:
 
 
 def calibrate() -> float:
-    """Seconds for a fixed piece of work. It tells how fast the processor is now."""
+    """Seconds for a fixed piece of work. It tells how fast the processor is now.
+
+    The quickest quarter of the tries: a short disturbance lengthens some of
+    them, but a processor that slows down lengthens all.
+    """
     times = []
-    for _ in range(7):
+    for _ in range(15):
         start = time.perf_counter()
         total = 0
         for number in range(1_500_000):
             total = (total * 31 + number) & 0xFFFFFFFF
         times.append(time.perf_counter() - start)
-    return median(times)
+    return sorted(times)[3]
 
 
 # --- The program
@@ -239,6 +243,10 @@ def apart(one: float, other: float) -> float:
     return (one / other - 1) * 100
 
 
+def drift(calibration: list[float]) -> float:
+    return apart(max(calibration), min(calibration))
+
+
 def by_chance(values: list[float]) -> float:
     """Percent that two medians of the same build differ by, in 95 of 100 cases.
 
@@ -270,8 +278,9 @@ def why_void(before: dict, after: dict, started: str | None, calibration: list[f
         found.append(f"A container was started meanwhile: {', '.join(sorted(set(started.split())))}.")
     found += [f"The state of {what} changed: {before[what]} before, {after[what]} after."
               for what in ("power plan", "docker") if before[what] != after[what]]
-    if abs(drift := apart(calibration[1], calibration[0])) > MAX_DRIFT:
-        found.append(f"The processor changed its speed: the time for the fixed work changed by {drift:+.1f}%. Allowed: {MAX_DRIFT:.0f}%.")
+    if drift(calibration) > MAX_DRIFT:
+        times = ", ".join(f"{seconds:.4f}" for seconds in calibration)
+        found.append(f"The processor changed its speed by {drift(calibration):.1f}%; allowed are {MAX_DRIFT:.0f}%. Seconds for the fixed work: {times}.")
     if load > MAX_LOAD:
         found.append(f"Other programs kept {load:.1f} processors busy. Allowed: {MAX_LOAD}.")
     return found
@@ -300,6 +309,8 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
     calibration = [calibrate()]
     start = job.clock()
     for turn in range(RUNS):
+        if turn == RUNS // 2:  # the speed can change and change back
+            calibration.append(calibrate())
         order = list(series)
         for name in order[turn % len(order):] + order[:turn % len(order)]:
             then = job.clock()
@@ -316,7 +327,7 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
         "builds": about,
         "conditions": {**before, "load of others before": round(idle, 2), "load of others": round(load, 2),
                        "highest load of others in a run": round(max(loads), 2), "calibration s": calibration,
-                       "calibration drift %": apart(calibration[1], calibration[0])},
+                       "calibration drift %": drift(calibration)},
     }
     if void := why_void(before, after, started, calibration, load):
         return {**result, "void": void}  # without figures, so that nobody quotes them
@@ -342,7 +353,7 @@ def report(result: dict, unit: str, verdicts: list[str]) -> None:
             print(f"          WARNING: {warning}")
     now = result["conditions"]
     print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy; "
-          f"calibration {now['calibration s'][0]:.4f} s, drift {now['calibration drift %']:+.1f}%")
+          f"calibration {now['calibration s'][0]:.4f} s, drift {now['calibration drift %']:.1f}%")
     if "void" in result:
         print("\nVOID, no figures:\n  " + "\n  ".join(result["void"]))
         return

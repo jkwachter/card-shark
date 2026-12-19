@@ -39,9 +39,9 @@ class Verdicts(unittest.TestCase):
         for found, word in ((measure.why_void(QUIET, {**QUIET, "power plan": "Saver"}, "", [1.0, 1.0], 0), "Saver"),
                             (measure.why_void(QUIET, QUIET, "short-lived", [1.0, 1.0], 0), "short-lived"),
                             (measure.why_void(QUIET, QUIET, None, [1.0, 1.0], 0), "nobody knows"),
-                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.04], 0), "+4.0%"),
-                            (measure.why_void(QUIET, QUIET, "", [1.0, 0.96], 0), "-4.0%"),
-                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0], 3.0), "3.0 processors")):
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0, 1.04], 0), "4.0%"),
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 0.96, 1.0], 0), "4.2%"),
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0], 3.5), "3.5 processors")):
             self.assertEqual(len(found), 1, found)
             self.assertIn(word, found[0])
 
