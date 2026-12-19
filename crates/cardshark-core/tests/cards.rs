@@ -206,6 +206,7 @@ fn large_decks_keep_their_numbers() {
     let number = deck.attribute_named("number").unwrap();
     for (i, card) in deck.card_types().enumerate() {
         assert_eq!(card.index(), i);
+        assert_eq!(deck.card_type(i), Some(card));
         assert_eq!(deck.parse(&format!("c{i}")).unwrap(), card);
         assert_eq!(deck.value(card, number).unwrap().index(), i);
     }
