@@ -9,6 +9,31 @@ cardshark is at its start. This builds three Rust crates; there is no Python pac
 
 Run all commands in the top folder of the repository.
 
+## Is my change safe?
+
+```
+python ci/check.py
+```
+
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
+
+`PASSED` means no more than this list says. These things stay green:
+
+- **Code for the other system.** The container does not compile Windows-only code, and Windows does not compile Linux-only code. This is why a review needs `--both`.
+- **Code behind a Cargo feature,** even if it does not compile. There is no feature yet.
+- **A `.rs` file that no `mod` line names,** with its tests.
+- **An example that panics** when somebody runs it. Examples are only compiled.
+- **A cast in code that exists only in release builds.** Lint looks at the debug build.
+- **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
+- **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
+- **A broken link in the documentation.**
+- **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
+- **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
+
+An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
+
+`--native` needs Python 3.11 or newer and exactly the Rust version of the container.
+
 ## Linux container
 
 You need Docker (on Windows: Docker Desktop, started) and Python 3.
@@ -61,7 +86,7 @@ If `cargo` is not found, open a new terminal. Programs started before Rust was i
 | Base image | manylinux 2_28, 2026.12.11-1 | `ci/Dockerfile`, with its digest |
 | maturin, uv | 1.16.0, 0.14.0 | `ci/tools.txt`, with their hashes |
 
-The container uses exactly these. A native build may use a newer Rust, but not an older one.
+The container uses exactly these. `cargo build` on your computer also accepts a newer Rust; the check does not.
 
 There is deliberately no `rust-toolchain.toml`: with an exact version in it, rustup downloads that toolchain even if the same version is already installed as `stable`.
 
@@ -75,4 +100,4 @@ There is deliberately no `rust-toolchain.toml`: with an exact version in it, rus
 | `cardshark-games` | The rules of the games | `cardshark-core` |
 | `cardshark-batch` | Steps many games at once | `cardshark-core` |
 
-None of them may depend on Python, so the engine can be built and tested without it.
+The tests, examples and benchmarks of `cardshark-batch` may also use `cardshark-games`. None of these crates may depend on Python, so the engine can be built and tested without it. The check refuses anything else; its rules are in `ci/crate_rules.py`.
