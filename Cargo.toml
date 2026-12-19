@@ -15,6 +15,3 @@ license = "Apache-2.0"
 rust-version = "1.100.1"
 # Users install cardshark with pip. The crates are not published on crates.io.
 publish = false
-
-[workspace.dependencies]
-cardshark-core = { path = "crates/cardshark-core" }
