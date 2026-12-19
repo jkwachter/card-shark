@@ -116,4 +116,5 @@ def together(what: str, work) -> int:
 if __name__ == "__main__":
     if not sys.argv[1:]:
         sys.exit(__doc__)
-    sys.exit(together(Path(sys.argv[1]).name, lambda: subprocess.run(sys.argv[1:]).returncode))
+    words = " ".join(Path(word).name for word in sys.argv[1:4])[:60]
+    sys.exit(together(f"{words} in {Path.cwd().name}", lambda: subprocess.run(sys.argv[1:]).returncode))

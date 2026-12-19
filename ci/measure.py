@@ -35,6 +35,7 @@ RUNS = 10
 MAX_LOAD = 3.0  # processors that other programs may keep busy
 MAX_NEIGHBOUR = 0.3  # how busy others may keep the other half of our core; a full one costs us about a quarter
 MAX_DRIFT = 3.0  # percent between the fastest and the slowest calibration
+UNSEEN = 10.0  # percent that other programs may cost without any other sign
 SHORTEST = 0.2  # seconds; below this, starting the program is what we would measure
 BUILDERS = {"cargo.exe", "rustc.exe", "clippy-driver.exe", "link.exe", "cl.exe"}
 VOID = 4
@@ -201,21 +202,23 @@ def calibrate() -> float:
     return sorted(times)[len(times) // 4]
 
 
-def against_best(calibration: list[float], folder: Path) -> float:
-    """Today's speed in percent of the best that earlier measurements met.
+def best_before(calibration: list[float], file: Path) -> dict | None:
+    """The fastest calibration of earlier measurements, with its date. Remembers this one if it is faster.
 
     A computer can be slow for hours without any sign. Both series of one build
-    slow down alike, so only this tells that a figure is too low.
+    slow down alike, so only this tells that a figure is too low. It has a file of
+    its own, so that it survives when somebody clears the results.
     """
-    best = min(calibration)
-    for file in folder.glob("*.json"):
-        try:
-            earlier = json.loads(file.read_text(encoding="utf-8"))
-            if earlier["python"] == platform.python_version():
-                best = min(best, *earlier["conditions"]["calibration s"])
-        except (OSError, ValueError, KeyError, TypeError):
-            continue  # not one of ours, or from an older version of this tool
-    return best / median(calibration) * 100
+    version = platform.python_version()  # another Python does the fixed work at another speed
+    try:
+        known = json.loads(file.read_text(encoding="utf-8"))
+        best = known.get(version)
+    except (OSError, ValueError):
+        known, best = {}, None
+    if best is None or min(calibration) < best["seconds"]:
+        known[version] = {"seconds": min(calibration), "date": datetime.now().isoformat(timespec="seconds")}
+        file.write_text(json.dumps(known, indent=1), encoding="utf-8")
+    return best
 
 
 # --- The program
@@ -312,10 +315,19 @@ def summary(values: list[float]) -> dict:
             "spread %": (max(values) - min(values)) / middle * 100, "runs": values}
 
 
-def judge(value: float, limit: float, margin: float, at_least: bool) -> str:
-    if abs(apart(value, limit)) <= margin:
-        return "undecided"
-    return "met" if (value > limit) == at_least else "missed"
+def judge(value: float, limit: float, margin: float, at_least: bool, speed: float | None) -> str:
+    """Compare with a fixed limit. `speed` is that of the computer now, in percent of its best.
+
+    The margin knows only the scatter within this measurement. Whatever slowed the
+    whole of it down is not in there, and disturbances make a program slower,
+    hardly ever faster. So "missed" needs more distance than "met".
+    """
+    ahead = value / limit if at_least else limit / value
+    if ahead >= 1 + max(margin, MAX_DRIFT) / 100:
+        return "met"
+    if speed and ahead * max(1 + margin / 100, 1 + UNSEEN / 100, 100 / speed) < 1:
+        return "missed"
+    return "undecided"
 
 
 def why_void(before: dict, after: dict, started: str | None, calibration: list[float], load: tuple[float, float]) -> list[str]:
@@ -335,6 +347,7 @@ def why_void(before: dict, after: dict, started: str | None, calibration: list[f
 
 
 def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
+    began = time.time()  # before the first question to Docker, so that no container slips in between
     before = state()
     quiet = job.clock()
     time.sleep(3)
@@ -353,7 +366,6 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
     first = next(iter(builds))
     series: dict[str, list[float]] = {name: [] for name in [*builds, "again"]}
     loads = []
-    began = time.time()
     calibration = [calibrate()]
     start = job.clock()
     for turn in range(RUNS):
@@ -369,7 +381,7 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
     after = state()
     started = ""
     if before["docker"].startswith("engine") and "not reachable" not in before["docker"]:
-        started = ask("docker", "events", "--since", f"{began:.0f}", "--until", f"{time.time():.0f}", "--filter", "type=container",
+        started = ask("docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter", "type=container",
                       "--filter", "event=start", "--format", "{{.Actor.Attributes.name}}")
     result = {
         "builds": about,
@@ -403,8 +415,10 @@ def report(result: dict, unit: str, verdicts: list[str]) -> None:
     now = result["conditions"]
     print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy and the other half of our core {now['other half of our core']:.0%}; "
           f"calibration {now['calibration s'][0]:.4f} s, drift {now['calibration drift %']:.1f}%")
-    print(f"          Speed now: {now['speed, % of best']:.0f}% of the best seen on this computer" +
-          (". WARNING: a figure against a fixed limit may be too low." if now["speed, % of best"] < 90 else ""))
+    if best := now["best calibration before"]:
+        print(f"          speed now {now['speed, % of best']:.0f}% of the best before, {best['seconds']:.4f} s on {best['date']}")
+    else:
+        print("          speed now against its best: unknown, there is no earlier calibration. No limit can be called missed.")
     if "void" in result:
         print("\nVOID, no figures:\n  " + "\n  ".join(result["void"]))
         return
@@ -421,8 +435,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--metric", metavar="NAME", help='use the number the program prints as "NAME: 123"')
     parser.add_argument("--old", metavar="PROGRAM", help="compare with this older build; it gets the same arguments")
-    parser.add_argument("--at-least", metavar="LIMIT", type=float, action="append", default=[], help="judge against a limit; may be repeated")
-    parser.add_argument("--at-most", metavar="LIMIT", type=float, action="append", default=[])
+    parser.add_argument("--at-least", metavar="LIMIT", type=float, action="append", default=[], help="judge a speed against a limit; may be repeated")
+    parser.add_argument("--at-most", metavar="LIMIT", type=float, action="append", default=[], help="the same for a time")
     parser.add_argument("--wait", metavar="MINUTES", type=float, default=PATIENCE / 60, help="for others to finish building (default: 8)")
     parser.add_argument("command", nargs=argparse.REMAINDER, metavar="PROGRAM ...")
     asked = parser.parse_args()
@@ -452,6 +466,10 @@ def main() -> int:
         print(f"NOT MEASURED: {reason}", file=sys.stderr)
         return 1
 
+    calibration = result["conditions"]["calibration s"]
+    best = best_before(calibration, FOLDER / "best-calibration.json")
+    speed = best and round(best["seconds"] / median(calibration) * 100, 1)
+    result["conditions"].update({"best calibration before": best, "speed, % of best": speed})
     unit = asked.metric or "seconds"
     verdicts = []
     if "void" not in result:
@@ -460,12 +478,13 @@ def main() -> int:
             change = apart(last, result["series"]["old"]["median"])
             verdicts.append(f"New against old: {change:+.2f}% {unit}" + (", undecided" if abs(change) <= margin else ""))
         for limits, at_least in ((asked.at_least, True), (asked.at_most, False)):
-            verdicts += [f"{'At least' if at_least else 'At most'} {number(limit)} {unit}: {judge(last, limit, margin, at_least)}" for limit in limits]
-        if verdicts:
-            verdicts[-1] += f"\nUndecided means: within {margin:.2f}%, the difference that one build can show against itself."
+            verdicts += [f"{'At least' if at_least else 'At most'} {number(limit)} {unit}: {judge(last, limit, margin, at_least, speed)}" for limit in limits]
+        if asked.old:
+            verdicts.append(f"Undecided between builds: within {margin:.2f}%, the difference that one build can show against itself.")
+        if asked.at_least or asked.at_most:
+            verdicts.append("Undecided at a limit: not passed by a safe distance, but other programs may have cost what is missing.")
     folder = FOLDER / "measurements"
     folder.mkdir(exist_ok=True)
-    result["conditions"]["speed, % of best"] = round(against_best(result["conditions"]["calibration s"], folder), 1)
     version = platform.version()
     result = {"date": datetime.now().astimezone().isoformat(timespec="seconds"),
               "computer": f"{os.environ.get('PROCESSOR_IDENTIFIER', 'unknown')}, {os.cpu_count()} processors, Windows {version}",

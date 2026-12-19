@@ -6,9 +6,11 @@ import platform
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CI = Path(__file__).resolve().parent
 sys.path.insert(0, str(CI))
@@ -21,22 +23,50 @@ windows = unittest.skipUnless(os.name == "nt", "speed is measured on Windows onl
 
 
 class Verdicts(unittest.TestCase):
-    def test_a_limit_inside_the_margin_is_undecided(self):
-        for value, at_least, expected in ((110, True, "met"), (90, True, "missed"), (101, True, "undecided"), (99, True, "undecided"),
-                                          (110, False, "missed"), (90, False, "met"), (99, False, "undecided")):
-            self.assertEqual(measure.judge(value, 100, 2.0, at_least), expected, (value, at_least))
+    def test_limits(self):
+        for value, speed, expected in ((104, 100, "met"), (102, 100, "undecided"), (97, 94, "undecided"), (92, 100, "undecided"),
+                                       (89, 100, "missed"), (89, 80, "undecided"), (79, 80, "missed"), (50, None, "undecided")):
+            self.assertEqual(measure.judge(value, 100, 2.0, True, speed), expected, (value, speed))
+            self.assertEqual(measure.judge(10_000 / value, 100, 2.0, False, speed), expected, ("time", value, speed))
+        self.assertEqual(measure.judge(85, 100, 20.0, True, 100), "undecided")
+
+    def test_a_busy_computer_is_not_a_missed_limit(self):
+        for value, margin in ((580.1, 2.6), (582.7, 1.9)):  # this happened: the same program reaches 625 when all is quiet
+            self.assertEqual(measure.judge(value, 600, margin, True, 94), "undecided")
 
     def test_scatter_counts_even_if_two_medians_agree(self):
         self.assertEqual(measure.by_chance([5.0] * 20), 0)
         self.assertGreater(measure.by_chance([90.0, 110.0] * 10), 10)
 
-    def test_a_slow_day_is_noticed(self):
+    def test_the_best_speed_is_remembered_apart_from_the_results(self):
         with tempfile.TemporaryDirectory() as place:
-            folder = Path(place)
-            self.assertEqual(measure.against_best([2.0, 2.0, 2.0], folder), 100)
-            (folder / "broken.json").write_text("{")
-            (folder / "a.json").write_text(json.dumps({"python": platform.python_version(), "conditions": {"calibration s": [1.0, 1.1]}}))
-            self.assertEqual(measure.against_best([2.0, 2.0, 2.0], folder), 50)
+            file = Path(place) / "best.json"
+            self.assertIsNone(measure.best_before([1.0, 1.1], file))
+            self.assertEqual(measure.best_before([2.0], file)["seconds"], 1.0)
+            self.assertEqual(measure.best_before([0.9], file)["seconds"], 1.0)  # never its own
+            self.assertEqual(measure.best_before([2.0], file)["seconds"], 0.9)
+            file.write_text("{")
+            self.assertIsNone(measure.best_before([2.0], file))
+
+    def test_the_watch_begins_before_the_first_question_to_docker(self):
+        asked = []
+
+        def ask(*command, **_):
+            since.append(float(command[command.index("--since") + 1]))
+            return "slipped-in"
+
+        def state():
+            asked.append(time.time())
+            threading.Event().wait(0.05)  # a question takes time; a watch that begins after it is late
+            return QUIET
+
+        since = []
+        job = mock.Mock(processor=0, clock=mock.Mock(side_effect=((float(n), 0.0, 0.0) for n in range(999))))
+        with mock.patch.multiple(measure, ask=ask, state=state, describe=mock.Mock(), run=lambda *_: 1.0, calibrate=lambda: 1.0), \
+                mock.patch.object(measure.time, "sleep"):
+            result = measure.measure({"build": ["x"]}, None, job)
+        self.assertLessEqual(since[0], asked[0] + 0.001)
+        self.assertIn("slipped-in", result["void"][0])
 
     def test_quiet_is_neither_refused_nor_void(self):
         self.assertEqual(measure.obstacles(QUIET), [])

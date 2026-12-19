@@ -44,7 +44,9 @@ python ci/measure.py --old ../before/target/release/examples/leduc.exe target/re
 
 The program names are examples; any program works. Build it first, then measure the program itself and not `cargo run`. One run should take a second or more. Without `--metric`, the tool measures seconds from start to end. With it, the tool reads the number the program prints in a line `steps/s: 123456`.
 
-It runs the build 10 times, and 10 more times as a control, all in turns and on one processor. With `--old`, the older build takes its turns in between. The result is the median, with the spread and **the difference of one build against itself**. A result closer to its limit than that is "undecided". So is a difference between two builds that is no larger.
+It runs the build 10 times, and 10 more times as a control, all in turns and on one processor. With `--old`, the older build takes its turns in between. The result is the median, with the spread and **the difference of one build against itself**. A difference between two builds that is no larger is "undecided".
+
+Give a speed a limit with `--at-least`, a time with `--at-most`. Other programs can cost up to 10% without any other sign, and nearly always make a program slower. So "met" needs 3% more than the limit, and "missed" means that the limit is out of reach even after adding 10%, or more if the computer is slower than at its best. In between, the answer is "undecided". To judge a limit that matters, take three trusted measurements at least 10 minutes apart and report all of them; it is missed only if all three say so.
 
 | It ends with | Because |
 |---|---|
@@ -53,7 +55,7 @@ It runs the build 10 times, and 10 more times as a control, all in turns and on 
 
 While somebody measures, `ci/check.py` and `ci/container.py` wait, in every checkout. A measurement waits until they have finished. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits too.
 
-The same laptop can be a third slower for hours without any visible reason. The result therefore also gives the speed now, in percent of the best seen so far. Below 90%, do not read a missed limit as final, and compare two builds only within one measurement.
+The same laptop can be a third slower for hours without any visible reason. The result therefore also gives the speed now, in percent of the best before, which is kept in `C:\ProgramData\cardshark\best-calibration.json`. Without that file the speed is "unknown" and no limit is called missed. Compare two builds only within one measurement.
 
 It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state.
 
