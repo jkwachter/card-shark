@@ -28,6 +28,8 @@ pub struct Bridge {
     names: Names,
     /// Planted: dummy's cards lie open, but no event reports them.
     pub dummy_is_silent: bool,
+    /// Planted: every view shows zeros instead of the carried-in numbers.
+    pub carried_in_is_silent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,6 +124,7 @@ impl Bridge {
             cards: deck.card_types().collect(),
             deck,
             dummy_is_silent: false,
+            carried_in_is_silent: false,
             names: Names {
                 places: text(&["north", "east", "south", "west", "stock", "played"]),
                 events: text(&["call", "play", "dummy shown"]),
@@ -301,7 +304,11 @@ impl Game for Bridge {
             .contract
             .filter(|_| state.played > 0)
             .map(Contract::dummy);
-        out.carried_in(&state.carried);
+        out.carried_in(if self.carried_in_is_silent {
+            &[0; 3]
+        } else {
+            &state.carried
+        });
         for (seat, &cards) in state.hand.iter().enumerate() {
             let open = own(seat) || dummy == Some(seat);
             let (shown, hidden) = if open { (cards, 0) } else { (0, count(cards)) };

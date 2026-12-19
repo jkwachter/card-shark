@@ -2,12 +2,12 @@
 //! finds the mistake it is there for.
 
 use cardshark_core::game::check::{self, Fault};
-use cardshark_core::game::{Action, Game, Seat};
+use cardshark_core::game::{Game, Place, Seat};
 use cardshark_core::view::{SeatView, Viewer};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use crate::bridge::Bridge;
-use crate::equal_cards::{EqualCards, Mistake};
+use crate::fools_tricks::{FoolsTricks, Mistake};
 use crate::hearts::Hearts;
 use crate::{deal, numbers, view_of};
 
@@ -15,7 +15,7 @@ use crate::{deal, numbers, view_of};
 fn sound_games_pass_every_check() {
     let choose = &mut numbers(1);
     assert_eq!(
-        check::all(&EqualCards::new(None), &[7], 200, choose),
+        check::all(&FoolsTricks::new(None), &[], 200, choose),
         Ok(())
     );
     for hand in 1..=4 {
@@ -34,14 +34,14 @@ fn sound_games_pass_every_check() {
 
 #[test]
 fn each_check_finds_its_mistakes() {
-    type Check = fn(&EqualCards, &mut dyn FnMut(usize) -> usize) -> Result<(), Fault>;
-    let carried: Check = |game, _| check::carried_in_is_shown(game, &[7]);
-    let mask: Check = |game, choose| check::mask_equals_rules(game, &[7], choose);
-    let lost: Check = |game, choose| check::no_card_is_lost(game, &[7], choose);
-    let order: Check = |game, choose| check::dealt_order_is_hidden(game, &[7], choose);
-    let key: Check = |game, choose| check::key_holds_everything(game, &[7], choose);
-    let shown: Check = |game, choose| check::only_reported_cards_are_shown(game, &[7], choose);
-    let sound: Check = |game, choose| check::weights_and_returns_are_sound(game, &[7], choose);
+    type Check = fn(&FoolsTricks, &mut dyn FnMut(usize) -> usize) -> Result<(), Fault>;
+    let carried: Check = |game, _| check::carried_in_is_shown(game, &[]);
+    let mask: Check = |game, choose| check::mask_equals_rules(game, &[], choose);
+    let lost: Check = |game, choose| check::no_card_is_lost(game, &[], choose);
+    let order: Check = |game, choose| check::dealt_order_is_hidden(game, &[], choose);
+    let key: Check = |game, choose| check::key_holds_everything(game, &[], choose);
+    let shown: Check = |game, choose| check::only_reported_cards_are_shown(game, &[], choose);
+    let sound: Check = |game, choose| check::weights_and_returns_are_sound(game, &[], choose);
     for (mistake, check, message) in [
         (
             Mistake::WaveForEachCard,
@@ -53,16 +53,20 @@ fn each_check_finds_its_mistakes() {
             order,
             "in which order the cards of a hand were dealt",
         ),
-        (Mistake::HandAsSet, lost, "cards in the places, a spectator"),
         (
-            Mistake::StockNeverShrinks,
+            Mistake::HandShownAsSet,
+            lost,
+            "cards in the places, a spectator",
+        ),
+        (
+            Mistake::HandsAreSets,
             lost,
             "cards lie in all places; the deck has 43",
         ),
         (
-            Mistake::CarriedInNotShown,
-            carried,
-            "sees [0], but the deal started from [7]",
+            Mistake::StockNeverShrinks,
+            lost,
+            "cards lie in all places; the deck has 43",
         ),
         (Mistake::StartsFromAnything, carried, "one number too many"),
         (Mistake::MaskTooWide, mask, "but the view says so"),
@@ -72,7 +76,7 @@ fn each_check_finds_its_mistakes() {
             mask,
             "was refused and still changed the state",
         ),
-        (Mistake::UndoForgetsTurn, mask, "does not restore the state"),
+        (Mistake::UndoForgetsPlay, mask, "does not restore the state"),
         (Mistake::DealNotReported, key, "no event reports: hand 0"),
         (Mistake::PlayReportedHidden, key, "no event reports: "),
         (Mistake::SeatSeesOtherHand, shown, "dealt to somebody else"),
@@ -84,7 +88,7 @@ fn each_check_finds_its_mistakes() {
         (Mistake::WeightOfOne, sound, "but these cards are left"),
         (Mistake::ReturnsAddUp, sound, "the returns keep or add"),
     ] {
-        let game = EqualCards::new(Some(mistake));
+        let game = FoolsTricks::new(Some(mistake));
         let choose = &mut numbers(2);
         let found = (0..100).find_map(|_| check(&game, choose).err());
         let found = found
@@ -110,15 +114,31 @@ fn a_dummy_that_no_event_shows_is_found() {
     );
 }
 
+/// Fool's Tricks carries nothing into a deal, so this one is planted in Bridge.
+#[test]
+fn a_carried_in_number_that_is_not_shown_is_found() {
+    let mut game = Bridge::new();
+    game.carried_in_is_silent = true;
+    let found = check::carried_in_is_shown(&game, &[1, 0, 0]).unwrap_err();
+    let message = "sees [0, 0, 0], but the deal started from [1, 0, 0]";
+    assert!(found.to_string().contains(message), "{found}");
+}
+
+/// Seat 0 gets the card types 0, 5, 5 and 6, in two different orders.
+const TWO_ORDERS: [[usize; 12]; 2] = [
+    [0, 1, 2, 5, 3, 7, 6, 8, 9, 5, 4, 10],
+    [5, 1, 2, 6, 3, 7, 5, 8, 9, 0, 4, 10],
+];
+
 /// Views are used again, also after a game panicked while it filled one.
 #[test]
 fn a_panic_leaves_no_cards_in_a_view() {
     let (sound, broken) = (
-        EqualCards::new(None),
-        EqualCards::new(Some(Mistake::PanicsInView)),
+        FoolsTricks::new(None),
+        FoolsTricks::new(Some(Mistake::PanicsInView)),
     );
-    let mut state = sound.start(&[7]).unwrap();
-    deal(&sound, &mut state, [0, 1, 5, 2, 5, 3]);
+    let mut state = sound.start(&[]).unwrap();
+    deal(&sound, &mut state, TWO_ORDERS[0]);
     let mut view = SeatView::new();
     let fill = || view.fill(&broken, &state, Viewer::Seat(Seat::new(0)));
     assert!(catch_unwind(AssertUnwindSafe(fill)).is_err());
@@ -130,33 +150,18 @@ fn a_panic_leaves_no_cards_in_a_view() {
 /// The case that a game with one card in each hand never shows.
 #[test]
 fn equal_cards_in_a_hand_stay_two_cards() {
-    let game = EqualCards::new(None);
-    let views = [[0, 1, 5, 2, 5, 3], [5, 3, 0, 2, 5, 1]].map(|cards| {
-        let mut state = cardshark_core::game::Game::start(&game, &[7]).unwrap();
+    let game = FoolsTricks::new(None);
+    let views = TWO_ORDERS.map(|cards| {
+        let mut state = game.start(&[]).unwrap();
         deal(&game, &mut state, cards);
-        view_of(
-            &game,
-            &state,
-            Viewer::Seat(cardshark_core::game::Seat::new(0)),
-        )
+        view_of(&game, &state, Viewer::Seat(Seat::new(0)))
     });
-    let shown = |view: &cardshark_core::view::SeatView| {
-        let place = view.knowledge().places().next().unwrap().shown.to_vec();
-        let event = view
-            .knowledge()
-            .events()
-            .next()
-            .unwrap()
-            .cards
-            .shown
-            .to_vec();
-        assert_eq!(place, event);
-        place
-            .into_iter()
-            .map(|card| Action::card(card).index())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(shown(&views[0]), [0, 5, 5]);
+    let known = views[0].knowledge();
+    let event = known.events().next().unwrap();
+    for cards in [known.place(Place::new(0)), event.cards] {
+        let shown: Vec<_> = cards.shown.iter().map(|card| card.index()).collect();
+        assert_eq!(shown, [0, 5, 5, 6]);
+    }
     assert_eq!(views[0], views[1]);
-    assert_eq!(views[0].knowledge().key(), views[1].knowledge().key());
+    assert_eq!(known.key(), views[1].knowledge().key());
 }
