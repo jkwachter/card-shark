@@ -25,12 +25,12 @@ struct Scene {
 
 const SCENES: [Scene; 4] = [
     Scene {
-        shows: "a trick of three fools goes to the first one",
-        hands: ["F 1m 2u 3t", "F 1u 2m 3f", "F 1t 2t Kc"],
+        shows: "the lowest trump beats a higher card; of three fools the first one wins",
+        hands: ["F 1m 2u 3t", "F 1u 2m 3f", "F 1t 2t 1c"],
         turned: "1c",
         passes: ["1m 2u", "1u 2m", "1t 2t"],
         tricks: [
-            "0 2t (F 1t 2t 3t) 1 2u (F 1m 2u 3f) 2 Kc (F 1u 2m Kc) wins 2",
+            "0 2t (F 1t 2t 3t) 1 2u (F 1m 2u 3f) 2 1c (F 1u 2m 1c) wins 2",
             "2 F (F 1u 2m) 0 F (F 1t 3t) 1 F (F 1m 3f) wins 2",
             "2 2m (1u 2m) 0 1t (1t 3t) 1 1m (1m) wins 2",
             "2 1u (1u) 0 3t (3t) 1 3f (3f) wins 2",
@@ -172,7 +172,7 @@ fn every_scene_goes_as_the_rules_say() {
 #[test]
 fn each_habit_of_the_french_deck_spoils_a_scene() {
     for (habit, scene, message) in [
-        (Mistake::FourSuits, 0, "tricks [1, 0, 0] after: 0 2t"),
+        (Mistake::FourSuits, 0, "Seat(2) may play F 1c in: 0 2t"),
         (Mistake::NoSuitIsASuit, 0, "Seat(0) may play F in: 2 F"),
         (
             Mistake::FirstOfEqualCardsWins,
