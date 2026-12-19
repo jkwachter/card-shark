@@ -33,6 +33,7 @@ from machine_lock import FOLDER, NOT_RUN, PATIENCE, Busy, machine  # noqa: E402
 
 RUNS = 10
 MAX_LOAD = 3.0  # processors that other programs may keep busy
+MAX_NEIGHBOUR = 0.3  # how busy others may keep the other half of our core; a full one costs us about a quarter
 MAX_DRIFT = 3.0  # percent between the fastest and the slowest calibration
 SHORTEST = 0.2  # seconds; below this, starting the program is what we would measure
 BUILDERS = {"cargo.exe", "rustc.exe", "clippy-driver.exe", "link.exe", "cl.exe"}
@@ -69,8 +70,14 @@ class _Used(ctypes.Structure):
     _fields_ = [("times", ctypes.c_int64 * 4), ("counts", ctypes.c_uint32 * 4)]
 
 
+class _Processor(ctypes.Structure):
+    _fields_ = [("times", ctypes.c_int64 * 5), ("count", ctypes.c_uint32)]
+
+
 class Job:
     """Puts us and all we start on one processor, and counts the time we use.
+
+    It is always the same one, because the cores of one chip differ by some percent.
 
     If we die, Windows stops the measured program too. Otherwise it would go on
     without the lock and disturb the next measurement.
@@ -81,7 +88,7 @@ class Job:
         self.windows.CreateJobObjectW.restype = ctypes.c_void_p
         self.windows.GetCurrentProcess.restype = ctypes.c_void_p
         self.handle = ctypes.c_void_p(self.windows.CreateJobObjectW(None, None))
-        self.processor = os.cpu_count() // 4 * 2  # in the middle; Windows prefers 0 for its own work
+        self.processor = max(os.cpu_count() - 4, 0)  # one half of the last core but one
         limits = _Limits(flags=0x2000 | 0x10, affinity=1 << self.processor)  # end with us; one processor
         us = ctypes.c_void_p(self.windows.GetCurrentProcess())
         if not (self.windows.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits))
@@ -89,14 +96,17 @@ class Job:
                 and self.windows.SetPriorityClass(us, subprocess.HIGH_PRIORITY_CLASS)):
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def clock(self) -> tuple[float, float]:
-        """Seconds now, and processor seconds used by everybody but us."""
+    def clock(self) -> tuple[float, float, float]:
+        """Seconds now, and processor seconds used by others: everywhere, and on the other half of our core."""
         idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
         self.windows.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user))
         used = _Used()
         self.windows.QueryInformationJobObject(self.handle, 1, ctypes.byref(used), ctypes.sizeof(used), None)
         everybody = kernel.value + user.value - idle.value  # Windows counts idle time as kernel time
-        return time.perf_counter(), (everybody - used.times[0] - used.times[1]) / 1e7
+        each = (_Processor * os.cpu_count())()
+        ctypes.WinDLL("ntdll").NtQuerySystemInformation(8, each, ctypes.sizeof(each), None)
+        idle, kernel, user = each[self.processor ^ 1].times[:3]
+        return time.perf_counter(), (everybody - used.times[0] - used.times[1]) / 1e7, (kernel + user - idle) / 1e7
 
 
 def slept() -> float:
@@ -107,9 +117,21 @@ def slept() -> float:
     return (all_time.value - awake.value) / 1e7
 
 
-def load_between(before: tuple[float, float], after: tuple[float, float]) -> float:
-    """How many processors others kept busy. Work in Docker and WSL is included."""
-    return max(0.0, (after[1] - before[1]) / (after[0] - before[0]))
+def load_between(before: tuple, after: tuple) -> tuple[float, float]:
+    """How many processors others kept busy, and how much of the other half of our core.
+
+    Work in Docker and WSL is included.
+    """
+    return tuple(max(0.0, (after[i] - before[i]) / (after[0] - before[0])) for i in (1, 2))
+
+
+def too_busy(load: tuple[float, float]) -> list[str]:
+    found = []
+    if load[0] > MAX_LOAD:
+        found.append(f"Other programs keep {load[0]:.1f} processors busy; allowed are {MAX_LOAD}.")
+    if load[1] > MAX_NEIGHBOUR:
+        found.append(f"Another program keeps the other half of our core {load[1]:.0%} busy; allowed are {MAX_NEIGHBOUR:.0%}.")
+    return found
 
 
 # --- The state of the computer
@@ -170,13 +192,13 @@ def calibrate() -> float:
     them, but a processor that slows down lengthens all.
     """
     times = []
-    for _ in range(15):
+    for _ in range(45):  # about 6 s; shorter, it would catch the ups and downs of single seconds
         start = time.perf_counter()
         total = 0
         for number in range(1_500_000):
             total = (total * 31 + number) & 0xFFFFFFFF
         times.append(time.perf_counter() - start)
-    return sorted(times)[3]
+    return sorted(times)[len(times) // 4]
 
 
 # --- The program
@@ -279,7 +301,7 @@ def judge(value: float, limit: float, margin: float, at_least: bool) -> str:
     return "met" if (value > limit) == at_least else "missed"
 
 
-def why_void(before: dict, after: dict, started: str | None, calibration: list[float], load: float) -> list[str]:
+def why_void(before: dict, after: dict, started: str | None, calibration: list[float], load: tuple[float, float]) -> list[str]:
     found = obstacles(after)
     if started is None:
         found.append("Docker no longer answers, so nobody knows whether a container ran.")
@@ -292,9 +314,7 @@ def why_void(before: dict, after: dict, started: str | None, calibration: list[f
     if drift(calibration) > MAX_DRIFT:
         times = ", ".join(f"{seconds:.4f}" for seconds in calibration)
         found.append(f"The processor changed its speed by {drift(calibration):.1f}%; allowed are {MAX_DRIFT:.0f}%. Seconds for the fixed work: {times}.")
-    if load > MAX_LOAD:
-        found.append(f"Other programs kept {load:.1f} processors busy. Allowed: {MAX_LOAD}.")
-    return found
+    return found + too_busy(load)
 
 
 def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
@@ -303,8 +323,8 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
     time.sleep(3)
     idle = load_between(quiet, job.clock())
     found = obstacles(before)
-    if idle > MAX_LOAD:
-        found.append(f"Other programs keep {idle:.1f} processors busy; allowed are {MAX_LOAD}. Busiest: {busiest()}.")
+    if busy := too_busy(idle):
+        found += [*busy, f"Busiest programs: {busiest()}."]
     if found:
         raise Refused("\n  ".join(found))
 
@@ -326,7 +346,7 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
         for name in order[turn % len(order):] + order[:turn % len(order)]:
             then = job.clock()
             series[name].append(run(builds[first if name == "again" else name], metric))
-            loads.append(load_between(then, job.clock()))
+            loads.append(load_between(then, job.clock())[0])
     load = load_between(start, job.clock())
     calibration.append(calibrate())
     after = state()
@@ -336,7 +356,8 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
                       "--filter", "event=start", "--format", "{{.Actor.Attributes.name}}")
     result = {
         "builds": about,
-        "conditions": {**before, "load of others before": round(idle, 2), "load of others": round(load, 2),
+        "conditions": {**before, "load of others before": round(idle[0], 2), "load of others": round(load[0], 2),
+                       "other half of our core": round(load[1], 2), "processor": job.processor,
                        "highest load of others in a run": round(max(loads), 2), "calibration s": calibration,
                        "calibration drift %": drift(calibration)},
     }
@@ -363,7 +384,7 @@ def report(result: dict, unit: str, verdicts: list[str]) -> None:
         for warning in about["warnings"]:
             print(f"          WARNING: {warning}")
     now = result["conditions"]
-    print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy; "
+    print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy and the other half of our core {now['other half of our core']:.0%}; "
           f"calibration {now['calibration s'][0]:.4f} s, drift {now['calibration drift %']:.1f}%")
     if "void" in result:
         print("\nVOID, no figures:\n  " + "\n  ".join(result["void"]))

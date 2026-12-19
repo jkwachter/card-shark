@@ -30,19 +30,20 @@ class Verdicts(unittest.TestCase):
 
     def test_quiet_is_neither_refused_nor_void(self):
         self.assertEqual(measure.obstacles(QUIET), [])
-        self.assertEqual(measure.why_void(QUIET, QUIET, "", [1.0, 1.02], 0.5), [])
+        self.assertEqual(measure.why_void(QUIET, QUIET, "", [1.0, 1.02], (0.5, 0.1)), [])
 
     def test_each_disturbance_is_named(self):
         for change, word in (({"mains power": False}, "battery"), ({"containers": ["database"]}, "database"), ({"building": ["rustc.exe"]}, "rustc.exe")):
             self.assertIn(word, " ".join(measure.obstacles({**QUIET, **change})))
-            self.assertIn(word, " ".join(measure.why_void(QUIET, {**QUIET, **change}, "", [1.0, 1.0], 0)))
-        for found, word in ((measure.why_void(QUIET, {**QUIET, "power plan": "Saver"}, "", [1.0, 1.0], 0), "Saver"),
-                            (measure.why_void(QUIET, QUIET, "short-lived", [1.0, 1.0], 0), "short-lived"),
-                            (measure.why_void(QUIET, {**QUIET, "slept": 60}, "", [1.0, 1.0], 0), "slept"),
-                            (measure.why_void(QUIET, QUIET, None, [1.0, 1.0], 0), "nobody knows"),
-                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0, 1.04], 0), "4.0%"),
-                            (measure.why_void(QUIET, QUIET, "", [1.0, 0.96, 1.0], 0), "4.2%"),
-                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0], 3.5), "3.5 processors")):
+            self.assertIn(word, " ".join(measure.why_void(QUIET, {**QUIET, **change}, "", [1.0, 1.0], (0, 0))))
+        for found, word in ((measure.why_void(QUIET, {**QUIET, "power plan": "Saver"}, "", [1.0, 1.0], (0, 0)), "Saver"),
+                            (measure.why_void(QUIET, QUIET, "short-lived", [1.0, 1.0], (0, 0)), "short-lived"),
+                            (measure.why_void(QUIET, {**QUIET, "slept": 60}, "", [1.0, 1.0], (0, 0)), "slept"),
+                            (measure.why_void(QUIET, QUIET, None, [1.0, 1.0], (0, 0)), "nobody knows"),
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0, 1.04], (0, 0)), "4.0%"),
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 0.96, 1.0], (0, 0)), "4.2%"),
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0], (3.5, 0)), "3.5 processors"),
+                            (measure.why_void(QUIET, QUIET, "", [1.0, 1.0], (1, 0.8)), "80%")):
             self.assertEqual(len(found), 1, found)
             self.assertIn(word, found[0])
 

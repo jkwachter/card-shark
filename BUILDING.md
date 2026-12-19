@@ -33,7 +33,7 @@ It runs the build 10 times, and 10 more times as a control, all in turns and on 
 
 | It ends with | Because |
 |---|---|
-| REFUSED | The computer runs on battery, a container runs, somebody builds, or other programs keep more than three processors busy. An idle Docker engine is fine. |
+| REFUSED | The computer runs on battery, a container runs, somebody builds, or other programs keep more than three processors, or the other half of our core, busy. An idle Docker engine is fine. |
 | VOID, no figures | One of these began during the measurement, the computer slept, or the processor changed its speed by more than 3% |
 
 While somebody measures, `ci/check.py` and `ci/container.py` wait, in every checkout. A measurement waits until they have finished. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits too.
