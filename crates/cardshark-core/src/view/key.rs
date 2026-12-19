@@ -1,6 +1,9 @@
 use super::{CardsSeen, EventKind, Knowledge, Viewer};
 use crate::cards::CardType;
 
+#[cfg(test)]
+mod tests;
+
 /// The version of the key format, and the first byte of every key.
 pub const KEY_VERSION: u8 = 1;
 
@@ -11,6 +14,19 @@ impl Knowledge {
     ///
     /// Keys are comparable within one game and one choice of options. They are
     /// made for all games alike, so a game cannot forget something in them.
+    ///
+    /// In this order, with numbers of two bytes starting with the low one:
+    ///
+    /// - [`KEY_VERSION`]; then the viewer, 0 for the public or the seat plus 1;
+    /// - how many numbers were carried in (2 bytes), and each of them (8 bytes);
+    /// - the picks, as cards;
+    /// - how many events there are (2 bytes), and for each of them: its kind (0 if
+    ///   dealt), the seat that decided it, the places it went from and to (1 byte
+    ///   each), the action (2 bytes), each 0 for nothing or the number plus 1;
+    ///   then its cards.
+    ///
+    /// Cards are the number of hidden ones, the number of shown ones and each
+    /// shown one, 2 bytes each.
     pub fn write_key(&self, out: &mut Vec<u8>) {
         out.push(KEY_VERSION);
         out.push(match self.viewer {
