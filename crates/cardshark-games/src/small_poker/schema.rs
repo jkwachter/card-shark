@@ -25,23 +25,22 @@ const SOUTHEY_2005: Source = Source {
 /// The options and rules of Kuhn poker. Only the defaults, which are the game
 /// of the paper, can be played yet.
 pub fn kuhn() -> &'static Schema {
-    static SCHEMA: LazyLock<Schema> =
-        LazyLock::new(|| {
-            let rules = "p. 97, third paragraph";
-            let defaults = [
-                (one(2), kuhn_at("p. 97, second paragraph")),
-                (one(3), kuhn_at(rules)),
-                (one(1), kuhn_at(rules)),
-                (one(1), kuhn_at(rules)),
-                (list(&[1]), kuhn_at(rules)),
-                (list(&[1]), kuhn_at(rules)),
-            ];
-            checked(Definition {
-                id: KUHN,
-                name: "Kuhn poker",
-                sources: vec![KUHN_1950],
-                options: options(defaults),
-                rules: vec![
+    static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
+        let rules = "p. 97, third paragraph";
+        let defaults = [
+            (one(2), kuhn_at("p. 97, second paragraph")),
+            (one(3), kuhn_at(rules)),
+            (one(1), kuhn_at(rules)),
+            (one(1), kuhn_at(rules)),
+            (list(&[1]), kuhn_at(rules)),
+            (list(&[1]), kuhn_at(rules)),
+        ];
+        checked(Definition {
+            id: KUHN,
+            name: "Kuhn poker",
+            sources: vec![KUHN_1950],
+            options: options(defaults),
+            rules: vec![
                 rule(
                     "Each player gets one card, which nobody else sees.",
                     kuhn_at("p. 97, third paragraph, and p. 98, coding of the strategies"),
@@ -75,8 +74,8 @@ pub fn kuhn() -> &'static Schema {
                     our_choice("Kuhn says only that the higher card wins."),
                 ),
             ],
-            })
-        });
+        })
+    });
     &SCHEMA
 }
 
