@@ -10,8 +10,8 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-# The project's Rust version. Cargo refuses an older compiler; the container,
-# once it exists, uses exactly this one. Change it here and nowhere else.
+# The project's Rust version. Cargo refuses an older compiler; the container
+# uses exactly this one. Change it here and nowhere else.
 rust-version = "1.100.1"
 # Users install cardshark with pip. The crates are not published on crates.io.
 publish = false
