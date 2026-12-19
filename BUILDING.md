@@ -4,8 +4,33 @@ cardshark is at its start. This builds three Rust crates; there is no Python pac
 
 | | Status |
 |---|---|
-| Linux container | The official build. **It does not exist yet**; its steps will be added here. |
-| Windows, native | Supported. Use it until the container exists. |
+| Linux container | **The official build.** If builds disagree, its result counts. |
+| Windows, native | Supported. Every change must also build and pass here. |
+
+Run all commands in the top folder of the repository.
+
+## Linux container
+
+You need Docker (on Windows: Docker Desktop, started) and Python 3.
+
+```
+python ci/container.py cargo build --workspace --locked
+python ci/container.py cargo test --workspace --locked
+```
+
+`ci/container.py` runs any command in the container. The first call builds the image, which downloads about 1 GB and takes 2.7 GB on disk. A later call builds it again only if a pinned version changed.
+
+- **Your source folder** is mounted, so edits count at once, and a command that changes files changes yours.
+- **Build output** goes to a Docker volume, one for each checkout, named `cardshark-target-...`. Downloaded crates are kept in `cardshark-cargo-registry`.
+
+When you delete a checkout, delete its volume too. The first command lists the names:
+
+```
+docker volume ls --filter name=cardshark-target
+docker volume rm <name>
+```
+
+The container is for x86-64. It is the oldest Linux our packages support, manylinux 2_28.
 
 ## Windows
 
@@ -14,22 +39,28 @@ You need:
 - **Rust 1.100.1 or newer,** installed with [rustup](https://rustup.rs). Cargo refuses an older version.
 - **Visual Studio Build Tools** with the workload "Desktop development with C++". Rust uses its linker.
 
-In the top folder of the repository:
+Then:
 
 ```
 cargo build --workspace --locked
 cargo test --workspace --locked
 ```
 
-`--locked` stops the build if `Cargo.lock` does not match the manifests, instead of changing it quietly.
-
 If `cargo` is not found, open a new terminal. Programs started before Rust was installed do not see it.
 
 ## Versions
 
-The Rust version is set once, as `rust-version` in `Cargo.toml`. The container will use exactly that version. A native build may use a newer one, so if the two disagree, the container's result counts.
+| What | Version | Set in |
+|---|---|---|
+| Rust | 1.100.1 | `Cargo.toml`, as `rust-version` |
+| Base image | manylinux 2_28, 2026.12.11-1 | `ci/Dockerfile`, with its digest |
+| maturin, uv | 1.16.0, 0.14.0 | `ci/tools.txt`, with their hashes |
+
+The container uses exactly these. A native build may use a newer Rust, but not an older one.
 
 There is deliberately no `rust-toolchain.toml`: with an exact version in it, rustup downloads that toolchain even if the same version is already installed as `stable`.
+
+`--locked` stops the build if `Cargo.lock` does not match the manifests, instead of changing it quietly.
 
 ## Crates
 

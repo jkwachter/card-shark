@@ -39,11 +39,11 @@ def main(command: list[str]) -> int:
     if not command:
         print(__doc__)
         return 2
-    if subprocess.run(["docker", "version"], capture_output=True).returncode != 0:
-        print("Docker is not running. Start Docker Desktop and try again.", file=sys.stderr)
-        return 1
     image = image_tag()
     if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
+        if subprocess.run(["docker", "version"], capture_output=True).returncode != 0:
+            print("Docker is not running. Start Docker Desktop and try again.", file=sys.stderr)
+            return 1
         build = ["docker", "build", "--tag", image, "--file", str(ROOT / "ci/Dockerfile"), str(ROOT)]
         if subprocess.run(build).returncode != 0:
             return 1
