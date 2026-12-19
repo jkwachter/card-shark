@@ -1,0 +1,12 @@
+{"seat":1,"own":"J","board":null,"rounds":[[]],"legal":["pass","bet"]}
+{"seat":2,"own":"Q","board":null,"rounds":[["pass"]],"legal":["pass","bet"]}
+{"seat":1,"own":"J","board":null,"rounds":[["pass","bet"]],"legal":["pass","bet"]}
+{"seat":2,"own":"Q","board":null,"rounds":[["bet"]],"legal":["pass","bet"]}
+{"seat":2,"own":"K","board":null,"rounds":[["pass"]],"legal":["pass","bet"]}
+{"seat":2,"own":"K","board":null,"rounds":[["bet"]],"legal":["pass","bet"]}
+{"seat":1,"own":"Q","board":null,"rounds":[[]],"legal":["pass","bet"]}
+{"seat":2,"own":"J","board":null,"rounds":[["pass"]],"legal":["pass","bet"]}
+{"seat":1,"own":"Q","board":null,"rounds":[["pass","bet"]],"legal":["pass","bet"]}
+{"seat":2,"own":"J","board":null,"rounds":[["bet"]],"legal":["pass","bet"]}
+{"seat":1,"own":"K","board":null,"rounds":[[]],"legal":["pass","bet"]}
+{"seat":1,"own":"K","board":null,"rounds":[["pass","bet"]],"legal":["pass","bet"]}
