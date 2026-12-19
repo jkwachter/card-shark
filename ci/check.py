@@ -49,6 +49,16 @@ def wrong_rust() -> str | None:
     return None
 
 
+def first_complaint(output: str) -> str:
+    """The first error of the compiler, or a warning if warnings alone stopped it."""
+    for kind in ("error", "warning"):
+        found = re.findall(rf"^{kind}(?:\[\w+\])?: (.+)\n +--> (\S+)", output, re.M)
+        if found:
+            more = f" (and {len(set(found)) - 1} more)" if len(set(found)) > 1 else ""
+            return f"{found[0][0]}, {found[0][1]}{more}"
+    return "see the output above."
+
+
 def failed(step: str, cause: str, output: str = "") -> int:
     if output:
         print(output.rstrip())
@@ -77,9 +87,10 @@ def check_here(place: str) -> int:
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if done.returncode:
                 tests = sorted(set(re.findall(r"^test (.+?) \.\.\. FAILED$", done.stdout, re.M)))
-                cause = HINTS.get(name, "see the output above.")
                 if tests:
                     cause = ", ".join(tests) + (f". {HINTS[name]}" if name in HINTS else "")
+                else:
+                    cause = HINTS["format"] if name == "format" else first_complaint(done.stdout)
                 return failed(name, cause, done.stdout)
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
