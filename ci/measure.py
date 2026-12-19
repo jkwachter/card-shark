@@ -197,7 +197,8 @@ def describe(command: list[str]) -> dict:
             about["compiler"] = "rustc with hash " + ", ".join(sorted(one.decode() for one in built_by))
             about["warnings"].append("It was built by another Rust than the one installed here.")
         folder = program.resolve().parent
-        about["profile"] = (folder.parent if folder.name in ("deps", "examples") else folder).name
+        folder = folder.parent if folder.name in ("deps", "examples") else folder
+        about["profile"] = folder.name if "target" in folder.parts else "unknown"
         if about["profile"] == "debug":
             about["warnings"].append("This is a debug build.")
         if top:
@@ -267,10 +268,10 @@ def why_void(before: dict, after: dict, started: str | None, calibration: list[f
         found.append("Docker no longer answers, so nobody knows whether a container ran.")
     elif started:
         found.append(f"A container was started meanwhile: {', '.join(sorted(set(started.split())))}.")
-    found += [f"The {what} changed: {before[what]} before, {after[what]} after."
+    found += [f"The state of {what} changed: {before[what]} before, {after[what]} after."
               for what in ("power plan", "docker") if before[what] != after[what]]
     if abs(drift := apart(calibration[1], calibration[0])) > MAX_DRIFT:
-        found.append(f"The processor changed its speed: the fixed work took {drift:+.1f}% longer afterwards. Allowed: {MAX_DRIFT:.0f}%.")
+        found.append(f"The processor changed its speed: the time for the fixed work changed by {drift:+.1f}%. Allowed: {MAX_DRIFT:.0f}%.")
     if load > MAX_LOAD:
         found.append(f"Other programs kept {load:.1f} processors busy. Allowed: {MAX_LOAD}.")
     return found
@@ -335,8 +336,8 @@ def number(value: float) -> str:
 
 def report(result: dict, unit: str, verdicts: list[str]) -> None:
     for name, about in result["builds"].items():
-        changed = f"{len(about['changed files'])} changed files" if about["changed files"] else "clean"
-        print(f"{name:9} {about['program']}\n          commit {about['commit'][:12]}, {changed}; {about['compiler']}; profile {about['profile']}")
+        changed = f", {len(about['changed files'])} changed files" if about["changed files"] else ", clean"
+        print(f"{name:9} {about['program']}\n          commit {about['commit'][:12]}{'' if about['commit'] == 'unknown' else changed}; {about['compiler']}; profile {about['profile']}")
         for warning in about["warnings"]:
             print(f"          WARNING: {warning}")
     now = result["conditions"]
@@ -403,7 +404,7 @@ def main() -> int:
     version = platform.version()
     result = {"date": datetime.now().astimezone().isoformat(timespec="seconds"),
               "computer": f"{os.environ.get('PROCESSOR_IDENTIFIER', 'unknown')}, {os.cpu_count()} processors, Windows {version}",
-              "command": words, "unit": unit, "verdicts": verdicts, **result}
+              "tool": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12], "command": words, "unit": unit, "verdicts": verdicts, **result}
     report(result, unit, verdicts)
     folder = FOLDER / "measurements"
     folder.mkdir(exist_ok=True)
