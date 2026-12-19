@@ -15,6 +15,7 @@
 //! - an empty name for an action, or one name for two actions;
 //! - a card shown to one seat too many by an event that is not a deal, such as a
 //!   pass;
+//! - a fact that betrays a hidden card, such as how many aces a seat holds;
 //! - a visible order of cards outside the hands, or in a deal after the first;
 //! - an encoder that leaves old numbers in its output. They may belong to
 //!   another seat.
