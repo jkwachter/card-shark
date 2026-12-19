@@ -26,7 +26,7 @@ fn every_call_is_refused(batch: &mut Batch<Tiny, KeyBytes>, rows: &mut Rows) {
 
 #[test]
 fn a_deal_without_a_decision_is_not_dropped() {
-    let (mut at_the_start, mut later) = (0, 0);
+    let (mut at_the_start, mut later) = (0, [0; 2]);
     for seed in 0..30 {
         let mut batch = match tiny(Trouble::JackEndsTheDeal, seed) {
             Ok(batch) => batch,
@@ -37,11 +37,13 @@ fn a_deal_without_a_decision_is_not_dropped() {
             }
         };
         let mut rows = batch.rows();
-        let error = loop {
-            if let Err(error) = batch.step(&[0, 0], &mut rows.out()) {
-                break error;
-            }
+        let next = |_| match seed % 2 {
+            0 => batch.step(&[0, 0], &mut rows.out()).err(),
+            _ => batch.reset(1, None).err(),
         };
+        let error = (0..1_000)
+            .find_map(next)
+            .expect("a jack within 1,000 deals");
         let BatchError::NoDecision { table, number } = error else {
             panic!("{error}");
         };
@@ -53,17 +55,17 @@ fn a_deal_without_a_decision_is_not_dropped() {
         );
         assert_eq!(error.to_string(), text);
         every_call_is_refused(&mut batch, &mut rows);
-        later += 1;
+        later[usize::from(seed % 2 == 1)] += 1;
     }
-    assert!(at_the_start > 0 && later > 0);
+    assert!(at_the_start > 0 && !later.contains(&0));
 }
 
 #[test]
 fn a_panic_in_the_middle_of_a_step_breaks_the_batch() {
     let mut batch = tiny(Trouble::JackRefusesWhatTheMaskAllows, 1).unwrap();
     let mut rows = batch.rows();
-    let until_it_panics = || loop {
-        batch.step(&[0, 0], &mut rows.out()).unwrap();
+    let until_it_panics = || {
+        (0..1_000).for_each(|_| batch.step(&[0, 0], &mut rows.out()).unwrap());
     };
     assert!(catch_unwind(AssertUnwindSafe(until_it_panics)).is_err());
     every_call_is_refused(&mut batch, &mut rows);
