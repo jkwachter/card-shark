@@ -42,12 +42,21 @@ pub fn kuhn() -> &'static Schema {
                 sources: vec![KUHN_1950],
                 options: options(defaults),
                 rules: vec![
-                rule("Each player gets one card, which nobody else sees.", kuhn_at(rules)),
+                rule(
+                    "Each player gets one card, which nobody else sees.",
+                    kuhn_at("p. 97, third paragraph, and p. 98, coding of the strategies"),
+                ),
                 rule(
                     "The cards are called jack, queen and king, in rising order.",
                     our_choice("Kuhn numbers them 1, 2 and 3."),
                 ),
-                rule("The first player begins.", kuhn_at("p. 98, diagram")),
+                rule(
+                    "The first player begins, and the players take turns. Without a bet to \
+                     answer, a player checks, which costs nothing, or bets. A bet is answered \
+                     with a call, which pays the same, or with a fold, which gives up. Two \
+                     checks, a call or a fold end the betting.",
+                    kuhn_at("p. 97, third paragraph, and p. 98, diagram"),
+                ),
                 rule(
                     "\"Pass\" is called \"check\" when there is no bet and \"fold\" after one. \
                      A bet that answers a bet is called \"call\".",
@@ -105,6 +114,20 @@ pub fn leduc() -> &'static Schema {
                      spades.",
                     our_choice("Southey et al. name neither the cards nor the suits."),
                 ),
+                rule(
+                    "There are two betting rounds, in which the players take turns. Without a \
+                     bet to answer, a player checks, which costs nothing, or bets. A bet is \
+                     answered with a fold, which gives up, with a call, which pays as much as \
+                     the other player has paid, or with a raise, which pays that and more.",
+                    southey_at(
+                        "p. 2, section 2, on betting, where a check is a call of nothing, and \
+                         \"Leduc Hold 'Em\"",
+                    ),
+                ),
+                rule(
+                    "Two checks or a call end the round. A fold ends the deal.",
+                    southey_at("p. 2, section 2, on betting, and Figure 1"),
+                ),
                 rule("The first player begins the first round.", southey_at("p. 2, Figure 1")),
                 rule(
                     "The first player begins the second round, too.",
@@ -148,7 +171,7 @@ fn options(defaults: [(Value, Citation); 6]) -> Vec<OptionDefinition> {
         ),
         (
             "ranks",
-            "How many different ranks the deck has.",
+            "How many different ranks the deck has, such as jack, queen and king.",
             Allowed::Number(2..=13),
         ),
         (
@@ -171,8 +194,8 @@ fn options(defaults: [(Value, Citation); 6]) -> Vec<OptionDefinition> {
         ),
         (
             "raise_caps",
-            "How many bets and raises are allowed, one number for each betting round. The \
-             opening bet counts.",
+            "How many bets and raises all players together may make, one number for each \
+             betting round. The opening bet counts.",
             Allowed::Numbers {
                 each: 1..=4,
                 count: 1..=4,
