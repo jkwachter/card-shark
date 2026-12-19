@@ -2,6 +2,8 @@
 //! members of one family: each player gets one card, and before every betting
 //! round but the first a card is laid open for all.
 
+mod betting;
+mod rules;
 mod schema;
 
 use cardshark_core::cards::Deck;
@@ -9,6 +11,7 @@ use cardshark_core::variant::{Metadata, Payoff, Value, Variant};
 
 use crate::decks;
 
+pub use rules::{SmallPoker, State};
 pub use schema::{kuhn, leduc};
 
 /// A variant in the form the rules need.
