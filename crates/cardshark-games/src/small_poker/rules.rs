@@ -63,7 +63,7 @@ impl SmallPoker {
             names: Names {
                 places: text(&places[..used]),
                 events: text(&["move", "showdown"]),
-                facts: text(&["paid by seat 0", "paid by seat 1"]),
+                facts: text(&["paid by seat 0", "paid by seat 1", "raises left"]),
                 carried_in: vec![],
             },
         }
@@ -80,16 +80,6 @@ impl SmallPoker {
     fn strength(&self, hand: CardType, board: Option<CardType>) -> (bool, usize) {
         let rank = |card: CardType| self.ranks[card.index()];
         (Some(rank(hand)) == board.map(rank), rank(hand))
-    }
-
-    /// The betting as a viewer can follow it.
-    fn betting(&self, known: &Knowledge) -> Betting {
-        let mut betting = Betting::new(&self.stakes);
-        for event in known.events().filter(|event| event.head.kind == MOVE) {
-            let made = event.head.action.and_then(Move::from_action);
-            betting.make(made.expect("every move is public"), &self.stakes);
-        }
-        betting
     }
 }
 
@@ -260,12 +250,20 @@ impl Game for SmallPoker {
     }
 
     fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
-        out.extend(self.betting(known).paid);
+        let mut betting = Betting::new(&self.stakes);
+        for event in known.events().filter(|event| event.head.kind == MOVE) {
+            let made = event.head.action.and_then(Move::from_action);
+            betting.make(made.expect("every move is public"), &self.stakes);
+        }
+        out.extend(betting.paid);
+        out.push(betting.raises_left(&self.stakes));
     }
 
     fn mask(&self, view: &SeatView, out: &mut Mask) {
-        let betting = self.betting(view.knowledge());
-        let legal = |made: &Move| betting.allows(*made, &self.stakes);
+        let &[first, second, raises_left] = view.knowledge().facts() else {
+            panic!("a view of another game");
+        };
+        let legal = |made: &Move| made.allowed(first != second, raises_left > 0);
         let moves = Move::ALL.into_iter().filter(legal);
         moves.for_each(|made| out.insert(made.action()));
     }

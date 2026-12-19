@@ -142,8 +142,15 @@ pub trait Game: Send + Sync + 'static {
     /// Adds the numbers named in [`Names::facts`] to an empty list. Called
     /// through [`SeatView::fill`], after [`view`](Game::view).
     ///
-    /// They are there for convenience. Because they are computed from what the
-    /// viewer knows and not from the state, none can betray a hidden card.
+    /// They are there for convenience: start from the carried-in numbers and
+    /// follow the events. [`mask`](Game::mask) may read the result instead of
+    /// doing so again. Because they are computed from what the viewer knows and
+    /// not from the state, none can betray a hidden card.
+    ///
+    /// Every viewer gets every number, and the list never changes its length. If
+    /// a number does not exist for a viewer, as a spectator's own points, use a
+    /// value that cannot occur otherwise and name it in [`Names::facts`]: "own
+    /// points, -1 for a spectator".
     fn facts(&self, _known: &Knowledge, _out: &mut Vec<i64>) {}
 
     /// Adds the legal actions of the viewer to an empty mask. Called through

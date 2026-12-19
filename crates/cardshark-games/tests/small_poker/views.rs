@@ -132,20 +132,21 @@ fn every_viewer_sees_what_it_should() {
         let expected = [
             format!("{hands}|? ? ?|Qs"),
             format!("{dealt}|{moves}"),
-            "[7, 3]".into(),
+            "[7, 3, 1]".into(),
         ];
         assert_eq!(in_words(&game, late, viewer), expected);
 
         // A folded hand stays hidden.
         let mut folded = expected.clone();
         folded[1] += "|1 fold";
+        folded[2] = "[7, 3, 0]".into();
         assert_eq!(in_words(&game, &format!("{late} fold"), viewer), folded);
 
         // At the showdown, everybody sees both hands.
         let shown = [
             "Kh|Js|? ? ?|Qs".into(),
             expected[1].clone() + "|1 call|0=Kh|1=Js",
-            "[7, 7]".into(),
+            "[7, 7, 0]".into(),
         ];
         assert_eq!(in_words(&game, &format!("{late} call"), viewer), shown);
     }
@@ -166,7 +167,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[0],
             "Q|?|?",
             "0=Q|1=?|0 check|1 bet",
-            "[1, 2]",
+            "[1, 2, 0]",
         ),
         (
             &kuhn,
@@ -174,7 +175,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[1],
             "?|K|?",
             "0=?|1=K|0 check|1 bet",
-            "[1, 2]",
+            "[1, 2, 0]",
         ),
         (
             &kuhn,
@@ -182,7 +183,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             public,
             "?|?|?",
             "0=?|1=?|0 check|1 bet",
-            "[1, 2]",
+            "[1, 2, 0]",
         ),
         // A call pays as much as the other seat, and both show their cards.
         (
@@ -191,7 +192,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[0],
             "Q|K|?",
             "0=Q|1=?|0 check|1 bet|0 call|0=Q|1=K",
-            "[2, 2]",
+            "[2, 2, 0]",
         ),
         (
             &kuhn,
@@ -199,7 +200,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[1],
             "Q|K|?",
             "0=?|1=K|0 check|1 bet|0 call|0=Q|1=K",
-            "[2, 2]",
+            "[2, 2, 0]",
         ),
         (
             &kuhn,
@@ -207,7 +208,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             public,
             "Q|K|?",
             "0=?|1=?|0 check|1 bet|0 call|0=Q|1=K",
-            "[2, 2]",
+            "[2, 2, 0]",
         ),
         // Leduc, first round: the ante is 1, and the bet of seat 0 adds 2. No
         // card lies open yet.
@@ -217,7 +218,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[0],
             "Qh|?|? ? ? ?|",
             "0=Qh|1=?|0 bet",
-            "[3, 1]",
+            "[3, 1, 1]",
         ),
         (
             &leduc,
@@ -225,7 +226,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[1],
             "?|Ks|? ? ? ?|",
             "0=?|1=Ks|0 bet",
-            "[3, 1]",
+            "[3, 1, 1]",
         ),
         (
             &leduc,
@@ -233,7 +234,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             public,
             "?|?|? ? ? ?|",
             "0=?|1=?|0 bet",
-            "[3, 1]",
+            "[3, 1, 1]",
         ),
     ] {
         let expected = [places, events, paid];
