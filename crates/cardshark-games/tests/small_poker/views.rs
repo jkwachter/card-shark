@@ -150,6 +150,96 @@ fn every_viewer_sees_what_it_should() {
     }
 }
 
+/// Written by hand from the rules. The comparison of all states with each other
+/// does not notice a number that is wrong in all of them.
+#[test]
+fn chips_and_moves_are_right_from_the_first_round_on() {
+    let seats = [0, 1].map(|seat| Viewer::Seat(Seat::new(seat)));
+    let public = Viewer::Public;
+    let (kuhn, leduc) = (game(kuhn()), game(leduc()));
+    for (game, deal, viewer, places, events, paid) in [
+        // Kuhn: the ante is 1, and the bet of seat 1 adds 1.
+        (
+            &kuhn,
+            "Q K check bet",
+            seats[0],
+            "Q|?|?",
+            "0=Q|1=?|0 check|1 bet",
+            "[1, 2]",
+        ),
+        (
+            &kuhn,
+            "Q K check bet",
+            seats[1],
+            "?|K|?",
+            "0=?|1=K|0 check|1 bet",
+            "[1, 2]",
+        ),
+        (
+            &kuhn,
+            "Q K check bet",
+            public,
+            "?|?|?",
+            "0=?|1=?|0 check|1 bet",
+            "[1, 2]",
+        ),
+        // A call pays as much as the other seat, and both show their cards.
+        (
+            &kuhn,
+            "Q K check bet call",
+            seats[0],
+            "Q|K|?",
+            "0=Q|1=?|0 check|1 bet|0 call|0=Q|1=K",
+            "[2, 2]",
+        ),
+        (
+            &kuhn,
+            "Q K check bet call",
+            seats[1],
+            "Q|K|?",
+            "0=?|1=K|0 check|1 bet|0 call|0=Q|1=K",
+            "[2, 2]",
+        ),
+        (
+            &kuhn,
+            "Q K check bet call",
+            public,
+            "Q|K|?",
+            "0=?|1=?|0 check|1 bet|0 call|0=Q|1=K",
+            "[2, 2]",
+        ),
+        // Leduc, first round: the ante is 1, and the bet of seat 0 adds 2. No
+        // card lies open yet.
+        (
+            &leduc,
+            "Qh Ks bet",
+            seats[0],
+            "Qh|?|? ? ? ?|",
+            "0=Qh|1=?|0 bet",
+            "[3, 1]",
+        ),
+        (
+            &leduc,
+            "Qh Ks bet",
+            seats[1],
+            "?|Ks|? ? ? ?|",
+            "0=?|1=Ks|0 bet",
+            "[3, 1]",
+        ),
+        (
+            &leduc,
+            "Qh Ks bet",
+            public,
+            "?|?|? ? ? ?|",
+            "0=?|1=?|0 bet",
+            "[3, 1]",
+        ),
+    ] {
+        let expected = [places, events, paid];
+        assert_eq!(in_words(game, deal, viewer), expected, "{deal}, {viewer:?}");
+    }
+}
+
 enum Fault {
     None,
     /// Adds a public number that is made from the state.
