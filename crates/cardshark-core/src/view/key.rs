@@ -15,10 +15,11 @@ impl Knowledge {
     /// Keys are comparable within one game and one choice of options. They are
     /// made for all games alike, so a game cannot forget something in them.
     ///
-    /// In this order, with numbers of two bytes starting with the low one:
+    /// In this order; numbers of several bytes start with the low one:
     ///
     /// - [`KEY_VERSION`]; then the viewer, 0 for the public or the seat plus 1;
-    /// - how many numbers were carried in (2 bytes), and each of them (8 bytes);
+    /// - how many numbers were carried in (2 bytes), and each of them (8
+    ///   bytes, two's complement);
     /// - the picks, as cards;
     /// - how many events there are (2 bytes), and for each of them: its kind (0 if
     ///   dealt), the seat that decided it, the places it went from and to (1 byte
@@ -26,7 +27,8 @@ impl Knowledge {
     ///   then its cards.
     ///
     /// Cards are the number of hidden ones, the number of shown ones and each
-    /// shown one, 2 bytes each.
+    /// shown one, 2 bytes each. A card is its [`CardType::index`], its place in
+    /// the order of the deck from 0, with nothing added.
     pub fn write_key(&self, out: &mut Vec<u8>) {
         out.push(KEY_VERSION);
         out.push(match self.viewer {

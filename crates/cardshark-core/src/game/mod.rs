@@ -145,7 +145,8 @@ pub trait Game: Send + Sync + 'static {
     /// They are there for convenience: start from the carried-in numbers and
     /// follow the events. [`mask`](Game::mask) may read the result instead of
     /// doing so again. Because they are computed from what the viewer knows and
-    /// not from the state, none can betray a hidden card.
+    /// not from the state, they can tell no more than the rest of the view does.
+    /// So remember nothing between two calls.
     ///
     /// Every viewer gets every number, and the list never changes its length. If
     /// a number does not exist for a viewer, as a spectator's own points, use a

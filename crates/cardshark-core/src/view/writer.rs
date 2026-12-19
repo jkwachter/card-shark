@@ -60,6 +60,8 @@ pub(super) fn fill<G: Game>(view: &mut SeatView, game: &G, state: &G::State, vie
     let mut writer = ViewWriter { view };
     game.view(state, viewer, &mut writer);
     writer.next_wave();
+    // The last deal must be an event before the game counts events.
+    debug_assert!(view.wave.is_empty() && view.wave_hidden.is_empty());
     let mut facts = std::mem::take(&mut view.knowledge.facts);
     game.facts(&view.knowledge, &mut facts);
     view.knowledge.facts = facts;
