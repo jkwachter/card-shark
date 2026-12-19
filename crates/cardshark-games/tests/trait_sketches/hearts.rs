@@ -87,7 +87,7 @@ impl State {
         self.hand[seat] &= !(1 << card);
         self.plays[self.played] = (u8::try_from(seat).unwrap(), u8::try_from(card).unwrap());
         self.played += 1;
-        if self.played % 4 == 0 {
+        if self.played.is_multiple_of(4) {
             let trick = &self.plays[self.played - 4..self.played];
             let led = trick[0].1 % 4;
             let winner = trick
@@ -236,11 +236,11 @@ impl Game for Hearts {
         let own = |seat: usize| viewer == Viewer::Seat(Seat::new(seat));
         let count = |set: u64| usize::try_from(set.count_ones()).unwrap();
         out.carried_in(&state.carried);
-        for seat in 0..4 {
+        for (seat, &cards) in state.hand.iter().enumerate() {
             let (shown, hidden) = if own(seat) {
-                (state.hand[seat], 0)
+                (cards, 0)
             } else {
-                (0, count(state.hand[seat]))
+                (0, count(cards))
             };
             out.place(Place::new(seat), self.list(shown), hidden);
         }
@@ -253,11 +253,11 @@ impl Game for Hearts {
                 .map(|play| self.cards[usize::from(play.1)]),
             0,
         );
-        for seat in 0..4 {
+        for (seat, &cards) in state.dealt.iter().enumerate() {
             let (shown, hidden) = if own(seat) {
-                (state.dealt[seat], 0)
+                (cards, 0)
             } else {
-                (0, count(state.dealt[seat]))
+                (0, count(cards))
             };
             out.dealt(Place::new(seat), self.list(shown), hidden);
         }

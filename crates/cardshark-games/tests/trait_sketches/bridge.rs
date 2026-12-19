@@ -147,14 +147,14 @@ impl State {
     }
 
     fn led(&self) -> Option<usize> {
-        (self.played % 4 > 0).then(|| self.plays[self.played - self.played % 4].1.into())
+        (!self.played.is_multiple_of(4)).then(|| self.plays[self.played - self.played % 4].1.into())
     }
 
     fn play(&mut self, contract: Contract, from: usize, card: usize) {
         self.hand[from] &= !(1 << card);
         self.plays[self.played] = (u8::try_from(from).unwrap(), u8::try_from(card).unwrap());
         self.played += 1;
-        if self.played % 4 == 0 {
+        if self.played.is_multiple_of(4) {
             let trick = &self.plays[self.played - 4..self.played];
             let led = trick[0].1 % 4;
             let strength = |play: &&(u8, u8)| {
@@ -299,13 +299,9 @@ impl Game for Bridge {
             .filter(|_| state.played > 0)
             .map(Contract::dummy);
         out.carried_in(&state.carried);
-        for seat in 0..4 {
+        for (seat, &cards) in state.hand.iter().enumerate() {
             let open = own(seat) || dummy == Some(seat);
-            let (shown, hidden) = if open {
-                (state.hand[seat], 0)
-            } else {
-                (0, count(state.hand[seat]))
-            };
+            let (shown, hidden) = if open { (cards, 0) } else { (0, count(cards)) };
             out.place(Place::new(seat), self.list(shown), hidden);
         }
         out.place(Place::new(STOCK), [], 52 - state.cards_dealt);
@@ -316,11 +312,11 @@ impl Game for Bridge {
                 .map(|play| self.cards[usize::from(play.1)]),
             0,
         );
-        for seat in 0..4 {
+        for (seat, &cards) in state.dealt.iter().enumerate() {
             let (shown, hidden) = if own(seat) {
-                (state.dealt[seat], 0)
+                (cards, 0)
             } else {
-                (0, count(state.dealt[seat]))
+                (0, count(cards))
             };
             out.dealt(Place::new(seat), self.list(shown), hidden);
         }
