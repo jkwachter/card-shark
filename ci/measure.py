@@ -99,6 +99,14 @@ class Job:
         return time.perf_counter(), (everybody - used.times[0] - used.times[1]) / 1e7
 
 
+def slept() -> float:
+    """Seconds that this computer has slept since it started."""
+    awake, all_time = ctypes.c_uint64(), ctypes.c_uint64()
+    ctypes.WinDLL("kernel32").QueryUnbiasedInterruptTime(ctypes.byref(awake))
+    ctypes.WinDLL("kernelbase").QueryInterruptTime(ctypes.byref(all_time))
+    return (all_time.value - awake.value) / 1e7
+
+
 def load_between(before: tuple[float, float], after: tuple[float, float]) -> float:
     """How many processors others kept busy. Work in Docker and WSL is included."""
     return max(0.0, (after[1] - before[1]) / (after[0] - before[0]))
@@ -131,6 +139,7 @@ def state() -> dict:
         "docker": docker,
         "containers": containers or [],
         "building": sorted(BUILDERS & programs),
+        "slept": round(slept()),
     }
 
 
@@ -278,6 +287,8 @@ def why_void(before: dict, after: dict, started: str | None, calibration: list[f
         found.append(f"A container was started meanwhile: {', '.join(sorted(set(started.split())))}.")
     found += [f"The state of {what} changed: {before[what]} before, {after[what]} after."
               for what in ("power plan", "docker") if before[what] != after[what]]
+    if after["slept"] > before["slept"] + 1:
+        found.append("The computer slept meanwhile.")
     if drift(calibration) > MAX_DRIFT:
         times = ", ".join(f"{seconds:.4f}" for seconds in calibration)
         found.append(f"The processor changed its speed by {drift(calibration):.1f}%; allowed are {MAX_DRIFT:.0f}%. Seconds for the fixed work: {times}.")

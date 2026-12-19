@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True
 import machine_lock  # noqa: E402
 import measure  # noqa: E402
 
-QUIET = {"mains power": True, "power plan": "Balanced", "docker": "engine 1, 0 containers", "containers": [], "building": []}
+QUIET = {"mains power": True, "power plan": "Balanced", "docker": "engine 1, 0 containers", "containers": [], "building": [], "slept": 0}
 windows = unittest.skipUnless(os.name == "nt", "speed is measured on Windows only")
 
 
@@ -38,6 +38,7 @@ class Verdicts(unittest.TestCase):
             self.assertIn(word, " ".join(measure.why_void(QUIET, {**QUIET, **change}, "", [1.0, 1.0], 0)))
         for found, word in ((measure.why_void(QUIET, {**QUIET, "power plan": "Saver"}, "", [1.0, 1.0], 0), "Saver"),
                             (measure.why_void(QUIET, QUIET, "short-lived", [1.0, 1.0], 0), "short-lived"),
+                            (measure.why_void(QUIET, {**QUIET, "slept": 60}, "", [1.0, 1.0], 0), "slept"),
                             (measure.why_void(QUIET, QUIET, None, [1.0, 1.0], 0), "nobody knows"),
                             (measure.why_void(QUIET, QUIET, "", [1.0, 1.0, 1.04], 0), "4.0%"),
                             (measure.why_void(QUIET, QUIET, "", [1.0, 0.96, 1.0], 0), "4.2%"),
