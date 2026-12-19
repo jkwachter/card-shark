@@ -38,6 +38,7 @@ fn each_check_finds_its_mistakes() {
     let mask: Check = |game, choose| check::mask_equals_rules(game, &[7], choose);
     let lost: Check = |game, choose| check::no_card_is_lost(game, &[7], choose);
     let order: Check = |game, choose| check::dealt_order_is_hidden(game, &[7], choose);
+    let key: Check = |game, choose| check::key_holds_everything(game, &[7], choose);
     for (mistake, check, message) in [
         (
             Mistake::WaveForEachCard,
@@ -69,6 +70,8 @@ fn each_check_finds_its_mistakes() {
             "was refused and still changed the state",
         ),
         (Mistake::UndoForgetsTurn, mask, "does not restore the state"),
+        (Mistake::DealNotReported, key, "no event reports: hand 0"),
+        (Mistake::PlayReportedHidden, key, "no event reports: "),
     ] {
         let game = EqualCards::new(Some(mistake));
         let choose = &mut numbers(2);
@@ -80,6 +83,19 @@ fn each_check_finds_its_mistakes() {
             found.contains(message),
             "{mistake:?} was reported as: {found}"
         );
+    }
+}
+
+/// The other checks cannot replace the one for the key.
+#[test]
+fn only_the_key_shows_what_no_event_reports() {
+    for mistake in [Mistake::DealNotReported, Mistake::PlayReportedHidden] {
+        let (game, choose) = (EqualCards::new(Some(mistake)), &mut numbers(2));
+        for _ in 0..100 {
+            assert_eq!(check::mask_equals_rules(&game, &[7], choose), Ok(()));
+            assert_eq!(check::no_card_is_lost(&game, &[7], choose), Ok(()));
+            assert_eq!(check::dealt_order_is_hidden(&game, &[7], choose), Ok(()));
+        }
     }
 }
 

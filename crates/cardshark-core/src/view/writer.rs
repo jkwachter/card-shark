@@ -92,6 +92,9 @@ impl ViewWriter<'_> {
     /// What lies in a place now: the cards this viewer knows, and the number of
     /// those it does not. Once for every place, in the order of their numbers.
     ///
+    /// It must follow from the events that this viewer saw, because the key is
+    /// made from events and leaves the places out.
+    ///
     /// # Panics
     /// If it is another place's turn.
     pub fn place(

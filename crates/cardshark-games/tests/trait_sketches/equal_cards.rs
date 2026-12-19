@@ -23,6 +23,10 @@ pub enum Mistake {
     MaskTooNarrow,
     RefusalChangesState,
     UndoForgetsTurn,
+    /// Shows dealt cards in their place, but does not report that they came.
+    DealNotReported,
+    /// Shows a played card in its place, but reports it as hidden.
+    PlayReportedHidden,
 }
 
 pub struct EqualCards {
@@ -204,7 +208,8 @@ impl Game for EqualCards {
         let plays = &state.plays[..state.played];
         out.place(Place::new(3), plays.iter().map(|&i| self.cards[i]), 0);
         // One call for each card, as a game that deals card by card will do it.
-        for i in 0..state.cards_dealt {
+        let silent = self.has(Mistake::DealNotReported);
+        for i in (0..state.cards_dealt).filter(|_| !silent) {
             let card = self.cards[state.dealt[i % 2][i / 2]];
             let own = viewer == Viewer::Seat(Seat::new(i % 2));
             out.dealt(Place::new(i % 2), own.then_some(card), usize::from(!own));
@@ -213,6 +218,10 @@ impl Game for EqualCards {
             }
         }
         for (i, &card) in plays.iter().enumerate() {
+            if self.has(Mistake::PlayReportedHidden) {
+                out.event(EventHead::new(EventKind::Named(0)), [], 1);
+                continue;
+            }
             let head = EventHead {
                 decided_by: Some(Seat::new(i % 2)),
                 action: Some(Action::new(card)),

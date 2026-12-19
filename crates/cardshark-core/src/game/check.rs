@@ -46,6 +46,7 @@ pub fn all<G: Game>(
         mask_equals_rules(game, carried, choose)?;
         no_card_is_lost(game, carried, choose)?;
         dealt_order_is_hidden(game, carried, choose)?;
+        key_holds_everything(game, carried, choose)?;
     }
     Ok(())
 }
@@ -238,6 +239,44 @@ pub fn dealt_order_is_hidden<G: Game>(
         };
         step(game, &mut one, by, action)?;
         step(game, &mut two, by, action)?;
+    }
+}
+
+/// Situations with the same key show the viewer the same places and numbers.
+/// Otherwise the game shows something without reporting it as an event, and
+/// whoever keeps a table by key would mix situations that differ.
+///
+/// In every state of one game, this compares the moment before the next action
+/// with the moments after two actions that are possible there. It does not
+/// compare situations that lie further apart.
+pub fn key_holds_everything<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let mut state = begin(game, carried)?;
+    loop {
+        let mut moments = [state; 3];
+        for after in &mut moments[1..] {
+            let Some((by, action)) = any_action(game, &state, choose) else {
+                return Ok(());
+            };
+            step(game, after, by, action)?;
+        }
+        for viewer in viewers(game) {
+            let views = moments.map(|moment| view(game, &moment, viewer));
+            for (one, two) in [(0, 1), (0, 2), (1, 2)] {
+                let (one, two) = (views[one].knowledge(), views[two].knowledge());
+                if one != two && one.key() == two.key() {
+                    let changed = one.places().zip(two.places()).position(|(a, b)| a != b);
+                    let changed = changed.map_or("a fact", |at| game.names().places[at].as_str());
+                    return Err(Fault(format!(
+                        "{viewer:?} sees a change that no event reports: {changed}"
+                    )));
+                }
+            }
+        }
+        state = moments[2];
     }
 }
 
