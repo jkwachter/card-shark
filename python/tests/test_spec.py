@@ -73,19 +73,22 @@ def test_options_may_have_any_whole_type():
 
 
 def test_all_problems_are_named_at_once():
-    options = {"players": 2.0, "colour": "red", "suits": 5, "raise_sizes": (1, True), 4: 1}
-    text = (
-        '"kuhn" cannot be played like this:\n'
-        '- option "players" is 2.0, but must be a whole number from 2 to 6\n'
-        '- option "raise_sizes" is (1, True), but must be a list of 1 to 4 whole numbers, each from 1 to 1000\n'
-        '- there is no option "colour"; there are: players, ranks, suits, ante, raise_sizes, raise_caps\n'
-        '- option "suits" is 5, but must be a whole number from 1 to 4'
-    )
-    for call in (lambda: describe("kuhn", options), lambda: Tables("kuhn", options, 1, [7], "training", 0, 0)):
+    options = {"players": 2.0, "colour": "red", "suits": 5, "raise_sizes": (1, True), "ranks": [], 4: 1}
+    for call in (lambda: describe("leduc", options), lambda: Tables("leduc", options, 1, [7], "training", 0, 0)):
         with pytest.raises(ValueError) as error:
             call()
-        assert str(error.value).startswith(text)
-        assert 'there is no option "4"' in str(error.value)
+        first, *problems = str(error.value).split("\n")
+        assert first == '"leduc" cannot be played like this:'
+        known = "there are: players, ranks, suits, ante, raise_sizes, raise_caps"
+        for problem, start in zip(problems, [
+            'option "players" is 2.0, but must be a whole number from 2 to 6',
+            f'there is no option "colour"; {known}',
+            'option "suits" is 5, but must be a whole number from 1 to 4',
+            'option "raise_sizes" is (1, True), but must be a list of 1 to 4 whole numbers, each from 1 to 1000',
+            'option "ranks" is [], but must be a whole number from 2 to 13',
+            f'there is no option "4"; {known}',
+        ], strict=True):
+            assert problem.startswith(f"- {start}")
 
 
 @pytest.mark.parametrize("value", [True, np.True_, 2.0, "2", None, 2**70, [2], b"2"])

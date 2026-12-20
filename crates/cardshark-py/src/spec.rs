@@ -2,7 +2,7 @@
 //! the registry, so a new game needs no line here.
 
 use cardshark_core::game::{Game, GameVisitor};
-use cardshark_core::variant::{Payoff, Value, Variant, VariantError};
+use cardshark_core::variant::{Allowed, Payoff, Value, Variant};
 use cardshark_core::view::{Encoder, Field, KEY_VERSION};
 use cardshark_games::{find, registry, visit_game, RegisteredGame};
 use pyo3::exceptions::PyValueError;
@@ -81,31 +81,42 @@ pub fn choose(
     game_id: &str,
     options: &Bound<'_, PyDict>,
 ) -> PyResult<(&'static RegisteredGame, Variant)> {
-    let game = find(game_id).map_err(|error| PyValueError::new_err(error.to_string()))?;
-    let (mut problems, mut given) = (Vec::new(), Vec::new());
+    let refuse = |text: String| PyValueError::new_err(text);
+    let game = find(game_id).map_err(|error| refuse(error.to_string()))?;
+    let (mut given, mut unreadable) = (Vec::new(), Vec::new());
     for (name, value) in options {
         let name = name.str()?.to_string();
-        let mut known = game.schema().definition().options.iter();
-        let known = known.find(|option| option.name == name);
-        match (read(&value), known) {
-            (None, Some(option)) => problems.push(format!(
-                "option {name:?} is {}, but must be {}",
-                value.repr()?,
-                option.allowed
-            )),
-            // For an unknown name, the value does not matter.
-            (value, _) => given.push((name, value.unwrap_or(Value::Number(0)))),
-        }
+        let value = match read(&value) {
+            Some(value) => value,
+            // The game refuses a value of the wrong kind. Its text then gets what
+            // the user wrote in place of this one.
+            None => {
+                let mut known = game.schema().definition().options.iter();
+                let wrong = match known.find(|option| option.name == name).map(|o| &o.allowed) {
+                    Some(Allowed::Numbers { .. }) => Value::Number(0),
+                    _ => Value::Numbers(vec![]),
+                };
+                let is = |value: String| format!("option {name:?} is {value}, ");
+                unreadable.push((is(wrong.to_string()), is(value.repr()?.to_string())));
+                wrong
+            }
+        };
+        given.push((name, value));
     }
     let given: Vec<_> = given.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
-    match game.schema().variant(&given) {
-        Ok(variant) if problems.is_empty() => return Ok((game, variant)),
-        Ok(_) => {}
-        Err(error) => problems.extend(error.problems),
-    }
-    let game = game.id();
-    let error = VariantError { game, problems };
-    Err(PyValueError::new_err(error.to_string()))
+    let variant = game.schema().variant(&given).map_err(|mut error| {
+        for problem in &mut error.problems {
+            let rest = |(wrong, written): &(String, String)| {
+                let rest = problem.strip_prefix(wrong.as_str())?;
+                Some(format!("{written}{rest}"))
+            };
+            if let Some(text) = unreadable.iter().find_map(rest) {
+                *problem = text;
+            }
+        }
+        refuse(error.to_string())
+    })?;
+    Ok((game, variant))
 }
 
 /// A whole number, or a list or tuple of them. True and False are none.
