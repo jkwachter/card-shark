@@ -59,6 +59,12 @@ python ci/python_tests.py -k version
 
 This builds the install file, installs it into two environments and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15 is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
 
+Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the check does not run them. Run them after the check, when the engine is built, or the build itself may hit the limit:
+
+```
+python ci/container.py --memory 1g python ci/python_tests.py python/limits
+```
+
 Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
 
 ## The files that users install
