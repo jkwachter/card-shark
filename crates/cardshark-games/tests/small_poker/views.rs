@@ -18,7 +18,7 @@ const BOARD: usize = 3;
 /// All that happened, as the viewer may know it, worked out from the actions
 /// alone: each seat gets a card, and one more may lie open. At the end, whoever
 /// has not folded (action 0) shows the card, unless only one seat is left.
-fn known(viewer: Viewer, path: &[Step], end: bool, seats: usize) -> Vec<Option<Step>> {
+pub fn known(viewer: Viewer, path: &[Step], end: bool, seats: usize) -> Vec<Option<Step>> {
     let folded = |seat| path.contains(&(Actor::Seat(Seat::new(seat)), Action::new(0)));
     let left = (0..seats).filter(|&seat| !folded(seat)).count();
     let mut known: Vec<_> = path.iter().copied().map(Some).collect();
