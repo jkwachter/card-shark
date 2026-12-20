@@ -28,5 +28,9 @@ class IllegalActionError(ValueError):
                 f"but seat {self.seat} may only choose {legal} now. {rest}")
 
 
+class BuffersExhausted(RuntimeError):
+    """The arrays of earlier steps that are still held leave no room for another step below `max_held_mb`. Nothing has moved."""
+
+
 class StaleStepError(RuntimeError):
     """`info_state_key` or `info` was first read too late, or from a copy of the step."""

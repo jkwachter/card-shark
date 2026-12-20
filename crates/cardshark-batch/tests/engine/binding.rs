@@ -1,10 +1,14 @@
-//! What Python gets, compared with what the engine writes. The file under test
-//! belongs to the binding. It is included here because `cargo test` cannot load
-//! the binding itself, and because no game with several units per point exists yet.
+//! What Python gets, compared with what the engine writes, and where its memory
+//! is. The files under test belong to the binding. They are included here because
+//! `cargo test` cannot load the binding itself, and because no game with several
+//! units per point exists yet.
 
 #[path = "../../../cardshark-py/src/columns.rs"]
 #[expect(dead_code, reason = "some of it is only for Python")]
 mod columns;
+#[path = "../../../cardshark-py/src/pool.rs"]
+#[expect(dead_code, reason = "some of it is only for Python")]
+mod pool;
 
 use cardshark_batch::{Batch, Rows};
 use cardshark_core::game::{Game, GameVisitor};
@@ -35,17 +39,22 @@ impl GameVisitor for Compare {
         let (mut rows, mut actions, mut crc, mut ended) = (batch.rows(), vec![0; TABLES], !0, 0);
         let number = |batch: &Batch<G, E>, at| i64::try_from(batch.number(at).game).unwrap();
         let mut before = [5; TABLES];
+        // The same memory for all steps, so it still holds the one before.
+        let columns = self.binding.facts().columns.iter();
+        let memory = columns.map(|column| Memory::new(TABLES * column.row_bytes()).unwrap());
+        let mut memory: Vec<_> = memory.collect();
         for step in 0..STEPS {
             rows.finals.as_mut().unwrap().fill(0.0);
-            let found = match step {
+            let mut found: Vec<_> = memory.iter_mut().collect();
+            let done = match step {
                 0 => {
                     batch.observe(&mut rows.out()).unwrap();
-                    self.binding.observe()
+                    self.binding.observe(&mut found)
                 }
                 100 => {
                     (0..TABLES).for_each(|at| batch.reset(at, None).unwrap());
                     batch.observe(&mut rows.out()).unwrap();
-                    self.binding.deal_again()
+                    self.binding.deal_again(&mut found)
                 }
                 _ => {
                     batch.random_actions(&mut actions).unwrap();
@@ -53,9 +62,10 @@ impl GameVisitor for Compare {
                     self.binding.random_actions(&mut same).unwrap();
                     assert_eq!(actions, same);
                     batch.step(&actions, &mut rows.out()).unwrap();
-                    self.binding.step(&actions)
+                    self.binding.step(&actions, &mut found)
                 }
             };
+            done.unwrap();
             let now = std::array::from_fn(|at| number(&batch, at));
             let expected = self.expected(&rows, before, now);
             let names = self
@@ -64,8 +74,7 @@ impl GameVisitor for Compare {
                 .columns
                 .iter()
                 .map(|column| column.name);
-            for ((found, expected), name) in found.ok().unwrap().iter_mut().zip(expected).zip(names)
-            {
+            for ((found, expected), name) in memory.iter_mut().zip(expected).zip(names) {
                 let found = bytes(found);
                 assert!(found == expected, "{name} in step {step}");
                 crc = checksum(crc, &found);
@@ -159,5 +168,46 @@ fn python_gets_what_the_engine_writes() {
             found, expected,
             "{id} for {origin:?} with {units_per_point} units per point: {found:#x}"
         );
+    }
+}
+
+/// Memory that is let go is counted as free at once, and no more than four steps
+/// of it stay. With a limit, held and free memory never pass it together, also
+/// when somebody keeps one column and then another. Addresses cannot show this,
+/// because the system may give back the same one.
+#[test]
+fn memory_is_counted_where_it_is() {
+    const SIZES: [usize; 2] = [1000, 10];
+    const LIMIT: usize = 8000;
+    let pool = pool::Pool::new(SIZES.to_vec(), Some(LIMIT));
+    let take = || pool.take().ok().expect("below the limit");
+    let first = take();
+    assert_eq!(pool.counts(), (vec![0, 0], vec![1, 1]));
+    let second = take();
+    drop(first);
+    assert_eq!(pool.counts(), (vec![1, 1], vec![1, 1]));
+    let third = take();
+    assert_eq!(pool.counts(), (vec![0, 0], vec![2, 2]));
+    drop((second, third));
+    assert_eq!(pool.counts(), (vec![2, 2], vec![0, 0]));
+    let many: Vec<_> = (0..7).map(|_| take()).collect();
+    drop(many);
+    assert_eq!(pool.counts(), (vec![4, 4], vec![0, 0]));
+    let within = || {
+        let (free, held) = pool.counts();
+        let pieces = free.iter().zip(held).map(|(free, held)| free + held);
+        let bytes: usize = pieces.zip(SIZES).map(|(count, size)| count * size).sum();
+        assert!(bytes <= LIMIT, "{bytes} bytes");
+    };
+    // A step needs one piece of every column, so the kept ones may fill only the rest.
+    for (column, other, kept) in [(0, 1, 7), (1, 0, 700)] {
+        let mut held = Vec::new();
+        while let Ok(mut step) = pool.take() {
+            held.push(step.swap_remove(column));
+            drop(step);
+            within();
+        }
+        assert_eq!(held.len(), kept);
+        assert_eq!(kept, (LIMIT - SIZES[other]) / SIZES[column]);
     }
 }
