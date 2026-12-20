@@ -210,4 +210,24 @@ fn version_1_stays_as_it_is() {
         1, 0, 0, 0, // one hidden
     ];
     assert_eq!(known.key(), expected);
+    let mut buffer = vec![9];
+    known.write_key(&mut buffer);
+    assert_eq!((buffer[0], &buffer[1..]), (9, &expected[..]), "appended");
+}
+
+/// One more than fits must stop: cut off, it would look like another number.
+#[test]
+#[should_panic = "at most 254"]
+fn a_kind_that_does_not_fit_stops() {
+    let mut known = knowledge(Viewer::Public, &[], &[]);
+    add(&mut known, EventHead::new(EventKind::Named(255)), &[], 0);
+    known.key();
+}
+
+#[test]
+#[should_panic = "at most 65,535"]
+fn a_count_that_does_not_fit_stops() {
+    let mut known = knowledge(Viewer::Public, &[], &[]);
+    add(&mut known, EventHead::new(EventKind::Dealt), &[], 65_536);
+    known.key();
 }
