@@ -5,15 +5,14 @@ use cardshark_core::variant::Value;
 use cardshark_core::view::Encoder;
 use cardshark_games::{find, registry, visit_game};
 
-/// What a game says about itself once it is set up: its deck, its seats and the
-/// names of its actions.
+/// What a game says about itself once it is set up: its deck, its seats, the
+/// version and shape of its observations, and the names of its actions.
 struct Describe;
 
 impl GameVisitor for Describe {
-    type Out = ((String, u32), usize, Vec<String>);
+    type Out = ((String, u32), usize, (u32, Vec<usize>), Vec<String>);
 
     fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
-        assert!(encoder.version() > 0);
         let name = |action| {
             let mut name = String::new();
             let by = Actor::Seat(Seat::new(0));
@@ -22,27 +21,33 @@ impl GameVisitor for Describe {
         };
         let deck = (game.deck().id().to_owned(), game.deck().version());
         let names = (0..game.action_count()).map(name).collect();
-        (deck, game.seats(), names)
+        let observation = (encoder.version(), encoder.shape().to_vec());
+        (deck, game.seats(), observation, names)
     }
 }
 
 /// Stored policies hold these numbers. If this test fails because a number has
-/// another meaning, the game needs the next `action_version`.
+/// another meaning, the game needs the next `action_version`. Both games have
+/// the same type of encoder, so only the sizes tell a mix-up.
 #[test]
-fn every_game_is_set_up_with_the_actions_of_its_version() {
+fn every_game_is_set_up_with_its_own_actions_and_observations() {
     let poker = ["fold", "check", "call", "bet", "raise"];
-    let expected = [("kuhn", 1, poker), ("leduc", 1, poker)];
+    let expected = [
+        ("kuhn", 1, poker, (1, vec![25])),
+        ("leduc", 1, poker, (1, vec![62])),
+    ];
     let ids: Vec<_> = registry().iter().map(|game| game.id()).collect();
-    assert_eq!(ids, expected.map(|game| game.0));
-    for (id, version, actions) in expected {
+    assert_eq!(ids, expected.each_ref().map(|game| game.0));
+    for (id, version, actions, observation) in expected {
         let game = find(id).unwrap();
         let variant = game.schema().default_variant();
         assert_eq!(variant.game(), id);
         let metadata = game.metadata(&variant);
         assert_eq!(metadata.action_version, version);
-        let (deck, seats, names) = visit_game(&variant, Describe);
+        let (deck, seats, encoded, names) = visit_game(&variant, Describe);
         assert_eq!((deck, seats), (metadata.deck, metadata.seats));
         assert_eq!(names, actions);
+        assert_eq!(encoded, observation, "{id}");
     }
 }
 
@@ -53,6 +58,7 @@ fn an_unknown_id_or_option_is_refused_with_the_known_ones() {
         error.to_string(),
         "there is no game \"Kuhn\"; there are: kuhn, leduc"
     );
+    assert!(["", "kuh", "kuhn "].iter().all(|id| find(id).is_err()));
     let kuhn = find("kuhn").unwrap().schema();
     let error = kuhn.variant(&[("sed", Value::Number(7))]).unwrap_err();
     assert_eq!(
