@@ -4,16 +4,18 @@
 
 use std::cell::UnsafeCell;
 use std::mem::size_of;
-use std::sync::Arc;
 
 use cardshark_batch::{Batch, BatchError, Out};
 use cardshark_core::game::{Action, Actor, Game, GameVisitor, Seat};
 use cardshark_core::rng::{GameCounter, Origin, RootKey};
 use cardshark_core::view::Encoder;
 
-use super::pool::{Held, Lent, Pool};
+/// Set-up asks for memory for so many steps. Somebody who still looks at the last
+/// two needs a third piece for the next one, and one more is to spare.
+pub const LEAST_STEPS: usize = 4;
 
 /// The memory of one column. `u64` keeps every type in it aligned.
+#[derive(Default)]
 pub struct Memory {
     cells: Box<[UnsafeCell<u64>]>,
     bytes: usize,
@@ -25,13 +27,16 @@ pub struct Memory {
 unsafe impl Sync for Memory {}
 
 impl Memory {
-    /// Filled with zeros.
-    pub fn new(bytes: usize) -> Memory {
-        let cells = vec![0_u64; bytes.div_ceil(size_of::<u64>())];
-        Memory {
-            cells: cells.into_iter().map(UnsafeCell::new).collect(),
+    /// Filled with zeros. `None` if the system does not give so much.
+    pub fn new(bytes: usize) -> Option<Memory> {
+        let count = bytes.div_ceil(size_of::<u64>());
+        let mut cells = Vec::new();
+        cells.try_reserve_exact(count).ok()?;
+        cells.resize_with(count, || UnsafeCell::new(0));
+        Some(Memory {
+            cells: cells.into_boxed_slice(),
             bytes,
-        }
+        })
     }
 
     pub fn bytes(&self) -> usize {
@@ -98,37 +103,22 @@ pub struct Facts {
     pub actions: Vec<String>,
 }
 
-/// Why no table has moved, unless the batch is broken.
-#[derive(Debug)]
-pub enum StepError {
-    /// So much is still held that there is no memory for another step.
-    Full(Held),
-    Batch(BatchError),
-}
-
-impl From<BatchError> for StepError {
-    fn from(error: BatchError) -> StepError {
-        StepError::Batch(error)
-    }
-}
-
-/// Tables at which some game is played. Every call gives memory that nobody else
-/// holds for each of the [`columns`](Facts::columns), in their order.
+/// Tables at which some game is played. Every step is written into `memory`, which
+/// has one piece for each of the [`columns`](Facts::columns), in their order.
+/// Whatever the pieces held before is gone afterwards.
 pub trait AnyTables: Send {
     fn facts(&self) -> &Facts;
-    fn pool(&self) -> &Arc<Pool>;
     /// The rows as they stand now, with no result.
-    fn observe(&mut self) -> Result<Vec<Lent>, StepError>;
-    fn step(&mut self, actions: &[i64]) -> Result<Vec<Lent>, StepError>;
+    fn observe(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError>;
+    fn step(&mut self, actions: &[i64], memory: &mut [&mut Memory]) -> Result<(), BatchError>;
     /// Gives up the game at every table and deals the next one.
-    fn deal_again(&mut self) -> Result<Vec<Lent>, StepError>;
-    fn random_actions(&self, actions: &mut [i64]) -> Result<(), StepError>;
+    fn deal_again(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError>;
+    fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError>;
 }
 
 struct Tables<G: Game, E> {
     batch: Batch<G, E>,
     facts: Facts,
-    pool: Arc<Pool>,
     units_per_point: u32,
     // What the engine writes in another form than Python gets it.
     seats: Vec<u8>,
@@ -140,17 +130,17 @@ struct Tables<G: Game, E> {
 impl<G: Game, E: Encoder<G>> Tables<G, E> {
     fn rows(
         &mut self,
+        memory: &mut [&mut Memory],
         write: impl FnOnce(&mut Batch<G, E>, &mut Out<'_>) -> Result<(), BatchError>,
-    ) -> Result<Vec<Lent>, StepError> {
-        // Before anything moves, because there may be none.
-        let mut memory = self.pool.take().map_err(StepError::Full)?;
+    ) -> Result<(), BatchError> {
         let [observation, mask, player, rewards, units, terminated, truncated, finals, final_game, env_id, game_number] =
-            memory.as_mut_slice()
+            memory
         else {
             unreachable!("eleven columns, as in `facts`");
         };
-        // The engine leaves this one alone where no game ended, and nobody writes the
-        // other one yet. Both may hold old numbers.
+        // `Game::returns` and `Encoder::encode` promise to write every number. But the
+        // engine writes no final observation where no game ended, and nobody writes
+        // `truncated` yet.
         finals.floats().fill(0.0);
         truncated.truths();
         let mut out = Out {
@@ -176,7 +166,7 @@ impl<G: Game, E: Encoder<G>> Tables<G, E> {
             *game = whole(self.batch.number(row).game);
         }
         game_number.whole().copy_from_slice(&self.games);
-        Ok(memory)
+        Ok(())
     }
 }
 
@@ -185,28 +175,23 @@ impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
         &self.facts
     }
 
-    fn pool(&self) -> &Arc<Pool> {
-        &self.pool
+    fn observe(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError> {
+        self.rows(memory, |batch, out| batch.observe(out))
     }
 
-    fn observe(&mut self) -> Result<Vec<Lent>, StepError> {
-        self.rows(|batch, out| batch.observe(out))
+    fn step(&mut self, actions: &[i64], memory: &mut [&mut Memory]) -> Result<(), BatchError> {
+        self.rows(memory, |batch, out| batch.step(actions, out))
     }
 
-    fn step(&mut self, actions: &[i64]) -> Result<Vec<Lent>, StepError> {
-        self.rows(|batch, out| batch.step(actions, out))
+    fn deal_again(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError> {
+        for table in 0..self.games.len() {
+            self.batch.reset(table, None)?;
+        }
+        self.observe(memory)
     }
 
-    fn deal_again(&mut self) -> Result<Vec<Lent>, StepError> {
-        let tables = self.games.len();
-        self.rows(|batch, out| {
-            (0..tables).try_for_each(|table| batch.reset(table, None))?;
-            batch.observe(out)
-        })
-    }
-
-    fn random_actions(&self, actions: &mut [i64]) -> Result<(), StepError> {
-        Ok(self.batch.random_actions(actions)?)
+    fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError> {
+        self.batch.random_actions(actions)
     }
 }
 
@@ -217,15 +202,14 @@ fn whole(number: impl TryInto<i64>) -> i64 {
 
 /// Whether the system has so many bytes. Linux may promise more than there are and
 /// then end the program, so the promise alone does not count there.
-fn system_gives(bytes: u128) -> bool {
-    let free = [machine_has_free(), container_has_free()];
+pub fn system_gives(bytes: u128) -> bool {
+    let free = [linux_has_free(), container_has_free()];
     free.into_iter().flatten().all(|free| bytes < free)
         && usize::try_from(bytes)
             .is_ok_and(|bytes| Vec::<u8>::new().try_reserve_exact(bytes).is_ok())
 }
 
-/// On Linux.
-fn machine_has_free() -> Option<u128> {
+fn linux_has_free() -> Option<u128> {
     let kilobytes = entry("/proc/meminfo", "MemAvailable:")?;
     Some(kilobytes * 1024)
 }
@@ -269,13 +253,12 @@ impl GameVisitor for SetUp {
 
     fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
         let facts = facts(&game, &encoder);
-        // Without memory, Rust or Linux ends the whole program, so ask first for all
-        // that may ever be used.
-        let states = u128::from(self.tables) * size_of::<G::State>() as u128;
-        let columns = facts.columns.iter();
-        let sizes = columns.map(|column| self.tables as usize * column.row_bytes());
-        let pool = Pool::new(sizes.collect(), |limit| system_gives(states + limit))
-            .map_err(|least| SetUpError::Memory(states + least))?;
+        // Without memory, Rust or Linux ends the whole program, so ask first.
+        let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
+        let needed = u128::from(self.tables) * (LEAST_STEPS * row + size_of::<G::State>()) as u128;
+        if !system_gives(needed) {
+            return Err(SetUpError::Memory(needed));
+        }
         let counter = |table: u32| {
             let (seed, env) = match self.seeds.as_slice() {
                 [seed] => (*seed, self.first_env + table),
@@ -290,7 +273,6 @@ impl GameVisitor for SetUp {
             games: (0..rows).map(|row| whole(batch.number(row).game)).collect(),
             batch,
             facts,
-            pool,
             units_per_point: self.units_per_point,
             seats: vec![0; rows],
             done: vec![false; rows],

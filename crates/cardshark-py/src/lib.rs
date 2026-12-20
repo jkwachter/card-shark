@@ -4,8 +4,8 @@ mod columns;
 mod pool;
 
 use std::ffi::{c_int, CString};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use cardshark_batch::{BatchError, Refusal};
 use cardshark_core::rng::Origin;
@@ -15,8 +15,8 @@ use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyUserWarning, PyValueErro
 use pyo3::types::{IntoPyDict, PyDict, PyString, PyTuple};
 use pyo3::{ffi, intern, prelude::*};
 
-use columns::{AnyTables, SetUp, SetUpError, StepError};
-use pool::{Held, Lent, Pool};
+use columns::{AnyTables, Memory, SetUp, SetUpError};
+use pool::{Full, Lent, Pool};
 
 const BUSY: &str = "another thread is using this environment. Give each thread its own";
 const BROKEN: &str = "an earlier call stopped halfway, so some tables have moved and others have \
@@ -34,7 +34,7 @@ impl Column {
         view: *mut ffi::Py_buffer,
         flags: c_int,
     ) -> PyResult<()> {
-        let memory = &slf.get().0;
+        let memory = &slf.get().0.memory;
         let bytes = isize::try_from(memory.bytes()).expect("no memory is larger");
         // SAFETY: the view keeps this object, and the object its memory, which
         // never moves. `Memory` says why Python may write to it.
@@ -59,12 +59,14 @@ struct Array {
 /// Tables at which the same game is played.
 #[pyclass(frozen)]
 struct Tables {
-    /// Locked only without the GIL. Otherwise one thread could hold the GIL and
-    /// wait for the lock, and another hold the lock and wait for the GIL.
+    /// Nobody waits for this lock: one thread could hold it and wait for the GIL,
+    /// and the other the other way round.
     tables: Mutex<Box<dyn AnyTables>>,
     pool: Arc<Pool>,
     /// Whether the user knows that much memory is held.
     warned: AtomicBool,
+    /// Whether the tables have moved and nobody has seen it.
+    lost: AtomicBool,
     count: usize,
     actions: Vec<String>,
     arrays: Vec<Array>,
@@ -119,26 +121,29 @@ impl Tables {
                 shape: PyTuple::new(py, shape)?.unbind(),
             })
         };
+        let columns = facts.columns.iter();
+        let sizes = columns.map(|column| tables as usize * column.row_bytes());
         Ok(Tables {
             count: tables as usize,
             actions: facts.actions.clone(),
             arrays: facts.columns.iter().map(array).collect::<PyResult<_>>()?,
             asarray: numpy.getattr("asarray")?.unbind(),
             frombuffer: numpy.getattr("frombuffer")?.unbind(),
-            pool: made.pool().clone(),
+            pool: Pool::new(sizes.collect()),
             warned: AtomicBool::new(false),
+            lost: AtomicBool::new(false),
             tables: Mutex::new(made),
         })
     }
 
     /// The rows as they stand now: after the start, game 0 of every table.
     fn observe<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        self.rows(py, |tables| tables.observe())
+        self.rows(py, |tables, memory| tables.observe(memory))
     }
 
     /// Gives up the game at every table and deals the next one.
     fn deal_again<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        self.rows(py, |tables| tables.deal_again())
+        self.rows(py, |tables, memory| tables.deal_again(memory))
     }
 
     /// One action for each row. If one is not legal, nothing moves.
@@ -148,63 +153,112 @@ impl Tables {
         actions: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let actions = self.whole_numbers(actions)?;
-        self.rows(py, |tables| tables.step(&actions))
+        self.rows(py, |tables, memory| tables.step(&actions, memory))
     }
 
     /// A legal action for each row, each equally likely. The same seed gives the
     /// same ones.
     fn random_actions(&self, py: Python<'_>) -> PyResult<Vec<i64>> {
         let mut actions = vec![0; self.count];
-        self.run(py, |tables| tables.random_actions(&mut actions))?;
+        let mut tables = self.lock()?;
+        let tables = &mut **tables;
+        let done = py.detach(|| tables.random_actions(&mut actions));
+        done.map_err(|error| self.failed(py, error))?;
         Ok(actions)
     }
 }
 
 impl Tables {
-    /// Works on the tables while other Python threads go on.
-    fn run<T: Send>(
-        &self,
-        py: Python<'_>,
-        work: impl FnOnce(&mut dyn AnyTables) -> Result<T, StepError> + Send,
-    ) -> PyResult<T> {
-        let done = py.detach(|| match self.tables.try_lock() {
-            Ok(mut tables) => Some(work(&mut **tables)),
-            Err(TryLockError::WouldBlock) => None,
-            // The engine panicked while it held the lock.
-            Err(TryLockError::Poisoned(_)) => Some(Err(BatchError::Broken.into())),
-        });
-        let text = match done {
-            Some(Ok(result)) => return Ok(result),
-            Some(Err(StepError::Full(held))) => return Err(full(py, held)?),
-            Some(Err(StepError::Batch(error))) => match error {
-                BatchError::Refused(refusal) => return Err(self.illegal(py, &refusal)?),
-                BatchError::Broken => BROKEN.to_owned(),
-                error => error.to_string(),
-            },
-            None => BUSY.to_owned(),
+    fn lock(&self) -> PyResult<MutexGuard<'_, Box<dyn AnyTables>>> {
+        let text = match self.tables.try_lock() {
+            Ok(tables) if !self.lost.load(Relaxed) => return Ok(tables),
+            Err(TryLockError::WouldBlock) => BUSY,
+            // The engine panicked while it held the lock, or a step was lost.
+            _ => BROKEN,
         };
         Err(PyRuntimeError::new_err(text))
     }
 
-    /// What `work` writes, as arrays. Before that, warns once if much is held.
+    /// What `work` writes, as arrays. Other Python threads go on meanwhile.
     fn rows<'py>(
         &self,
         py: Python<'py>,
-        work: impl FnOnce(&mut dyn AnyTables) -> Result<Vec<Lent>, StepError> + Send,
+        work: impl FnOnce(&mut dyn AnyTables, &mut [&mut Memory]) -> Result<(), BatchError> + Send,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let much = self.pool.more_than_half();
-        if let Some(held) = much.filter(|_| !self.warned.swap(true, Ordering::Relaxed)) {
-            let text = format!(
-                "you still hold arrays of {} earlier steps. They stay valid but use {} MB. To save \
-                 memory, keep only the fields you need, not the whole step",
-                held.steps,
-                megabytes(held.bytes)
-            );
-            // Level 2 is whoever called the method of the package that calls this.
-            let class = py.get_type::<PyUserWarning>();
-            PyErr::warn(py, &class, &CString::new(text)?, 2)?;
+        self.warn(py)?;
+        let mut tables = self.lock()?;
+        let mut taken = self.pool.take();
+        if taken.is_err() {
+            drop(tables);
+            collect_garbage(py)?;
+            tables = self.lock()?;
+            taken = self.pool.take();
         }
-        self.arrays(py, self.run(py, work)?)
+        let mut lent = match taken {
+            Ok(lent) => lent,
+            Err(full) => return Err(self.full(py, full)?),
+        };
+        let mut memory: Vec<_> = lent.iter_mut().map(|lent| &mut lent.memory).collect();
+        let working = &mut **tables;
+        let done = py.detach(move || work(working, &mut memory));
+        drop(tables);
+        done.map_err(|error| self.failed(py, error))?;
+        let step = self.arrays(py, lent);
+        self.lost.store(step.is_err(), Relaxed);
+        step
+    }
+
+    /// Tells the user once, before anything moves, that much memory is held.
+    fn warn(&self, py: Python<'_>) -> PyResult<()> {
+        if self.warned.load(Relaxed) || self.pool.more_than_half().is_none() {
+            return Ok(());
+        }
+        collect_garbage(py)?;
+        let Some(held) = self.pool.more_than_half() else {
+            return Ok(());
+        };
+        self.warned.store(true, Relaxed);
+        let text = format!(
+            "you still hold arrays of {} earlier steps. They stay valid but use {} MB, and with {} \
+             whole steps the memory is full. To save memory, keep only the fields you need, not the \
+             whole step",
+            held.steps,
+            megabytes(held.bytes),
+            held.whole_steps
+        );
+        // Level 2 is whoever called the method of the package that calls this.
+        let class = py.get_type::<PyUserWarning>();
+        PyErr::warn(py, &class, &CString::new(text)?, 2)
+    }
+
+    fn full(&self, py: Python<'_>, full: Full) -> PyResult<PyErr> {
+        let held = match full {
+            Full::Limit(held) => held,
+            Full::System(bytes) => {
+                return Ok(PyMemoryError::new_err(format!(
+                    "the next step needs {} MB more, which the system does not give",
+                    bytes.div_ceil(1_000_000)
+                )))
+            }
+        };
+        let text = format!(
+            "you still hold arrays of {} earlier steps. They use {} MB, mostly for {}, and the limit \
+             is {} MB. Keep fewer steps, or only the fields you need, not the whole step",
+            held.steps,
+            megabytes(held.bytes),
+            self.arrays[held.largest].name.bind(py),
+            megabytes(held.limit)
+        );
+        let class = py.import("cardshark.errors")?.getattr("BuffersExhausted")?;
+        Ok(PyErr::from_value(class.call1((text,))?))
+    }
+
+    fn failed(&self, py: Python<'_>, error: BatchError) -> PyErr {
+        match error {
+            BatchError::Refused(refusal) => self.illegal(py, &refusal).unwrap_or_else(|error| error),
+            BatchError::Broken => PyRuntimeError::new_err(BROKEN),
+            error => PyRuntimeError::new_err(error.to_string()),
+        }
     }
 
     fn arrays<'py>(&self, py: Python<'py>, memory: Vec<Lent>) -> PyResult<Bound<'py, PyDict>> {
@@ -258,20 +312,13 @@ impl Tables {
     }
 }
 
-fn megabytes(bytes: usize) -> usize {
-    (bytes + 500_000) / 1_000_000
+/// Arrays in reference cycles count as held until this has run.
+fn collect_garbage(py: Python<'_>) -> PyResult<()> {
+    py.import("gc")?.call_method0("collect").map(drop)
 }
 
-fn full(py: Python<'_>, held: Held) -> PyResult<PyErr> {
-    let text = format!(
-        "you still hold arrays of {} earlier steps. They use {} MB, and the limit is {} \
-         MB. Keep fewer steps, or only the fields you need, not the whole step",
-        held.steps,
-        megabytes(held.bytes),
-        megabytes(held.limit)
-    );
-    let class = py.import("cardshark.errors")?.getattr("BuffersExhausted")?;
-    Ok(PyErr::from_value(class.call1((text,))?))
+fn megabytes(bytes: usize) -> usize {
+    (bytes + 500_000) / 1_000_000
 }
 
 #[pymodule]

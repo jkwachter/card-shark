@@ -1,17 +1,17 @@
 //! Memory for the columns of a step. It is made once and used again, but never
-//! while somebody holds it. Nothing here knows Python.
+//! while somebody holds it.
+//!
+//! All of this happens under the GIL, and no Python code runs meanwhile. So nobody
+//! ever waits for the lock: not an array that Python frees in the middle of a call
+//! of ours, and not the child of a `fork`.
 
-use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::columns::Memory;
+use super::columns::{system_gives, Memory, LEAST_STEPS};
 
-/// So much may be held at least: 4,096 tables with everything that belongs to
-/// them shall not need more.
-const USUAL_LIMIT: u128 = 256_000_000;
-/// Somebody who still looks at the last two steps needs a third piece for the
-/// next one. One more is to spare.
-const STEPS: u128 = 4;
+/// So much may be held and free together, or the arrays of a few steps if those
+/// are more.
+const USUAL_LIMIT: usize = 256_000_000;
 
 /// Memory for all columns of the steps at some tables.
 pub struct Pool {
@@ -27,82 +27,97 @@ struct Shelves {
     held: Vec<usize>,
 }
 
-/// So much is held: the arrays of so many steps, with so many bytes.
-#[derive(Clone, Copy, Debug)]
+/// What somebody holds.
 pub struct Held {
+    /// At least one array of so many steps.
     pub steps: usize,
     pub bytes: usize,
+    /// The column that uses the most memory.
+    pub largest: usize,
+    /// So many bytes may be held.
     pub limit: usize,
+    /// So many steps may be held with all their columns.
+    pub whole_steps: usize,
 }
 
-/// The memory of one column of one step. It goes back when this is dropped.
+/// Why there is no memory for another step.
+pub enum Full {
+    Limit(Held),
+    /// The system does not give so many bytes.
+    System(usize),
+}
+
+/// The memory of one column of one step. It goes back when this is dropped, or to
+/// the system if the tables are gone.
 pub struct Lent {
-    /// Always there until then.
-    memory: Option<Memory>,
+    pub memory: Memory,
     column: usize,
-    /// Gone if the tables are.
     home: Weak<Pool>,
 }
 
 impl Pool {
-    /// The most that may be held if `fits` says that the system gives so many
-    /// bytes, or the least that is needed if it does not give that either.
-    pub fn new(sizes: Vec<usize>, fits: impl Fn(u128) -> bool) -> Result<Arc<Pool>, u128> {
-        let least = STEPS * sizes.iter().map(|&bytes| bytes as u128).sum::<u128>();
-        let limits = [USUAL_LIMIT.max(least), least];
-        let limit = limits.into_iter().find(|&limit| fits(limit));
-        Ok(Arc::new(Pool {
-            limit: limit.and_then(|it| it.try_into().ok()).ok_or(least)?,
+    pub fn new(sizes: Vec<usize>) -> Arc<Pool> {
+        Arc::new(Pool {
+            limit: USUAL_LIMIT.max(LEAST_STEPS * sizes.iter().sum::<usize>()),
             shelves: Mutex::new(Shelves {
                 free: sizes.iter().map(|_| Vec::new()).collect(),
                 held: vec![0; sizes.len()],
             }),
             sizes,
-        }))
+        })
     }
 
-    /// Nothing that happens under this lock waits for Python.
     fn shelves(&self) -> MutexGuard<'_, Shelves> {
         self.shelves.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Memory for every column of one step. What it holds is old, or zero if it is
-    /// new. Says how much is held if that is all there may be.
-    pub fn take(self: &Arc<Pool>) -> Result<Vec<Lent>, Held> {
-        let mut shelves = self.shelves();
-        let held = self.count(&shelves);
-        let columns = || self.sizes.iter().zip(&shelves.free);
-        let free: usize = columns().map(|(size, free)| size * free.len()).sum();
-        let missing = columns().filter(|(_, free)| free.is_empty());
-        let missing: usize = missing.map(|(size, _)| size).sum();
-        if held.bytes + free + missing > self.limit {
-            // Much of one column was held before, and now much of another is.
-            shelves.free.iter_mut().for_each(Vec::clear);
-            if held.bytes + self.sizes.iter().sum::<usize>() > self.limit {
-                return Err(held);
+    /// Memory for every column of one step. It may hold old numbers.
+    pub fn take(self: &Arc<Pool>) -> Result<Vec<Lent>, Full> {
+        let shelves = &mut *self.shelves();
+        let missing = |free: &[Vec<Memory>]| -> usize {
+            let columns = self.sizes.iter().zip(free);
+            columns.filter(|(_, f)| f.is_empty()).map(|(size, _)| size).sum()
+        };
+        let mut new = missing(&shelves.free);
+        if new > 0 {
+            let held = self.count(shelves);
+            let free = self.sizes.iter().zip(&shelves.free);
+            let free: usize = free.map(|(size, free)| size * free.len()).sum();
+            if held.bytes + free + new > self.limit {
+                // Much of one column was held before, and now much of another is.
+                shelves.free.iter_mut().for_each(Vec::clear);
+                new = missing(&shelves.free);
+                if held.bytes + new > self.limit {
+                    return Err(Full::Limit(held));
+                }
+            }
+            if !system_gives(new as u128) {
+                return Err(Full::System(new));
+            }
+            for (&size, free) in self.sizes.iter().zip(&mut shelves.free) {
+                if free.is_empty() {
+                    free.push(Memory::new(size).ok_or(Full::System(size))?);
+                }
             }
         }
-        let lend = |(column, &size): (usize, &usize)| {
-            shelves.held[column] += 1;
-            Lent {
-                memory: Some(
-                    shelves.free[column]
-                        .pop()
-                        .unwrap_or_else(|| Memory::new(size)),
-                ),
-                column,
-                home: Arc::downgrade(self),
-            }
+        let lend = |(column, free): (usize, &mut Vec<Memory>)| Lent {
+            memory: free.pop().expect("one of each column is free now"),
+            column,
+            home: Arc::downgrade(self),
         };
-        Ok(self.sizes.iter().enumerate().map(lend).collect())
+        shelves.held.iter_mut().for_each(|count| *count += 1);
+        Ok(shelves.free.iter_mut().enumerate().map(lend).collect())
     }
 
     fn count(&self, shelves: &Shelves) -> Held {
         let bytes = self.sizes.iter().zip(&shelves.held);
+        let bytes: Vec<_> = bytes.map(|(size, count)| size * count).collect();
         Held {
             steps: shelves.held.iter().copied().max().unwrap_or(0),
-            bytes: bytes.map(|(size, count)| size * count).sum(),
+            largest: (0..bytes.len()).max_by_key(|&at| bytes[at]).unwrap_or(0),
+            bytes: bytes.iter().sum(),
             limit: self.limit,
+            whole_steps: self.limit / self.sizes.iter().sum::<usize>(),
         }
     }
 
@@ -115,24 +130,10 @@ impl Pool {
 
 impl Drop for Lent {
     fn drop(&mut self) {
-        if let (Some(home), Some(memory)) = (self.home.upgrade(), self.memory.take()) {
+        if let Some(home) = self.home.upgrade() {
             let mut shelves = home.shelves();
             shelves.held[self.column] -= 1;
-            shelves.free[self.column].push(memory);
+            shelves.free[self.column].push(std::mem::take(&mut self.memory));
         }
-    }
-}
-
-impl Deref for Lent {
-    type Target = Memory;
-
-    fn deref(&self) -> &Memory {
-        self.memory.as_ref().expect("there until it is dropped")
-    }
-}
-
-impl DerefMut for Lent {
-    fn deref_mut(&mut self) -> &mut Memory {
-        self.memory.as_mut().expect("there until it is dropped")
     }
 }

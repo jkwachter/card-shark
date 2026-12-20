@@ -5,9 +5,6 @@
 #[path = "../../../cardshark-py/src/columns.rs"]
 #[expect(dead_code, reason = "some of it is only for Python")]
 mod columns;
-#[path = "../../../cardshark-py/src/pool.rs"]
-#[expect(dead_code, reason = "some of it is only for Python")]
-mod pool;
 
 use cardshark_batch::{Batch, Rows};
 use cardshark_core::game::{Game, GameVisitor};
@@ -38,17 +35,22 @@ impl GameVisitor for Compare {
         let (mut rows, mut actions, mut crc, mut ended) = (batch.rows(), vec![0; TABLES], !0, 0);
         let number = |batch: &Batch<G, E>, at| i64::try_from(batch.number(at).game).unwrap();
         let mut before = [5; TABLES];
+        // The same memory for all steps, so it still holds the one before.
+        let columns = self.binding.facts().columns.iter();
+        let memory = columns.map(|column| Memory::new(TABLES * column.row_bytes()).unwrap());
+        let mut memory: Vec<_> = memory.collect();
         for step in 0..STEPS {
             rows.finals.as_mut().unwrap().fill(0.0);
-            let found = match step {
+            let mut found: Vec<_> = memory.iter_mut().collect();
+            let done = match step {
                 0 => {
                     batch.observe(&mut rows.out()).unwrap();
-                    self.binding.observe()
+                    self.binding.observe(&mut found)
                 }
                 100 => {
                     (0..TABLES).for_each(|at| batch.reset(at, None).unwrap());
                     batch.observe(&mut rows.out()).unwrap();
-                    self.binding.deal_again()
+                    self.binding.deal_again(&mut found)
                 }
                 _ => {
                     batch.random_actions(&mut actions).unwrap();
@@ -56,9 +58,10 @@ impl GameVisitor for Compare {
                     self.binding.random_actions(&mut same).unwrap();
                     assert_eq!(actions, same);
                     batch.step(&actions, &mut rows.out()).unwrap();
-                    self.binding.step(&actions)
+                    self.binding.step(&actions, &mut found)
                 }
             };
+            done.unwrap();
             let now = std::array::from_fn(|at| number(&batch, at));
             let expected = self.expected(&rows, before, now);
             let names = self
@@ -67,8 +70,7 @@ impl GameVisitor for Compare {
                 .columns
                 .iter()
                 .map(|column| column.name);
-            for ((found, expected), name) in found.ok().unwrap().iter_mut().zip(expected).zip(names)
-            {
+            for ((found, expected), name) in memory.iter_mut().zip(expected).zip(names) {
                 let found = bytes(found);
                 assert!(found == expected, "{name} in step {step}");
                 crc = checksum(crc, &found);
