@@ -1,19 +1,21 @@
 //! The engine for Python. It is not for users: the package `cardshark` wraps it.
 
 mod columns;
+mod spec;
 
 use std::ffi::c_int;
 use std::sync::{Mutex, TryLockError};
 
 use cardshark_batch::{BatchError, LegalAction, Refusal};
 use cardshark_core::rng::Origin;
-use cardshark_games::{find, visit_game};
+use cardshark_games::visit_game;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyValueError};
 use pyo3::types::{IntoPyDict, PyBytes, PyDict, PyString, PyTuple};
 use pyo3::{ffi, intern, prelude::*};
 
 use columns::{AnyTables, Memory, SetUp, SetUpError};
+use spec::choose;
 
 const BUSY: &str = "another thread is using this environment. Give each thread its own";
 const BROKEN: &str = "an earlier call stopped halfway, so some tables have moved and others have \
@@ -70,17 +72,18 @@ impl Tables {
     /// One seed for all tables, or one for each. Whoever calls this has checked
     /// that there are tables, and that their numbers and seeds fit.
     #[new]
+    #[expect(clippy::too_many_arguments, reason = "`make` names them all")]
     fn new(
         py: Python<'_>,
         game_id: &str,
+        options: &Bound<'_, PyDict>,
         tables: u32,
         seeds: Vec<u64>,
         origin: &str,
         first_env: u32,
         first_game: u64,
     ) -> PyResult<Self> {
-        let game = find(game_id).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let variant = game.schema().default_variant();
+        let (game, variant) = choose(game_id, options)?;
         let origin = match origin {
             "training" => Origin::Training,
             "evaluation" => Origin::Evaluation,
@@ -241,6 +244,9 @@ fn words<'py>(py: Python<'py>, legal: &[LegalAction]) -> PyResult<Bound<'py, PyD
 
 #[pymodule]
 mod _native {
+    #[pymodule_export]
+    use super::spec::{describe, games};
+
     #[pymodule_export]
     use super::Tables;
 

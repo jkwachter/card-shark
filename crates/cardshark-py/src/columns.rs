@@ -92,7 +92,6 @@ impl Column {
 /// What is true of a game for as long as it is played.
 pub struct Facts {
     pub columns: Vec<Column>,
-    #[expect(dead_code, reason = "the description of a game will read it")]
     pub actions: Vec<String>,
 }
 
@@ -262,7 +261,7 @@ impl GameVisitor for SetUp {
     }
 }
 
-fn facts<G: Game, E: Encoder<G>>(game: &G, encoder: &E) -> Facts {
+pub fn facts<G: Game, E: Encoder<G>>(game: &G, encoder: &E) -> Facts {
     let actions = (0..game.action_count()).map(|index| {
         let mut name = String::new();
         game.action_name(Actor::Seat(Seat::new(0)), Action::new(index), &mut name);

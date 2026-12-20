@@ -66,14 +66,12 @@ fn kuhn_poker_needs_a_card_that_nobody_sees() {
     let deck = metadata(&kuhn(3, 4).unwrap()).deck;
     assert_eq!(deck, ("kuhn-4".into(), 1));
     for (players, ranks, problem) in [
-        (3, 3, "3 players need at least 4 cards, so that one stays unseen, but there are only 3 (\"ranks\" is 3); add \"ranks\": 4"),
-        (2, 2, "2 players need at least 3 cards, so that one stays unseen, but there are only 2 (\"ranks\" is 2); add \"ranks\": 3"),
-        (3, 2, "3 players need at least 4 cards, so that one stays unseen, but there are only 2 (\"ranks\" is 2); add \"ranks\": 4"),
-        (2, 4, "2 players with \"ranks\": 4 are not supported yet; leave \"ranks\" at 3 or add \"players\": 3"),
+        (3, 3, "3 players need at least 4 cards, so that one stays unseen, but \"ranks\": 3 (the default) gives only 3; set \"ranks\": 4"),
+        (2, 2, "option \"ranks\" is 2, but must be a whole number from 3 to 4"),
+        (2, 4, "\"ranks\": 4 is supported only with \"players\": 3 so far, but \"players\" is 2 (the default); set \"players\": 3, or \"ranks\": 3"),
         (1, 3, "option \"players\" is 1, but must be a whole number from 2 to 3"),
         (4, 4, "option \"players\" is 4, but must be a whole number from 2 to 3"),
-        (3, 1, "option \"ranks\" is 1, but must be a whole number from 2 to 4"),
-        (3, 5, "option \"ranks\" is 5, but must be a whole number from 2 to 4"),
+        (3, 5, "option \"ranks\" is 5, but must be a whole number from 3 to 4"),
     ] {
         assert_eq!(kuhn(players, ranks), Err(vec![problem.to_owned()]));
     }
