@@ -3,20 +3,16 @@
 use std::collections::HashMap;
 
 use cardshark_core::game::{check, Actor, Game, Node, Seat};
-use cardshark_core::variant::Schema;
 use cardshark_core::view::{Encoder, Field, Knowledge, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, SmallPoker, SmallPokerEncoder};
 
-use super::{game, numbers, play, view, walk, Step};
+use super::views::known;
+use super::{game, numbers, play, three, view, walk, Step};
 
-const VIEWERS: usize = 3;
-
+/// The spectator is 0, and the seats follow.
 fn viewer(number: usize) -> Viewer {
-    [
-        Viewer::Public,
-        Viewer::Seat(Seat::new(0)),
-        Viewer::Seat(Seat::new(1)),
-    ][number]
+    let seat = number.checked_sub(1).map(Seat::new);
+    seat.map_or(Viewer::Public, Viewer::Seat)
 }
 
 /// An observation that is written by the names of its fields.
@@ -40,14 +36,16 @@ impl ByName<'_> {
 }
 
 /// What the observation must say, worked out from the actions alone. `raises`
-/// holds how much a bet adds in each round, and `most` what a seat can pay.
+/// holds how much a bet adds in each round, and `most` what a seat can pay. The
+/// seats in `shown` have shown their cards.
 fn expected(
     fields: &[Field],
     path: &[Step],
     viewer: Viewer,
     raises: &[f32],
     most: f32,
-    showdown: bool,
+    seats: usize,
+    shown: &[usize],
 ) -> Vec<f32> {
     let numbers = vec![0.0; fields.iter().map(Field::size).sum()];
     let mut out = ByName { fields, numbers };
@@ -57,61 +55,77 @@ fn expected(
         out.set("position", &[own], 1.0);
         out.set("own card", &[path[own].1.index()], 1.0);
     }
-    if showdown {
-        out.set("own card", &[path[own].1.index()], 1.0);
-        out.set("other card", &[path[1 - own].1.index()], 1.0);
+    for &seat in shown {
+        let card = path[seat].1.index();
+        match (seat + seats - own) % seats {
+            0 => out.set("own card", &[card], 1.0),
+            _ if seats == 2 => out.set("other card", &[card], 1.0),
+            after => out.set("other card", &[after - 1, card], 1.0),
+        }
     }
-    let (mut paid, mut round, mut made) = ([1.0, 1.0], 0, 0);
-    for &(by, action) in &path[2..] {
+    let (mut paid, mut round, mut made) = (vec![1.0; seats], 0, 0);
+    for &(by, action) in &path[seats..] {
         let Actor::Seat(seat) = by else {
             out.set("open card", &[action.index()], 1.0);
             (round, made) = (1, 0);
             continue;
         };
-        let (seat, other) = (seat.index(), 1 - seat.index());
+        let most: f32 = paid.iter().copied().fold(0.0, f32::max);
         match action.index() {
-            2 => paid[seat] = paid[other],                     // call
-            3 | 4 => paid[seat] = paid[other] + raises[round], // bet, raise
+            2 => paid[seat.index()] = most,                     // call
+            3 | 4 => paid[seat.index()] = most + raises[round], // bet, raise
             _ => {}
         }
         out.set("moves", &[round, made, action.index()], 1.0);
         made += 1;
     }
-    out.set("chips paid", &[0], paid[own] / most);
-    out.set("chips paid", &[1], paid[1 - own] / most);
+    for after in 0..seats {
+        out.set("chips paid", &[after], paid[(own + after) % seats] / most);
+    }
     out.numbers
 }
 
-/// In every state after the hands are dealt, for both seats and a spectator:
-/// each field says what the actions say, and two observations are equal exactly
-/// if the keys are.
+/// In every state, for every seat and a spectator: no number depends on a card
+/// that this viewer cannot see. After the hands are dealt, each field says what
+/// the actions say, and two observations are equal exactly if the keys are.
 #[test]
 fn every_field_is_right_in_every_state() {
-    for (schema, raises, most, keys) in [
-        (kuhn(), &[1.0][..], 2.0, 12),
-        (leduc(), &[2.0, 4.0], 13.0, 936),
+    for (game, raises, most, keys) in [
+        (game(kuhn()), &[1.0][..], 2.0, 12),
+        (game(leduc()), &[2.0, 4.0], 13.0, 936),
+        (three(), &[1.0], 2.0, 48),
     ] {
-        let game = game(schema);
+        let seats = game.seats();
         let encoder = SmallPokerEncoder::new(&game);
         let mut out = vec![9.0; encoder.shape()[0]];
         let (mut by_key, mut by_numbers) = (HashMap::new(), HashMap::new());
-        let mut to_decide = HashMap::new();
+        let (mut to_decide, mut by_known) = (HashMap::new(), HashMap::new());
         let mut start = game.start(&[]).unwrap();
         walk(&game, &mut start, &mut vec![], &mut |state, path| {
-            if path.len() < 2 {
-                return;
-            }
             let node = game.node(state);
-            let showdown = node == Node::Terminal && path.last().unwrap().1.index() != 0;
-            for viewer in (0..VIEWERS).map(viewer) {
+            // The cards of the seats as a spectator knows them.
+            let open = known(Viewer::Public, path, node == Node::Terminal, seats);
+            let shown = (0..seats).filter(|&seat| open.get(seat).is_some_and(Option::is_some));
+            let shown: Vec<_> = shown.collect();
+            for viewer in (0..=seats).map(viewer) {
                 let seen = view(&game, state, viewer);
                 out.fill(0.5); // and then nothing of it may stay
                 encoder.encode(&game, seen.knowledge(), &mut out);
-                let wanted = expected(encoder.fields(), path, viewer, raises, most, showdown);
+                let bits: Vec<u32> = out.iter().map(|number| number.to_bits()).collect();
+                let may_know = (viewer, known(viewer, path, node == Node::Terminal, seats));
+                let first = by_known.entry(may_know).or_insert_with(|| bits.clone());
+                assert_eq!(
+                    *first, bits,
+                    "{viewer:?} is told a hidden card in {state:?}"
+                );
+                if path.len() < seats {
+                    continue;
+                }
+                let fields = encoder.fields();
+                let wanted = expected(fields, path, viewer, raises, most, seats, &shown);
                 assert_eq!(out, wanted, "{viewer:?} in {state:?}");
 
                 let key = seen.knowledge().key();
-                let bits: Vec<u32> = out.iter().map(|number| number.to_bits()).collect();
                 let first = by_key.entry(key.clone()).or_insert_with(|| bits.clone());
                 assert_eq!(*first, bits, "one key, two observations");
                 let first = by_numbers.entry(bits).or_insert_with(|| key.clone());
@@ -131,8 +145,8 @@ fn every_field_is_right_in_every_state() {
 /// a new encoder with the next version beside this one.
 #[test]
 fn version_1_stays_as_it_is() {
-    let layout = |schema: &Schema| {
-        let encoder = SmallPokerEncoder::new(&game(schema));
+    let layout = |game: SmallPoker| {
+        let encoder = SmallPokerEncoder::new(&game);
         assert_eq!(encoder.version(), 1);
         let fields = encoder.fields().iter();
         let fields: Vec<_> = fields
@@ -141,12 +155,13 @@ fn version_1_stays_as_it_is() {
         (encoder.shape().to_vec(), fields.join(", "))
     };
     let start = "position [2], own card [3], other card [3], chips paid [2], moves [1, 3, 5]";
-    assert_eq!(layout(kuhn()), (vec![25], start.into()));
+    assert_eq!(layout(game(kuhn())), (vec![25], start.into()));
     let start = "position [2], own card [6], other card [6], chips paid [2], moves [2, 4, 5], open card [6]";
-    assert_eq!(layout(leduc()), (vec![62], start.into()));
+    assert_eq!(layout(game(leduc())), (vec![62], start.into()));
+    let start = "position [3], own card [4], other card [2, 4], chips paid [3], moves [1, 5, 5]";
+    assert_eq!(layout(three()), (vec![43], start.into()));
 
-    let observation = |schema, deal, viewer| {
-        let game = game(schema);
+    let observation = |game: SmallPoker, deal, viewer| {
         let encoder = SmallPokerEncoder::new(&game);
         let mut out = vec![9.0; encoder.shape()[0]];
         let seen = view(&game, &play(&game, deal), viewer);
@@ -166,7 +181,7 @@ fn version_1_stays_as_it_is() {
         0., 0., 0., 1., 0., 0., // queen of spades
     ];
     let deal = "Kh Js check bet raise call Qs bet";
-    assert_eq!(observation(leduc(), deal, viewer(2)), expected);
+    assert_eq!(observation(game(leduc()), deal, viewer(2)), expected);
 
     #[rustfmt::skip]
     let expected = [
@@ -176,7 +191,21 @@ fn version_1_stays_as_it_is() {
         1., 1., // both have paid the most, 2 chips
         0., 1., 0., 0., 0., /**/ 0., 0., 0., 1., 0., /**/ 0., 0., 1., 0., 0., // check, bet, call
     ];
-    let seen = observation(kuhn(), "K J check bet call", viewer(0));
+    let seen = observation(game(kuhn()), "K J check bet call", viewer(0));
+    assert_eq!(seen, expected);
+
+    #[rustfmt::skip]
+    let expected = [
+        0., 1., 0., // seat 1
+        0., 0., 1., 0., // king
+        0., 0., 0., 0., // the ace that seat 2 has folded stays hidden
+        0., 1., 0., 0., // queen of seat 0
+        1., 1. / 2., 1., // seats 1, 2, 0
+        0., 1., 0., 0., 0., /**/ 0., 0., 0., 1., 0., // check, bet
+        1., 0., 0., 0., 0., /**/ 0., 0., 1., 0., 0., // fold, call
+        0., 0., 0., 0., 0.,
+    ];
+    let seen = observation(three(), "Q K A check bet fold call", viewer(2));
     assert_eq!(seen, expected);
 }
 
@@ -215,8 +244,7 @@ impl Encoder<SmallPoker> for Spoiled {
 
 #[test]
 fn no_number_of_another_seat_stays() {
-    for schema in [kuhn(), leduc()] {
-        let game = game(schema);
+    for game in [game(kuhn()), game(leduc()), three()] {
         let choose = &mut numbers(3);
         let encoder = SmallPokerEncoder::new(&game);
         for _ in 0..100 {

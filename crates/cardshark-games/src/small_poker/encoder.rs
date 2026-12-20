@@ -5,22 +5,24 @@ use super::betting::Move;
 use super::rules::{SmallPoker, MOVE};
 
 /// What a seat of Kuhn or Leduc poker knows, as numbers from 0 to 1. Layout
-/// version 1; for Leduc it has 62 numbers, for Kuhn 25.
+/// version 1; it has 62 numbers for Leduc, 25 for Kuhn and 43 for Kuhn with
+/// three players.
 ///
-/// | Field | Leduc | Kuhn | Content |
-/// |---|---|---|---|
-/// | position | 2 | 2 | 1 at the number of the own seat; seat 0 begins each round |
-/// | own card | 6 | 3 | 1 at the card, in the order of the deck |
-/// | other card | 6 | 3 | the same, once the other seat has shown it |
-/// | chips paid | 2 | 2 | own, other; as a share of the most that a seat can pay |
-/// | moves | 2, 4, 5 | 1, 3, 5 | round, number of the move in the round, action |
-/// | open card | 6 | none | 1 at the card, once it is open |
+/// | Field | Leduc | Kuhn | Kuhn for 3 | Content |
+/// |---|---|---|---|---|
+/// | position | 2 | 2 | 3 | 1 at the number of the own seat; seat 0 begins each round |
+/// | own card | 6 | 3 | 4 | 1 at the card, in the order of the deck |
+/// | other card | 6 | 3 | 2, 4 | the same for each other seat, once it has shown its card |
+/// | chips paid | 2 | 2 | 3 | own, then others; as a share of the most that a seat can pay |
+/// | moves | 2, 4, 5 | 1, 3, 5 | 1, 5, 5 | round, number of the move in the round, action |
+/// | open card | 6 | none | none | 1 at the card, once it is open |
 ///
-/// Whatever is not known or has not happened is 0. The moves of a round change
-/// seats, beginning with seat 0.
+/// Whatever is not known or has not happened is 0. The other seats follow in
+/// the order in which they act after the own one. In a round, the seats move in
+/// turn, beginning with seat 0.
 ///
-/// A spectator has no position. In its view, "own" stands for seat 0 and "other"
-/// for seat 1.
+/// A spectator has no position. In its view, "own" stands for seat 0 and
+/// the others for the seats after it.
 #[derive(Clone, Debug)]
 pub struct SmallPokerEncoder {
     fields: Vec<Field>,
@@ -30,19 +32,27 @@ pub struct SmallPokerEncoder {
 
 impl SmallPokerEncoder {
     pub fn new(game: &SmallPoker) -> SmallPokerEncoder {
-        let cards = [game.deck().type_count()];
+        let (seats, cards) = (game.seats(), game.deck().type_count());
+        let others = [seats - 1, cards];
+        // With one other seat, there is nothing to count.
+        let others = if seats == 2 { &others[1..] } else { &others };
+        let cards = [cards];
         let rounds = &game.stakes().rounds;
-        let moves = rounds.iter().map(|round| round.most_moves(game.seats()));
+        let moves = rounds.iter().map(|round| round.most_moves(seats));
         let moves_in_a_round = moves.max().expect("a game has a round");
         let moves = [rounds.len(), moves_in_a_round, Move::ALL.len()];
         let mut fields = vec![
-            Field::new("position", "1 at the number of the own seat", &[2]),
+            Field::new("position", "1 at the number of the own seat", &[seats]),
             Field::new("own card", "1 at the type of the card", &cards),
-            Field::new("other card", "the same, once it is shown", &cards),
+            Field::new(
+                "other card",
+                "the same for each other seat, in turn, once it is shown",
+                others,
+            ),
             Field::new(
                 "chips paid",
-                "own and other, as a share of the most that a seat can pay",
-                &[2],
+                "own, then others in turn, as a share of the most that a seat can pay",
+                &[seats],
             ),
             Field::new("moves", "round, move in the round, action", &moves),
         ];
@@ -71,10 +81,6 @@ impl Encoder<SmallPoker> for SmallPokerEncoder {
     }
 
     fn encode(&self, game: &SmallPoker, known: &Knowledge, out: &mut [f32]) {
-        assert!(
-            game.seats() == 2,
-            "observations exist for two players only, so far"
-        );
         out.fill(0.0);
         let mut fields = Field::split(&self.fields, out);
         let mut next = || fields.next().expect("the game of this encoder");
@@ -93,9 +99,11 @@ impl Encoder<SmallPoker> for SmallPokerEncoder {
             }
             Viewer::Public => 0,
         };
-        let seats = [own, 1 - own];
-        for seat in seats {
-            show(known.place(Place::new(seat)), next());
+        show(known.place(Place::new(own)), next());
+        let others = next().chunks_exact_mut(game.deck().type_count());
+        let seats = (own..game.seats()).chain(0..own);
+        for (card, seat) in others.zip(seats.clone().skip(1)) {
+            show(known.place(Place::new(seat)), card);
         }
         let most = chips(game.stakes().most_paid());
         for (number, seat) in next().iter_mut().zip(seats) {

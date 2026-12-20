@@ -55,7 +55,8 @@ fn every_game_is_set_up_with_its_own_actions_and_observations() {
 
 #[test]
 fn the_options_reach_the_rules() {
-    let (deck, seats, _, names) = visit_game(&kuhn_for_three(), Describe);
+    let (deck, seats, observation, names) = visit_game(&kuhn_for_three(), Describe);
+    assert_eq!(observation, (1, vec![43]));
     assert_eq!((deck, seats), (("kuhn-4".to_owned(), 1), 3));
     assert_eq!(names.len(), 5);
 }
