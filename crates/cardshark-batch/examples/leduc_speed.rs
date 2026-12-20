@@ -13,51 +13,21 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use cardshark_batch::{one_seed, Batch, BatchError};
-use cardshark_core::game::Place;
 use cardshark_core::rng::Origin;
-use cardshark_core::view::{Encoder, EventKind, Knowledge, Viewer};
-use cardshark_games::small_poker::{leduc, SmallPoker};
+use cardshark_games::small_poker::{leduc, SmallPoker, SmallPokerEncoder};
 
 const TABLES: usize = 256;
 /// Steps of the whole batch between two looks at the clock.
 const PIECE: usize = 100;
-
-/// Own card, open card, and each move with its place in the game. It stands in
-/// for the real encoder.
-struct Cards;
-
-impl Encoder<SmallPoker> for Cards {
-    fn version(&self) -> u32 {
-        0
-    }
-    fn shape(&self) -> &[usize] {
-        &[6 + 6 + 8 * 5]
-    }
-    fn encode(&self, _: &SmallPoker, known: &Knowledge, out: &mut [f32]) {
-        out.fill(0.0);
-        let Viewer::Seat(seat) = known.viewer() else {
-            return;
-        };
-        let cards = known.place(Place::hand_of(seat)).shown.iter();
-        cards.for_each(|card| out[card.index()] = 1.0);
-        let board = known.place(Place::new(3)).shown.iter();
-        board.for_each(|card| out[6 + card.index()] = 1.0);
-        let moves = known
-            .events()
-            .filter(|e| e.head.kind == EventKind::Named(0));
-        for (i, action) in moves.filter_map(|event| event.head.action).enumerate() {
-            out[12 + 5 * i + action.index()] = 1.0;
-        }
-    }
-}
 
 fn main() -> Result<(), BatchError> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let wants = |word: &str| words.iter().any(|given| given == word);
     let new = || {
         let game = SmallPoker::new(&leduc().default_variant());
+        let encoder = SmallPokerEncoder::new(&game);
         let tables = one_seed(1, Origin::Benchmark, 0..256);
-        Batch::new(game, Cards, tables, &[])
+        Batch::new(game, encoder, tables, &[])
     };
     let mut batch = new()?;
     let mut rows = batch.rows();
