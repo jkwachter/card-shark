@@ -10,7 +10,7 @@ use cardshark_core::rng::Origin;
 use cardshark_games::{find, visit_game};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyValueError};
-use pyo3::types::{IntoPyDict, PyDict, PyString, PyTuple};
+use pyo3::types::{IntoPyDict, PyBytes, PyDict, PyString, PyTuple};
 use pyo3::{ffi, intern, prelude::*};
 
 use columns::{AnyTables, Memory, SetUp, SetUpError};
@@ -147,6 +147,18 @@ impl Tables {
         let mut actions = vec![0; self.count];
         self.run(py, |tables| tables.random_actions(&mut actions))?;
         Ok(actions)
+    }
+
+    /// For each row, the key of what the deciding seat knows now.
+    fn info_state_key<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        let keys = self.run(py, |tables| tables.info_state_key())?;
+        Ok(keys.iter().map(|key| PyBytes::new(py, key)).collect())
+    }
+
+    /// For each row, the number of each action that is legal now, by its word.
+    fn legal_actions<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let legal = self.run(py, |tables| tables.legal_actions())?;
+        legal.iter().map(|legal| words(py, legal)).collect()
     }
 }
 

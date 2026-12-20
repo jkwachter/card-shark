@@ -70,6 +70,12 @@ impl GameVisitor for Compare {
                 assert!(found == expected, "{name} in step {step}");
                 crc = checksum(crc, &found);
             }
+            let keys = self.binding.info_state_key().ok().unwrap();
+            let legal = self.binding.legal_actions().ok().unwrap();
+            for at in 0..TABLES {
+                assert_eq!(keys[at], batch.info_state_key(at).unwrap());
+                assert_eq!(legal[at], batch.legal_actions(at).unwrap());
+            }
             ended += rows.done.iter().filter(|&&done| done).count();
             before = now;
         }

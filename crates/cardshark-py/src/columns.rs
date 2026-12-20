@@ -5,7 +5,7 @@
 use std::cell::UnsafeCell;
 use std::mem::size_of;
 
-use cardshark_batch::{Batch, BatchError, Out};
+use cardshark_batch::{Batch, BatchError, LegalAction, Out};
 use cardshark_core::game::{Action, Actor, Game, GameVisitor, Seat};
 use cardshark_core::rng::{GameCounter, Origin, RootKey};
 use cardshark_core::view::Encoder;
@@ -106,6 +106,10 @@ pub trait AnyTables: Send {
     /// Gives up the game at every table and deals the next one.
     fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError>;
     fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError>;
+    /// For each row, the key of what the deciding seat knows now.
+    fn info_state_key(&mut self) -> Result<Vec<Vec<u8>>, BatchError>;
+    /// For each row, what the deciding seat may do now.
+    fn legal_actions(&self) -> Result<Vec<Vec<LegalAction>>, BatchError>;
 }
 
 struct Tables<G: Game, E> {
@@ -177,6 +181,16 @@ impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
 
     fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError> {
         self.batch.random_actions(actions)
+    }
+
+    fn info_state_key(&mut self) -> Result<Vec<Vec<u8>>, BatchError> {
+        let tables = 0..self.games.len();
+        tables.map(|at| self.batch.info_state_key(at)).collect()
+    }
+
+    fn legal_actions(&self) -> Result<Vec<Vec<LegalAction>>, BatchError> {
+        let tables = 0..self.games.len();
+        tables.map(|at| self.batch.legal_actions(at)).collect()
     }
 }
 
