@@ -18,3 +18,7 @@ serde_json = "1"
 [[test]]
 name = "profile"
 path = "../../tests/profile/main.rs"
+
+[[example]]
+name = "leduc_demo"
+test = true
