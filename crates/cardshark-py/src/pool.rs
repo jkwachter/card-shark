@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::columns::{Memory, LEAST_STEPS};
 
-/// Whoever holds more than this may not know it.
+/// Whoever holds more than this may not know it. No usual rollout is so long.
 const MUCH: usize = 1_000_000_000;
+const MANY_STEPS: usize = 1024;
 
 /// Memory for all columns of the steps at some tables.
 pub struct Pool {
@@ -128,10 +129,10 @@ impl Pool {
         }
     }
 
-    /// What is held, if that is much.
+    /// What is held, if that is much or long.
     pub fn much(&self) -> Option<Held> {
         let held = self.count(&self.shelves());
-        (held.bytes > self.much).then_some(held)
+        (held.bytes > self.much || held.steps > MANY_STEPS).then_some(held)
     }
 }
 

@@ -266,6 +266,14 @@ def test_a_long_rollout_is_kept_without_a_word():
     assert before == {name: kept[0][name].tobytes() for name in COLUMNS}
 
 
+def test_more_than_1024_held_steps_warn_even_if_they_are_small():
+    tables = leduc(1)
+    held = [tables.observe() for _ in range(1024)]
+    with pytest.warns(UserWarning, match="you still hold arrays of 1025 earlier steps"):
+        held += [tables.observe() for _ in range(2)]
+    held.clear()
+
+
 def test_a_limit_warns_once_at_half_and_then_stops_before_anything_moves():
     """A step of 4,000 tables has 3.228 MB, so 3 stay below half of 25 MB and 7 below all of it."""
     tables, twin = leduc(4000, 25), leduc(4000)
@@ -274,7 +282,7 @@ def test_a_limit_warns_once_at_half_and_then_stops_before_anything_moves():
         held += [tables.observe() for _ in range(3)]
     assert [str(one.message) for one in warned] == [
         "you still hold arrays of 4 earlier steps. They stay valid but use 13 MB, mostly for "
-        "final_observation. Copy only the fields you keep, or set max_held_mb to limit this"
+        "final_observation. Copy the rows you keep, or set max_held_mb to limit this"
     ]
     actions = tables.random_actions()
     for call in (tables.observe, tables.deal_again, lambda: tables.step(actions)):

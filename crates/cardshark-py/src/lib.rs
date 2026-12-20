@@ -263,7 +263,7 @@ impl Tables {
         self.warned.store(true, Relaxed);
         let text = format!(
             "you still hold arrays of {} earlier steps. They stay valid but use {} MB, mostly for {}. \
-             Copy only the fields you keep, or set max_held_mb to limit this",
+             Copy the rows you keep, or set max_held_mb to limit this",
             held.steps,
             megabytes(held.bytes),
             self.arrays[held.largest].name.bind(py)
