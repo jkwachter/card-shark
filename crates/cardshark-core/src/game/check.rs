@@ -404,8 +404,8 @@ pub fn weights_and_returns_are_sound<G: Game>(
 }
 
 /// In every state of one game, each choice open to the seat that moves next
-/// leads to another key for this seat. Otherwise the seat could not know later
-/// what it did itself, and solvers rely on that.
+/// changes the key of this seat, and each in another way. Otherwise the seat
+/// could not know later what it did itself, and solvers rely on that.
 ///
 /// A choice that is still secret is in no key. It is compared once the others
 /// have chosen too, or as soon as the seat must decide again. Several picks for
@@ -420,7 +420,8 @@ pub fn own_choices_are_kept<G: Game>(
     while let Some((by, action)) = any_action(game, &state, choose) {
         if let Actor::Seat(seat) = by {
             let viewer = Viewer::Seat(seat);
-            legal_actions(game, &view(game, &state, viewer), &mut mask);
+            let before = view(game, &state, viewer);
+            legal_actions(game, &before, &mut mask);
             let actions: Vec<_> = mask.iter().collect();
             let mut after = vec![state; actions.len()];
             for (state, &action) in after.iter_mut().zip(&actions) {
@@ -441,7 +442,13 @@ pub fn own_choices_are_kept<G: Game>(
             }
             let views = after.iter().map(|one| view(game, one, viewer));
             let keys: Vec<_> = views.map(|view| view.knowledge().key()).collect();
+            let before = before.knowledge().key();
             for (i, key) in keys.iter().enumerate() {
+                require!(
+                    *key != before,
+                    "{viewer:?} cannot tell from its key that it chose {:?}",
+                    actions[i]
+                );
                 if let Some(same) = keys[..i].iter().position(|other| other == key) {
                     let (one, two) = (actions[same], actions[i]);
                     return Err(Fault(format!(

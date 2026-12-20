@@ -13,6 +13,9 @@ enum Fault {
     /// The card lies face down until the first move. Then the old event shows it.
     OldDealTurnsUp,
     SecondMoveSilent,
+    /// Only if it is "yes"; "no" and "perhaps" are reported. Seat 0 decides again
+    /// at once, with the same actions.
+    ThirdMoveYesSilent,
     /// The event comes, but does not tell the last two actions apart.
     FirstMoveUnnamed,
     /// By the spectator only.
@@ -24,8 +27,9 @@ enum Fault {
 }
 use Fault::*;
 
-/// One card is laid open before seat 0. Then seats 0, 1 and 0 say no, yes or
-/// perhaps.
+/// Who says no, yes or perhaps, after one card is laid open before seat 0.
+const TURNS: [usize; 4] = [0, 1, 0, 0];
+
 struct YesOrNo {
     deck: Deck,
     names: Names,
@@ -36,7 +40,7 @@ struct YesOrNo {
 struct State {
     carried: i64,
     dealt: bool,
-    said: [usize; 3],
+    said: [usize; 4],
     moves: usize,
 }
 
@@ -81,15 +85,15 @@ impl Game for YesOrNo {
         Ok(State {
             carried,
             dealt: false,
-            said: [0; 3],
+            said: [0; 4],
             moves: 0,
         })
     }
     fn node(&self, state: &State) -> Node {
         match state.moves {
             _ if !state.dealt => Node::Chance,
-            3 => Node::Terminal,
-            moves => Node::Decision(Seat::new(moves % 2).into()),
+            4 => Node::Terminal,
+            moves => Node::Decision(Seat::new(TURNS[moves]).into()),
         }
     }
     fn outcomes(&self, _: &State, mut each: impl FnMut(Action, u32)) {
@@ -136,12 +140,13 @@ impl Game for YesOrNo {
             let i = if swapped { 1 - i } else { i };
             let is = |at, fault| i == at && self.fault == fault;
             let gone = viewer == Viewer::Public && state.moves > 1 && is(0, FirstMoveForgotten);
-            if secret && i == 0 || is(1, SecondMoveSilent) || gone {
+            let unsaid = is(2, ThirdMoveYesSilent) && state.said[i] == 1;
+            if secret && i == 0 || is(1, SecondMoveSilent) || unsaid || gone {
                 continue;
             }
             let named = !is(0, FirstMoveUnnamed) || state.said[i] == 0;
             let head = EventHead {
-                decided_by: Some(Seat::new(i % 2)),
+                decided_by: Some(Seat::new(TURNS[i])),
                 action: named.then(|| Action::new(state.said[i])),
                 ..EventHead::new(EventKind::Named(0))
             };
@@ -164,6 +169,7 @@ fn faults_after_the_first_move_are_found() {
         (NumberChanges, "sees [0], but the deal started from [7]"),
         (OldDealTurnsUp, "Seat(Seat(0)) no longer sees Event"),
         (SecondMoveSilent, "Seat(Seat(1)) cannot tell from its key"),
+        (ThirdMoveYesSilent, "its key that it chose Action(1)"),
         (FirstMoveUnnamed, "whether it chose Action(1) or Action(2)"),
         (
             FirstMoveSecretTooLong,
