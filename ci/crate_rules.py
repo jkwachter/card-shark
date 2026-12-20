@@ -108,6 +108,13 @@ def left_out(root: Path, folders: list[Path], manifests: list[dict]) -> list[str
     return [f"{file.relative_to(root.resolve()).as_posix()} belongs to no program, so nothing in it runs. Add its `mod` line, for a test in main.rs of the tests." for file in sorted(files)]
 
 
+def tests_nobody_runs(root: Path) -> list[str]:
+    """Rust tests in the binding. It runs only inside Python, so the check leaves it out of `cargo test`."""
+    files = sorted((root / "crates/cardshark-py").rglob("*.rs"))
+    return [f"{file.relative_to(root).as_posix()} has a Rust test, which nobody runs. Write it in Python, in python/tests."
+            for file in files if re.search(r"^\s*#\[test\]", file.read_text(encoding="utf-8"), re.M)]
+
+
 def problems(root: Path) -> list[str]:
     try:
         return _problems(root)
@@ -151,6 +158,7 @@ def _problems(root: Path) -> list[str]:
             path = path_to_python(crate, edges)
             if path:
                 found.append(f"{' -> '.join(path)}: the engine must build without Python. Only cardshark-py may use it.")
+    found += tests_nobody_runs(root)
     found += left_out(root, [path.parent for path in manifests], list(manifests.values()))
     found += [f"{crate} is new. Add it to ALLOWED in ci/crate_rules.py, with what it may depend on." for crate in sorted(ours - ALLOWED.keys())]
     return found

@@ -28,6 +28,16 @@ RUN /opt/python/cp311-cp311/bin/python -m venv /opt/cardshark-tools \
     && /opt/cardshark-tools/bin/pip install --no-cache-dir --retries 10 \
         --only-binary :all: --require-hashes -r /opt/tools.txt
 
+# The two Pythons in which every check runs the tests. cardshark itself is
+# installed into them at each check, and goes with the container.
+COPY ci/python.txt /opt/python.txt
+ENV CARDSHARK_PYTHONS=/opt/cardshark-pythons
+RUN for python in 3.11:cp311 3.15.3:cp315; do \
+        uv venv --no-python-downloads --python "/opt/python/${python#*:}-${python#*:}/bin/python" "${CARDSHARK_PYTHONS}/${python%:*}" \
+        && UV_HTTP_RETRIES=15 uv pip install --no-cache --python "${CARDSHARK_PYTHONS}/${python%:*}/bin/python" \
+            --require-hashes --only-binary :all: -r /opt/python.txt || exit 1; \
+    done
+
 # Build output goes to a volume: a folder shared with Windows is slow, and
 # would mix Linux and Windows output.
 ENV CARGO_TARGET_DIR=/target

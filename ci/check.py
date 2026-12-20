@@ -32,8 +32,9 @@ STEPS = [
     ("measuring, self-test", [sys.executable, "ci/test_measure.py"]),
     ("format", ["cargo", "fmt", "--all", "--check"]),
     ("lint", ["cargo", "clippy", "--workspace", "--locked", "--all-targets", "--", *CLIPPY]),
-    ("tests, debug", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast"]),
-    ("tests, release", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--release"]),
+    ("tests, debug", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast"]),
+    ("tests, release", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release"]),
+    ("Python tests", [sys.executable, "ci/python_tests.py"]),
 ]
 # These tests show that a wrong number stops the build. Without its checks a
 # debug build would leave the second one out, and Cargo would not say so.
@@ -109,6 +110,8 @@ def check_here(place: str) -> int:
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
+            elif name == "Python tests":
+                note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
         print(f"  ok  {name:24} {time.perf_counter() - began:6.1f} s{note}", flush=True)
     print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s", flush=True)
     return 0

@@ -127,6 +127,10 @@ class CrateRules(unittest.TestCase):
             with self.subTest(place):
                 self.refused(place, "belongs to no program", crates=crate, files={**files, place: ""})
 
+    def test_a_rust_test_in_the_binding(self):
+        self.refused("cardshark-py/src/lib.rs has a Rust test", crates={"cardshark-py": ""},
+                     files={"crates/cardshark-py/src/lib.rs": "mod tests {\n    #[test]\n    fn works() {}\n}\n"})
+
     def test_an_invalid_manifest_is_named(self):
         self.refused("cardshark-core", "Cargo.toml", "not valid", crates={"cardshark-core": "[dependencies"})
 
