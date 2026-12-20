@@ -27,9 +27,11 @@ from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
+from check import CLIPPY  # noqa: E402
 from machine_lock import FOLDER, NOT_RUN, PATIENCE, Busy, machine  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
 MAX_LOAD = 3.0  # processors that other programs may keep busy
 MAX_NEIGHBOUR = 0.3  # how busy others may keep the other half of our core; a full one costs us about a quarter
 MAX_DRIFT = 3.0  # percent between the calibration before and the one after
@@ -253,7 +255,6 @@ def best_before(calibration: list[float], file: Path) -> dict | None:
 def describe(program: Path) -> dict:
     """Which build this is: source, compiler and profile. Whether it belongs to that source, others check."""
     content, folder = program.read_bytes(), program.resolve().parent
-    os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
     here = ask("rustc", "--version", "--verbose") or ""
     ours = (re.findall(r"commit-hash: (\w+)", here) or ["unknown"])[0].encode()
     built_by = set(re.findall(rb"/rustc/([0-9a-f]{40})", content))  # Rust writes the hash of the compiler into its programs
@@ -268,9 +269,11 @@ def wrong_program(program: Path) -> str | None:
     """Why this is not a benchmark of this checkout as it is now. Only Cargo knows: sources, settings and compiler all count."""
     if program.stem.lower() in ("python", "python3"):
         return None  # the hook in python/benches checks the binding
-    done = subprocess.run(["cargo", "bench", "--locked", "-p", "cardshark-bench", "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
-    if done.returncode:
-        return f"Cargo cannot build the benchmarks:\n{done.stderr[-1000:]}"
+    for words in (["clippy", "--all-targets"], ["bench", "--no-run", "--message-format=json"]):
+        done = subprocess.run(["cargo", *words, "--locked", "-p", "cardshark-bench", *(["--", *CLIPPY] if words[0] == "clippy" else [])],
+                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+        if done.returncode:
+            return f"cargo {words[0]} refuses the benchmarks:\n{done.stderr[-2000:]}"
     built = {Path(one["executable"]): one["fresh"] for one in map(json.loads, done.stdout.splitlines()) if one.get("executable")}
     if program not in built:
         return f"Only what Cargo builds from this checkout now, for release, can be measured: {', '.join(map(str, built))}"

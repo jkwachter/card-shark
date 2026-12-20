@@ -104,7 +104,7 @@ class Programs(unittest.TestCase):
             (4, "without high priority", {"late": True, "STARTING": -1}),
         ):
             with self.subTest(word, expected=expected):
-                code, report = self.measured("import time; time.sleep(0.5); print(f'bench: {2 * 617} ns/iter')", **changes)
+                code, report = self.measured("import time; time.sleep(0.2); print(f'bench: {2 * 617} ns/iter')", **changes)
                 self.assertEqual(code, expected, report)
                 self.assertIn(word, report)
                 self.assertNotIn("1234", report)

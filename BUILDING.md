@@ -67,12 +67,12 @@ python ci/measure.py -- target/release/build/cardshark-bench/.../leduc-....exe -
 
 [criterion](https://bheisler.github.io/criterion.rs/book/) repeats, times and calculates. Add `random` or `recorded` to run only the benchmarks with that name. Without `--bench` it would only try them out, and there is no figure. Do not run `cargo bench` alone: nothing would tell you that the computer was busy.
 
-`ci/measure.py` watches the computer, which criterion does not. It waits until no check runs in any checkout, keeps others from starting one, and puts the benchmark on one processor with high priority. Then it shows what the benchmark printed, or:
+`ci/measure.py` watches the computer, which criterion does not. It waits until no check runs in any checkout, keeps others from starting one, and puts the benchmark on one processor with high priority. Before that it lints `cardshark-bench`, which the check leaves out, and asks Cargo whether the program belongs to the present source, settings and compiler. Then it shows what the benchmark printed, or:
 
 | It ends with | Because |
 |---|---|
-| REFUSED | The computer runs on battery, a container runs, somebody builds, or other programs keep more than three processors, or the other half of our core, busy. An idle Docker engine is fine. |
-| VOID, no figures | One of these began during the measurement, the computer slept, or the processor was more than 3% faster or slower after it than before it |
+| REFUSED | The program is not the one that Cargo builds now. Or the computer runs on battery, a container runs, somebody builds, or other programs keep more than three processors, or the other half of our core, busy. An idle Docker engine is fine. |
+| VOID, no figures | One of these began during the measurement, the computer slept, the processor was more than 3% faster or slower after it than before it, or a part of the benchmark had no high priority |
 
 A processor that slows down and recovers during one run goes unnoticed. The same laptop can also be a third slower for hours without any visible reason; the report gives its speed now, in percent of the best before. So take three measurements at least 10 minutes apart where a figure matters, and report all of them.
 
@@ -83,7 +83,7 @@ python ci/python_tests.py
 python ci/measure.py -- target/python/3.11-.../Scripts/python.exe -I -B -m pytest python/benches
 ```
 
-The first line builds and installs the binding. The report says which one was measured. A debug build, an older one, or one from before your last change is refused. `test_nothing` shows what a benchmark of nothing takes.
+The first line builds and installs the binding. The report says which one was measured. A debug build is refused, and so is one from another source, setting or compiler than the present ones. `test_nothing` shows what a benchmark of nothing takes.
 
 `cargo bench` builds with the settings of `release`. The crate rules refuse a `[profile.bench]` that would change that. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits for a measurement.
 
