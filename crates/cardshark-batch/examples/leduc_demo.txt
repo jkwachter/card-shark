@@ -1,0 +1,26 @@
+Leduc hold'em, 2,000 hands of random legal moves, seed 7
+Jack is lowest, king highest. A card that matches the board card wins; otherwise the higher card.
+
+Hand 1
+  Both players pay 1 chip.
+  Player 1 holds the jack of spades, player 2 the queen of hearts.
+  Player 1 bets 2. Player 2 raises by 2. Player 1 folds.
+  Player 2 wins 3 chips.
+
+Hand 2
+  Both players pay 1 chip.
+  Player 1 holds the jack of spades, player 2 the king of spades.
+  Player 1 bets 2. Player 2 raises by 2. Player 1 folds.
+  Player 2 wins 3 chips.
+
+Hand 3
+  Both players pay 1 chip.
+  Player 1 holds the king of spades, player 2 the jack of hearts.
+  Player 1 bets 2. Player 2 calls.
+  The board card is the jack of spades.
+  Player 1 bets 4. Player 2 calls.
+  Player 2 wins 7 chips with a pair of jacks.
+
+Average:      player 1 wins -0.080 chips per hand (minus is a loss). Exact -0.078, expected between -0.381 and 0.225: inside
+Fingerprint:  42276710a2e624f7
+              Same seed, same fingerprint.
