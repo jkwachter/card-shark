@@ -9,7 +9,7 @@ fn label(text: &str) -> Label {
 
 /// A valid definition, to be spoiled in one place by each test.
 fn valid() -> DeckBuilder {
-    let mut builder = Deck::builder("test-deck", 1);
+    let mut builder = Deck::builder("test-deck", 2);
     builder
         .attribute(
             "colour",
@@ -32,7 +32,7 @@ fn assert_refused(builder: &DeckBuilder, expected: &[&str]) {
 #[test]
 fn a_valid_definition_is_accepted() {
     let deck = valid().build().unwrap();
-    assert_eq!((deck.id(), deck.version()), ("test-deck", 1));
+    assert_eq!((deck.id(), deck.version()), ("test-deck", 2));
     assert_eq!((deck.type_count(), deck.card_count()), (2, 3));
 }
 
@@ -120,6 +120,7 @@ fn a_name_or_code_never_stands_for_two_cards() {
 fn cards_that_look_alike_may_share_a_symbol() {
     let deck = valid()
         .card(Label::new("second star", "*", "y"), 1, &[])
+        .card(Label::new("third star", "*", "z"), 1, &[])
         .build()
         .unwrap();
     for (text, index) in [("star", 1), ("x", 1), ("second star", 2), ("y", 2)] {
@@ -128,7 +129,7 @@ fn cards_that_look_alike_may_share_a_symbol() {
     assert_eq!(
         deck.parse("*").unwrap_err().to_string(),
         "several cards of deck \"test-deck\" have the symbol \"*\"; \
-         expected one of their codes: x y"
+         expected one of their codes: x y z"
     );
 }
 

@@ -12,7 +12,6 @@ pub struct Expected<'a> {
 }
 
 pub fn check_deck(deck: &Deck, expected: &Expected) {
-    print_faces(deck);
     check_numbering(deck, expected);
     check_texts(deck);
     check_attributes(deck, expected);
@@ -45,15 +44,9 @@ fn check_texts(deck: &Deck) {
         let label = deck.label(card);
         assert!(!label.name().is_empty());
         assert!(names.insert(label.name()), "{} twice", label.name());
-        assert_eq!(deck.parse(label.name()), Ok(card));
-        assert_eq!(deck.parse(label.code()), Ok(card));
-        // A symbol is read back unless another card looks the same.
-        let alike = deck
-            .card_types()
-            .filter(|&c| deck.label(c).symbol() == label.symbol())
-            .count();
-        let expected = (alike == 1).then_some(card);
-        assert_eq!(deck.parse(label.symbol()).ok(), expected);
+        for text in [label.name(), label.symbol(), label.code()] {
+            assert_eq!(deck.parse(text), Ok(card));
+        }
     }
     // A hand written as codes can be read back, copies included.
     let written: Vec<_> = deck.cards().map(|card| deck.label(card).code()).collect();
@@ -89,37 +82,4 @@ fn check_attributes(deck: &Deck, expected: &Expected) {
         }
     }
     assert_eq!(deck.attribute_named("no such attribute"), None);
-}
-
-/// Shown by `cargo test -p cardshark-games --test all decks:: -- --nocapture`.
-fn print_faces(deck: &Deck) {
-    let mut lines = format!("{}, version {}\n", deck.id(), deck.version());
-    for card in deck.card_types() {
-        let label = deck.label(card);
-        lines += &format!(
-            "  {:3} x{} {} {} ({})",
-            card.index(),
-            deck.copies(card),
-            label.symbol(),
-            label.code(),
-            label.name()
-        );
-        for attribute in deck.attributes() {
-            let name = deck.attribute_name(attribute);
-            lines += &match deck.value(card, attribute) {
-                Some(value) => {
-                    let label = deck.value_label(value);
-                    format!(
-                        "; {name}: {}, {}, {}",
-                        label.name(),
-                        label.symbol(),
-                        label.code()
-                    )
-                }
-                None => format!("; no {name}"),
-            };
-        }
-        lines.push('\n');
-    }
-    println!("{lines}");
 }
