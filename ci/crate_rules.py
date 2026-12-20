@@ -1,4 +1,4 @@
-"""Rules for the manifests: which crates may depend on what, and no build without its checks.
+"""Rules for the crates: which may depend on what, no build without its checks, and no file that nobody builds.
 
 Cargo accepts any dependency. Without this check, a wrong one would surface
 only when somebody wants the engine without Python, or a tenth game. Nothing is
@@ -81,6 +81,33 @@ def unchecked(root: Path, manifest: dict) -> list[str]:
     return found
 
 
+def left_out(root: Path, folders: list[Path], manifests: list[dict]) -> list[str]:
+    """Rust files that belong to no program or library. Cargo ignores them quietly, with the tests in them.
+
+    It reads the `mod` lines as text. So it also accepts one that `cfg` switches
+    off or that stands in a block comment.
+    """
+    files = {file.resolve() for folder in [*folders, root / "tests"] for file in folder.rglob("*.rs")}
+    todo = []
+    for folder, manifest in zip(folders, manifests):
+        starts = ["build.rs", "src/lib.rs", "src/main.rs", *(f"{kind}/{name}" for kind in ("src/bin", "tests", "examples", "benches") for name in ("*.rs", "*/main.rs"))]
+        todo += [file for start in starts for file in folder.glob(start)]
+        todo += [folder / target["path"] for kind in ("test", "example", "bench", "bin") for target in manifest.get(kind, []) if "path" in target]
+        todo += [folder / manifest["lib"]["path"]] if "path" in manifest.get("lib", {}) else []
+    todo = [(file.resolve(), file.parent.resolve()) for file in todo]
+    while todo:
+        file, below = todo.pop()  # `mod x;` in this file means x.rs or x/mod.rs in the folder `below`
+        if file not in files:
+            continue
+        files.remove(file)
+        for path, name in re.findall(r'^[ \t]*(?:#\[path = "(.+?)"\]\s*)?(?:#\[.*\]\s*)*(?:pub(?:\(.+?\))? )?mod (\w+);', file.read_text(encoding="utf-8"), re.M):
+            if path:
+                todo.append(((file.parent / path).resolve(), (file.parent / path).resolve().parent))
+            else:
+                todo += [(below / f"{name}.rs", below / name), (below / name / "mod.rs", below / name)]
+    return [f"{file.relative_to(root.resolve()).as_posix()} belongs to no program, so nothing in it runs. Add its `mod` line, for a test in main.rs of the tests." for file in sorted(files)]
+
+
 def problems(root: Path) -> list[str]:
     try:
         return _problems(root)
@@ -100,8 +127,8 @@ def _problems(root: Path) -> list[str]:
     found = unchecked(root, top)
     # A package without a source is code in this repository, even if no list names its folder.
     ours = {package["name"] for package in lock.get("package", []) if "source" not in package}
-    for manifest_path in sorted(p for member in workspace["members"] for p in root.glob(f"{member}/Cargo.toml")):
-        manifest = read(manifest_path)
+    manifests = {path: read(path) for path in sorted(p for member in workspace["members"] for p in root.glob(f"{member}/Cargo.toml"))}
+    for manifest_path, manifest in manifests.items():
         crate = manifest.get("package", {}).get("name")
         if crate is None:
             raise ValueError(f"{manifest_path} has no name in [package].")
@@ -124,5 +151,6 @@ def _problems(root: Path) -> list[str]:
             path = path_to_python(crate, edges)
             if path:
                 found.append(f"{' -> '.join(path)}: the engine must build without Python. Only cardshark-py may use it.")
+    found += left_out(root, [path.parent for path in manifests], list(manifests.values()))
     found += [f"{crate} is new. Add it to ALLOWED in ci/crate_rules.py, with what it may depend on." for crate in sorted(ours - ALLOWED.keys())]
     return found
