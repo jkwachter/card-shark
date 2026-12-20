@@ -1,8 +1,25 @@
-//! A mask works on 64 actions at once. Here it is compared with a plain list.
+//! The small numbers of games: their limits, and masks, which work on 64 actions
+//! at once and are compared with a plain list here.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use cardshark_core::game::{Action, Mask};
+use cardshark_core::game::{Action, Mask, Place, Seat};
+
+/// Masks, sets and keys have no room for a number at the limit. In a build
+/// without overflow checks, seat 32 would even turn into seat 0.
+#[test]
+fn the_last_number_exists_and_the_next_one_does_not() {
+    type New = fn(usize) -> usize;
+    let cases: [(New, usize); 3] = [
+        (|i| Seat::new(i).index(), 32),
+        (|i| Place::new(i).index(), 255),
+        (|i| Action::new(i).index(), 65_535),
+    ];
+    for (new, limit) in cases {
+        assert_eq!(new(limit - 1), limit - 1);
+        assert!(catch_unwind(|| new(limit)).is_err(), "{limit}");
+    }
+}
 
 #[test]
 fn a_mask_is_the_same_as_a_plain_list() {
