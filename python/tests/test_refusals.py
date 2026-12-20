@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from cardshark import make, make_vec
+from cardshark import BuffersExhausted, make, make_vec
 
 def make_kuhn(*given, **named):
     return make("kuhn", *given, **named)
@@ -19,9 +19,9 @@ def four(**named):
     (make, {"game_id": "Kuhn"}, 'there is no game "Kuhn"; there are: kuhn, leduc'),
     (make, {"game_id": "Kuhn", "players": 3}, 'there is no game "Kuhn"; there are: kuhn, leduc'),
     (make_kuhn, {"sed": 7},
-     'make has no argument "sed"; it takes game_id, variant, seed, origin, first_env, first_game'),
+     'make has no argument "sed"; it takes game_id, variant, seed, origin, first_env, first_game, max_held_mb'),
     (four, {"players": 3, "sed": 7},
-     'make_vec has no argument "sed"; it takes game_id, num_envs, variant, seed, origin, first_env, first_game'),
+     'make_vec has no argument "sed"; it takes game_id, num_envs, variant, seed, origin, first_env, first_game, max_held_mb'),
     (make_kuhn, {"variant": "3p"}, "variant is '3p', but must be a mapping such as " '{"players": 3, "ranks": 4}'),
     (make_kuhn, {"origin": "eval"}, "origin is 'eval', but must be \"training\" or \"evaluation\""),
     (make_kuhn, {"seed": -1}, "seed is -1, but must be a whole number from 0 to 18446744073709551615"),
@@ -85,3 +85,17 @@ def test_a_refused_reset_changes_nothing():
     with pytest.raises(ValueError, match="seed is 1.5, but must be"):
         env.reset(seed=1.5)
     assert env.seed == 7 and env.step([1] * 4).info_state_key == twin.step([1] * 4).info_state_key
+
+
+@pytest.mark.filterwarnings("ignore")
+def test_a_limit_on_held_arrays_is_passed_on():
+    for wrong in (0, True, 1.5, "8"):
+        with pytest.raises(ValueError, match=f"max_held_mb is {wrong!r}, but must be a whole number from 1 to "):
+            four(max_held_mb=wrong)
+    with pytest.raises(ValueError, match="max_held_mb is 1, but must be at least"):
+        make_vec("leduc", 4096, max_held_mb=1)
+    env, held = make_vec("leduc", 4096, max_held_mb=50), []
+    with pytest.raises(BuffersExhausted, match="max_held_mb is 50. Keep fewer steps"):
+        for _ in range(100):  # 3.3 MB a step
+            held.append(env.reset())
+    assert 10 <= len(held) < 20 and make("kuhn", max_held_mb=None).reset()
