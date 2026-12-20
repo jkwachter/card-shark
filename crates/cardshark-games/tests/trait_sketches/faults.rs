@@ -2,7 +2,7 @@
 //! finds the mistake it is there for.
 
 use cardshark_core::game::check::{self, Fault};
-use cardshark_core::game::{Game, Place, Seat};
+use cardshark_core::game::{apply_checked, Action, Actor, Game, Place, Seat};
 use cardshark_core::view::{SeatView, Viewer};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -99,6 +99,85 @@ fn each_check_finds_its_mistakes() {
             "{mistake:?} was reported as: {found}"
         );
     }
+}
+
+/// One game is enough, and `all` runs every check.
+#[test]
+fn one_game_finds_each_mistake() {
+    let types = FoolsTricks::new(None).action_count();
+    let seat = |seat| Actor::Seat(Seat::new(seat));
+    let refused = "but the view does not say so";
+    for (mistake, message) in [
+        (Mistake::StartsFromAnything, "one number too many"),
+        (Mistake::UndoForgetsPlay, "does not restore the state"),
+        (Mistake::StockNeverShrinks, "the deck has 43"),
+        (Mistake::OrderShownToSpectator, "Public can tell in which"),
+        (Mistake::DealNotReported, "no event reports: hand 0"),
+        (Mistake::TurnedCardFaceDown, "\"crown of moons\" is shown"),
+        (Mistake::OneCardTooMany, "cards dealt, a spectator"),
+        (Mistake::WeightOfOne, "but these cards are left"),
+        (Mistake::Accepts(Actor::Chance, 0), refused),
+        (Mistake::Accepts(Actor::Chance, types), refused),
+        (Mistake::Accepts(Actor::Chance, types - 1), refused),
+        (Mistake::Accepts(seat(0), 0), refused),
+        (Mistake::Accepts(seat(0), types), refused),
+        (Mistake::Accepts(seat(3), 1), refused),
+        (Mistake::PlaysOn, refused),
+        (Mistake::RefusalNamesSeat0, "names Illegal"),
+    ] {
+        let found = check::all(&FoolsTricks::new(Some(mistake)), &[], 1, &mut numbers(2));
+        let found = found.map_or_else(|found| found.to_string(), |()| "nothing".into());
+        assert!(
+            found.contains(message),
+            "{mistake:?} was reported as: {found}"
+        );
+    }
+}
+
+/// Otherwise a card would be shown in another hand, or a number under another
+/// name.
+#[test]
+fn a_view_with_wrong_lists_stops() {
+    for (mistake, message) in [
+        (Mistake::PlacesSwapped, "places come in order"),
+        (Mistake::PlaceLeftOut, "places in the view"),
+        (Mistake::FactLeftOut, "facts in the view"),
+        (Mistake::NumberTooMany, "carried-in numbers in the view"),
+    ] {
+        let game = FoolsTricks::new(Some(mistake));
+        let state = game.start(&[]).unwrap();
+        let found = catch_unwind(AssertUnwindSafe(|| view_of(&game, &state, Viewer::Public)));
+        let found = found.expect_err("the view must stop");
+        let found = found.downcast::<String>().unwrap();
+        assert!(found.contains(message), "{mistake:?}: {found}");
+    }
+}
+
+#[test]
+fn a_deal_of_no_cards_is_no_event() {
+    let game = FoolsTricks::new(Some(Mistake::DealsNothing));
+    let view = view_of(&game, &game.start(&[]).unwrap(), Viewer::Public);
+    assert_eq!(view.knowledge().events().len(), 0);
+}
+
+/// A client can send any number. The rules must answer, not stop the program.
+#[test]
+fn an_unknown_seat_or_action_is_refused_in_words() {
+    let game = FoolsTricks::new(None);
+    let mut state = game.start(&[]).unwrap();
+    let types = game.action_count();
+    let refused = |state: &mut _, by, action| {
+        let error = apply_checked(&game, state, by, Action::new(action));
+        error.expect_err("this must not be possible").legal.len()
+    };
+    let seat = |seat| Actor::Seat(Seat::new(seat));
+    deal(&game, &mut state, TWO_ORDERS[0]);
+    // Both copies of type 5 are gone.
+    assert!(refused(&mut state, Actor::Chance, 5) > 1);
+    deal(&game, &mut state, [10]);
+    assert_eq!(refused(&mut state, seat(0), types), 3);
+    assert_eq!(refused(&mut state, seat(3), 1), 0);
+    assert_eq!(refused(&mut state, Actor::Chance, 5), 0);
 }
 
 /// The public lead changes the key at the same moment, so only the rule that
