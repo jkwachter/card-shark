@@ -49,7 +49,7 @@ fn other_members_of_the_family_are_refused_for_now() {
     assert_eq!(
         refused("raise_caps", Value::Numbers(vec![2, 5])),
         "\"leduc\" cannot be played like this:\n\
-         - option \"raise_caps\" is [2, 5], but must be a list of 1 to 4 numbers, each from 1 to 4; \
+         - option \"raise_caps\" is [2, 5], but must be a list of 1 to 4 whole numbers, each from 1 to 4; \
          for now, only [2, 2] is supported"
     );
 }
@@ -59,6 +59,7 @@ fn metadata_of_the_defaults() {
     let expected = |deck: &str, most_paid: i64, legal, decisions, chance| Metadata {
         deck: (deck.into(), 1),
         seats: 2,
+        action_version: 1,
         payoff: Payoff::ZeroSum,
         return_scale: 1,
         return_bounds: vec![-most_paid..=most_paid; 2],
