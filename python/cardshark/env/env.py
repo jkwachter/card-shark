@@ -20,8 +20,10 @@ class _Environment:
         self.origin, self.first_env, self.first_game = origin, first_env, first_game
         # Why step() is refused now. The tables then hold a game that nobody has seen yet.
         self._waiting = NOT_DEALT
+        self._now = []  # the tables, for the last step of a VecEnv
 
     def _deal(self, seed):
+        """What deals the next game. It goes through `_moving`, which every public method calls."""
         if seed is not None:
             if self.first_game:
                 raise ValueError(f"reset(seed={seed}) would go back to game 0, but this environment "
@@ -30,16 +32,20 @@ class _Environment:
             self.seed, self._tables = self._start(seed)
             self._waiting = NOT_DEALT
         unseen = self._waiting in (NOT_DEALT, OVER)
-        return self._moving(self._tables.observe if unseen else self._tables.deal_again)
+        return self._tables.observe if unseen else self._tables.deal_again
 
     def _moving(self, call, *arguments):
         """Runs a call that moves the tables. Until its step is made, a step is refused, because
-        after Ctrl-C the caller would act in a state that nobody has seen."""
+        after Ctrl-C the caller would act in a state that nobody has seen. The last step of a
+        VecEnv loses its tables for the same reason: it would give keys of other games."""
         waiting, self._waiting = self._waiting, INTERRUPTED
+        tables = self._now.copy()
+        self._now.clear()
         try:
             return call(*arguments)
         except Exception:  # Nothing moved, or the tables say themselves that they are broken.
             self._waiting = waiting
+            self._now += tables
             raise
 
 
@@ -56,7 +62,7 @@ class Env(_Environment):
 
         With a seed: start again at game 0 of that seed. This is refused if `first_game` is not 0.
         """
-        return self._step(self._deal(seed))
+        return self._step(self._moving(self._deal(seed)))
 
     def step(self, action) -> Step:
         """Carry out the action of the seat that decides, and return what follows.
@@ -99,7 +105,6 @@ class VecEnv(_Environment):
     def __init__(self, num_envs, *common):
         super().__init__(*common)
         self.num_envs = num_envs
-        self._now = []
 
     def reset(self, seed=None) -> VecStep:
         """Deal a new game at every table and return the first step.
@@ -107,7 +112,7 @@ class VecEnv(_Environment):
         Games still running are dropped and never reported, which favours short games in an average.
         With a seed: start again at game 0 of that seed. This is refused if `first_game` is not 0.
         """
-        return self._move(self._deal, seed)
+        return self._show(self._moving(self._deal(seed)))
 
     def step(self, actions) -> VecStep:
         """Carry out one action for each row of the last step, and return what follows.
@@ -118,18 +123,9 @@ class VecEnv(_Environment):
         """
         if self._waiting:
             raise RuntimeError(self._waiting)
-        return self._move(self._moving, self._tables.step, actions)
+        return self._show(self._moving(self._tables.step, actions))
 
-    def _move(self, call, *arguments):
-        # The last step loses the tables before they move. After Ctrl-C during the call, it would
-        # otherwise give keys of other games without an error.
-        tables = self._now.copy()
-        self._now.clear()
-        try:
-            columns = call(*arguments)
-        except Exception:
-            self._now += tables
-            raise
+    def _show(self, columns):
         step, self._waiting = VecStep(**columns), None
         step._now = self._now = [self._tables]
         return step
