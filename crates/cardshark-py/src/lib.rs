@@ -268,9 +268,9 @@ impl Tables {
             megabytes(held.bytes),
             self.arrays[held.largest].name.bind(py)
         );
-        // Level 2 is whoever called the method of the package that calls this.
+        // Level 3: the caller of a public method, which calls the binding through one helper.
         let class = py.get_type::<PyUserWarning>();
-        PyErr::warn(py, &class, &CString::new(text)?, 2)
+        PyErr::warn(py, &class, &CString::new(text)?, 3)
     }
 
     fn full(&self, py: Python<'_>, full: Full) -> PyResult<PyErr> {
