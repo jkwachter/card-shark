@@ -178,6 +178,10 @@ impl ViewWriter<'_> {
     ///
     /// An event never changes later: what becomes known about it afterwards, such
     /// as a card that is turned up, is a new event.
+    ///
+    /// Every action of a seat needs one that this seat sees, even if the action
+    /// was forced. Only unfinished [`picks`](ViewWriter::picks) and secret cards
+    /// ([`committed`](ViewWriter::committed)) have none yet.
     pub fn event(
         &mut self,
         head: EventHead,
