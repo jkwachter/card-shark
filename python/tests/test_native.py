@@ -93,6 +93,9 @@ def test_key_and_legal_actions_are_those_of_the_deciding_seat():
         step = tables.step(actions)
         one_of_many.step(actions[3:4])
     assert seen == set(words)
+    # One key in full. The zeros at its end belong to it.
+    whole = "0101000000000000020000000001000000000100050000000002000001000000"
+    assert leduc(1).info_state_key() == [bytes.fromhex(whole)]
 
 
 def test_nothing_but_the_step_holds_its_memory():

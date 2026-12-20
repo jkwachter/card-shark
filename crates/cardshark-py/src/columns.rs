@@ -92,7 +92,6 @@ impl Column {
 /// What is true of a game for as long as it is played.
 pub struct Facts {
     pub columns: Vec<Column>,
-    #[expect(dead_code, reason = "the description of a game will read it")]
     pub actions: Vec<String>,
 }
 
