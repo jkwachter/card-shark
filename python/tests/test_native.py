@@ -27,7 +27,7 @@ TYPES = {
 
 
 def leduc(tables=8, seeds=(7,), first_env=0, first_game=0):
-    return Tables("leduc", tables, list(seeds), "training", first_env, first_game)
+    return Tables("leduc", {}, tables, list(seeds), "training", first_env, first_game)
 
 
 def same(one, two, rows=slice(None), other_rows=slice(None)):
@@ -41,7 +41,7 @@ def same(one, two, rows=slice(None), other_rows=slice(None)):
     ("leduc", "evaluation", 0xEA8C9C21),
 ])
 def test_every_byte_is_the_engines(game, origin, expected):
-    tables, checksum = Tables(game, 8, [7], origin, 3, 5), 0
+    tables, checksum = Tables(game, {}, 8, [7], origin, 3, 5), 0
     for number in range(200):
         if number == 0:
             step = tables.observe()
@@ -166,6 +166,6 @@ def test_after_a_stop_halfway_every_call_says_so():
 
 def test_what_cannot_be_set_up_is_refused():
     with pytest.raises(ValueError, match='there is no game "Leduc"; there are: kuhn, leduc'):
-        Tables("Leduc", 1, [7], "training", 0, 0)
+        Tables("Leduc", {}, 1, [7], "training", 0, 0)
     with pytest.raises(MemoryError, match=r"4294967295 tables of leduc need at least \d{4,} GB, which the system"):
         leduc(2**32 - 1)
