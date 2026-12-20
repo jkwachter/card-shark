@@ -38,6 +38,7 @@ fn definition() -> Definition {
                 only_default_yet: false,
             },
         ],
+        misfits: |_| vec![],
         rules: vec![Rule {
             text: "The higher card wins.",
             citation: Citation::Source {

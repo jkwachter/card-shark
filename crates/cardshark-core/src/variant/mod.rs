@@ -19,7 +19,7 @@ use std::ops::RangeInclusive;
 
 /// Everything there is to say about the options and rules of one game. It can
 /// be used once [`Schema::new`] has checked it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Definition {
     /// Short and fixed: it identifies the game in variants.
     pub id: &'static str,
@@ -27,6 +27,9 @@ pub struct Definition {
     pub name: &'static str,
     pub sources: Vec<Source>,
     pub options: Vec<OptionDefinition>,
+    /// What is wrong with values that are each allowed but do not fit together,
+    /// in one sentence for each problem. It sees every option with its value.
+    pub misfits: fn(&Variant) -> Vec<String>,
     /// Rules that cannot be changed.
     pub rules: Vec<Rule>,
 }
@@ -105,18 +108,23 @@ impl Allowed {
 }
 
 /// A checked [`Definition`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Schema(Definition);
 
 impl Schema {
     /// Refuses empty texts, names that occur twice, citations of unknown
-    /// sources and defaults that are not allowed. Reports all of them at once.
+    /// sources and defaults that are not allowed or do not fit together. Reports
+    /// all of them at once.
     pub fn new(definition: Definition) -> Result<Schema, DefinitionError> {
-        let problems = check::problems(&definition);
+        let mut problems = check::problems(&definition);
+        let schema = Schema(definition);
         if problems.is_empty() {
-            Ok(Schema(definition))
+            problems = (schema.0.misfits)(&schema.default_variant());
+        }
+        if problems.is_empty() {
+            Ok(schema)
         } else {
-            let game = definition.id;
+            let game = schema.0.id;
             Err(DefinitionError { game, problems })
         }
     }
@@ -166,6 +174,9 @@ impl Schema {
             } else {
                 variant.values[at].1 = value.clone();
             }
+        }
+        if problems.is_empty() {
+            problems = (self.0.misfits)(&variant);
         }
         if problems.is_empty() {
             Ok(variant)
