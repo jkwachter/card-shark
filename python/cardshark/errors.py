@@ -2,7 +2,11 @@
 
 
 class IllegalActionError(ValueError):
-    """An action that the rules do not allow now. Nothing has moved."""
+    """An action that the rules do not allow now. Nothing has moved.
+
+    `index` is its place in `actions`. `index` and `env_id` are None for `Env`. `legal_actions` maps
+    each word to its number.
+    """
 
     def __init__(self, index, env_id, seat, action, name, legal_actions):
         # Exceptions are pickled through their arguments, so all go there.
@@ -22,3 +26,7 @@ class IllegalActionError(ValueError):
         legal = f"{', '.join(most)} or {last}" if most else last
         return (f"{which} is {self.action} ({self.name or 'no such action'}), "
                 f"but seat {self.seat} may only choose {legal} now. {rest}")
+
+
+class StaleStepError(RuntimeError):
+    """`info_state_key` or `info` was first read too late, or from a copy of the step."""
