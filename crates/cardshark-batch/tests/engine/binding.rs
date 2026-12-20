@@ -70,6 +70,12 @@ impl GameVisitor for Compare {
                 assert!(found == expected, "{name} in step {step}");
                 crc = checksum(crc, &found);
             }
+            let keys = self.binding.info_state_key().ok().unwrap();
+            let legal = self.binding.legal_actions().ok().unwrap();
+            for at in 0..TABLES {
+                assert_eq!(keys[at], batch.info_state_key(at).unwrap());
+                assert_eq!(legal[at], batch.legal_actions(at).unwrap());
+            }
             ended += rows.done.iter().filter(|&&done| done).count();
             before = now;
         }
@@ -86,7 +92,6 @@ impl Compare {
         let units = rows.returns.iter().map(|&n| i16::try_from(n).unwrap());
         let one_point = f32::from(u8::try_from(self.units_per_point).unwrap());
         let rewards: Vec<_> = units.map(|n| f32::from(n) / one_point).collect();
-        let seats: Vec<_> = rows.seats.iter().map(|&seat| i64::from(seat)).collect();
         let ended = rows.done.iter().zip(before);
         let ended: Vec<_> = ended
             .map(|(&done, game)| if done { game } else { -1 })
@@ -94,7 +99,7 @@ impl Compare {
         [
             floats(&rows.observations),
             truths(&rows.masks),
-            whole(&seats),
+            whole(&rows.seats),
             floats(&rewards),
             whole(&rows.returns),
             truths(&rows.done),
