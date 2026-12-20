@@ -110,7 +110,7 @@ class Programs(unittest.TestCase):
 
     def test_a_child_of_a_child_gets_high_priority_too(self):
         # Python in an environment is one. In a program of its own, because the job would hold this one.
-        last = "import ctypes, time; time.sleep(3); print('class', ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1)))"
+        last = "import ctypes, time; time.sleep(1.5); print('class', ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1)))"
         middle = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {last!r}])"
         code = f"import sys; sys.path.insert(0, {str(CI)!r}); sys.dont_write_bytecode = True; import measure; print(measure.Job().run([sys.executable, '-c', {middle!r}]))"
         self.assertIn(f"class {subprocess.HIGH_PRIORITY_CLASS}", measure.ask(sys.executable, "-c", code) or "failed")
