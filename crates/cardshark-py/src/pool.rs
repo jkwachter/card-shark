@@ -7,9 +7,10 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::columns::{Memory, LEAST_STEPS};
+use super::columns::{system_gives, system_has_free, Memory, LEAST_STEPS};
 
-/// Whoever holds more than this may not know it. No usual rollout is so long.
+/// Whoever holds more than half of what is free at the start, or this where the
+/// system does not say, may not know it. No usual rollout is so long.
 const MUCH: usize = 1_000_000_000;
 const MANY_STEPS: usize = 1024;
 
@@ -56,7 +57,10 @@ pub struct Lent {
 
 impl Pool {
     pub fn new(sizes: Vec<usize>, limit: Option<usize>) -> Arc<Pool> {
-        let usual = MUCH.max(LEAST_STEPS * sizes.iter().sum::<usize>());
+        let free = system_has_free().map(|free| usize::try_from(free / 2).unwrap_or(usize::MAX));
+        let usual = free
+            .unwrap_or(MUCH)
+            .max(LEAST_STEPS * sizes.iter().sum::<usize>());
         Arc::new(Pool {
             limit: limit.unwrap_or(usize::MAX),
             much: limit.map_or(usual, |limit| limit / 2),
@@ -87,14 +91,14 @@ impl Pool {
             let held = self.count(shelves);
             let free = self.sizes.iter().zip(&shelves.free);
             let free: usize = free.map(|(size, free)| size * free.len()).sum();
-            if held.bytes + free + new > self.limit || !self.make(shelves) {
+            if held.bytes + free + new > self.limit || !self.gives(new, shelves) {
                 // Much of one column was held before, and now much of another is.
                 shelves.free.iter_mut().for_each(Vec::clear);
                 new = missing(&shelves.free);
                 if held.bytes + new > self.limit {
                     return Err(Full::Limit(held));
                 }
-                if !self.make(shelves) {
+                if !self.gives(new, shelves) {
                     return Err(Full::System(new));
                 }
             }
@@ -108,8 +112,11 @@ impl Pool {
         Ok(shelves.free.iter_mut().enumerate().map(lend).collect())
     }
 
-    /// New memory where none is free. Says whether the system gave it.
-    fn make(&self, shelves: &mut Shelves) -> bool {
+    /// New memory where none is free, `new` bytes. Says whether the system gave it.
+    fn gives(&self, new: usize, shelves: &mut Shelves) -> bool {
+        if !system_gives(new as u128) {
+            return false;
+        }
         let mut columns = self.sizes.iter().zip(&mut shelves.free);
         columns.all(|(&size, free)| {
             if free.is_empty() {
