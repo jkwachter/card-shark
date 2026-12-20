@@ -161,8 +161,8 @@ impl Tables {
     fn random_actions(&self, py: Python<'_>) -> PyResult<Vec<i64>> {
         let mut actions = vec![0; self.count];
         let mut tables = self.lock()?;
-        let tables = &mut **tables;
-        let done = py.detach(|| tables.random_actions(&mut actions));
+        let (tables, out) = (&mut **tables, &mut actions);
+        let done = py.detach(move || tables.random_actions(out));
         done.map_err(|error| self.failed(py, error))?;
         Ok(actions)
     }
@@ -255,7 +255,9 @@ impl Tables {
 
     fn failed(&self, py: Python<'_>, error: BatchError) -> PyErr {
         match error {
-            BatchError::Refused(refusal) => self.illegal(py, &refusal).unwrap_or_else(|error| error),
+            BatchError::Refused(refusal) => {
+                self.illegal(py, &refusal).unwrap_or_else(|error| error)
+            }
             BatchError::Broken => PyRuntimeError::new_err(BROKEN),
             error => PyRuntimeError::new_err(error.to_string()),
         }

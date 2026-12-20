@@ -92,7 +92,7 @@ pub struct Column {
 }
 
 impl Column {
-    fn row_bytes(&self) -> usize {
+    pub fn row_bytes(&self) -> usize {
         self.shape.iter().product::<usize>() * self.kind.1
     }
 }

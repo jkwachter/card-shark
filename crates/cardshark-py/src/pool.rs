@@ -76,7 +76,10 @@ impl Pool {
         let shelves = &mut *self.shelves();
         let missing = |free: &[Vec<Memory>]| -> usize {
             let columns = self.sizes.iter().zip(free);
-            columns.filter(|(_, f)| f.is_empty()).map(|(size, _)| size).sum()
+            columns
+                .filter(|(_, f)| f.is_empty())
+                .map(|(size, _)| size)
+                .sum()
         };
         let mut new = missing(&shelves.free);
         if new > 0 {

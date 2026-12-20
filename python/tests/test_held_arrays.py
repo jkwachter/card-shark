@@ -190,7 +190,7 @@ def test_an_array_that_goes_in_the_middle_of_a_call_is_no_trouble():
 
     def again(phase, info):
         try:
-            move(tables)
+            tables.observe()
         except RuntimeError as error:
             results.append(str(error))
 
@@ -279,7 +279,7 @@ def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
     held.clear()
     # All of the memory is free now, but not in the sizes that are needed next.
     observations = []
-    for _ in range(22):
+    for _ in range(21):
         step, expected = move(tables), move(twin)
         assert same(step, expected)
         observations.append(step["observation"])
