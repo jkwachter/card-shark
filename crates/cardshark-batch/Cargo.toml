@@ -12,3 +12,7 @@ cardshark-core = { path = "../cardshark-core" }
 
 [dev-dependencies]
 cardshark-games = { path = "../cardshark-games" }
+
+[[example]]
+name = "leduc_demo"
+test = true
