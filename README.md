@@ -18,15 +18,15 @@ You build the install file yourself. [BUILDING.md](BUILDING.md) says what you ne
 - **Windows,** with Docker: `python ci/wheel.py` makes the file for Linux in the container, then the one for Windows. `--native` makes only the one for Windows, without Docker.
 - **Linux,** with Docker: `python ci/container.py python ci/wheel.py --inside`
 
-The files land in `dist/`. Install the one for your system, best into a virtual environment: `python -m pip install dist/NAME.whl`
+The files land in `dist/`: `win_amd64` in the name is for Windows, `manylinux` for Linux. Install yours, best into a virtual environment, with `python -m pip install dist/` and its name. pip also installs NumPy.
 
-## Play one hand with random moves
+## Play one hand of Kuhn poker with random moves
 
 ```python
 import random
 import cardshark
 
-env = cardshark.make("leduc", seed=7)
+env = cardshark.make("kuhn", seed=7)
 step = env.reset()
 while not step.terminated:
     word, action = random.choice(list(step.info["legal_actions"].items()))
