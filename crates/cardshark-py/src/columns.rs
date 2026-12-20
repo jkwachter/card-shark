@@ -10,7 +10,12 @@ use cardshark_core::game::{Action, Actor, Game, GameVisitor, Seat};
 use cardshark_core::rng::{GameCounter, Origin, RootKey};
 use cardshark_core::view::Encoder;
 
+/// Set-up asks for memory for so many steps. Somebody who still looks at the last
+/// two needs a third piece for the next one, and one more is to spare.
+pub const LEAST_STEPS: usize = 4;
+
 /// The memory of one column. `u64` keeps every type in it aligned.
+#[derive(Default)]
 pub struct Memory {
     cells: Box<[UnsafeCell<u64>]>,
     bytes: usize,
@@ -22,13 +27,16 @@ pub struct Memory {
 unsafe impl Sync for Memory {}
 
 impl Memory {
-    /// Filled with zeros.
-    fn new(bytes: usize) -> Memory {
-        let cells = vec![0_u64; bytes.div_ceil(size_of::<u64>())];
-        Memory {
-            cells: cells.into_iter().map(UnsafeCell::new).collect(),
+    /// Filled with zeros. `None` if the system does not give so much.
+    pub fn new(bytes: usize) -> Option<Memory> {
+        let count = bytes.div_ceil(size_of::<u64>());
+        let mut cells = Vec::new();
+        cells.try_reserve_exact(count).ok()?;
+        cells.resize_with(count, || UnsafeCell::new(0));
+        Some(Memory {
+            cells: cells.into_boxed_slice(),
             bytes,
-        }
+        })
     }
 
     pub fn bytes(&self) -> usize {
@@ -84,7 +92,7 @@ pub struct Column {
 }
 
 impl Column {
-    fn row_bytes(&self) -> usize {
+    pub fn row_bytes(&self) -> usize {
         self.shape.iter().product::<usize>() * self.kind.1
     }
 }
@@ -95,15 +103,16 @@ pub struct Facts {
     pub actions: Vec<String>,
 }
 
-/// Tables at which some game is played. Every call gives new memory for each of
-/// the [`columns`](Facts::columns), in their order.
+/// Tables at which some game is played. Every step is written into `memory`, which
+/// has one piece for each of the [`columns`](Facts::columns), in their order.
+/// Whatever the pieces held before is gone afterwards.
 pub trait AnyTables: Send {
     fn facts(&self) -> &Facts;
     /// The rows as they stand now, with no result.
-    fn observe(&mut self) -> Result<Vec<Memory>, BatchError>;
-    fn step(&mut self, actions: &[i64]) -> Result<Vec<Memory>, BatchError>;
+    fn observe(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError>;
+    fn step(&mut self, actions: &[i64], memory: &mut [&mut Memory]) -> Result<(), BatchError>;
     /// Gives up the game at every table and deals the next one.
-    fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError>;
+    fn deal_again(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError>;
     fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError>;
     /// For each row, the key of what the deciding seat knows now.
     fn info_state_key(&mut self) -> Result<Vec<Vec<u8>>, BatchError>;
@@ -124,16 +133,19 @@ struct Tables<G: Game, E> {
 impl<G: Game, E: Encoder<G>> Tables<G, E> {
     fn rows(
         &mut self,
+        memory: &mut [&mut Memory],
         write: impl FnOnce(&mut Batch<G, E>, &mut Out<'_>) -> Result<(), BatchError>,
-    ) -> Result<Vec<Memory>, BatchError> {
-        let rows = self.games.len();
-        let columns = self.facts.columns.iter();
-        let mut memory: Vec<_> = columns.map(|c| Memory::new(rows * c.row_bytes())).collect();
-        let [observation, mask, player, rewards, units, terminated, _truncated, finals, final_game, env_id, game_number] =
-            memory.as_mut_slice()
+    ) -> Result<(), BatchError> {
+        let [observation, mask, player, rewards, units, terminated, truncated, finals, final_game, env_id, game_number] =
+            memory
         else {
             unreachable!("eleven columns, as in `facts`");
         };
+        // `Game::returns` and `Encoder::encode` promise to write every number. But the
+        // engine writes no final observation where no game ended, and nobody writes
+        // `truncated` yet.
+        finals.floats().fill(0.0);
+        truncated.truths();
         let mut out = Out {
             observations: observation.floats(),
             masks: mask.truths(),
@@ -154,7 +166,7 @@ impl<G: Game, E: Encoder<G>> Tables<G, E> {
             *game = whole(self.batch.number(row).game);
         }
         game_number.whole().copy_from_slice(&self.games);
-        Ok(memory)
+        Ok(())
     }
 }
 
@@ -163,19 +175,19 @@ impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
         &self.facts
     }
 
-    fn observe(&mut self) -> Result<Vec<Memory>, BatchError> {
-        self.rows(|batch, out| batch.observe(out))
+    fn observe(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError> {
+        self.rows(memory, |batch, out| batch.observe(out))
     }
 
-    fn step(&mut self, actions: &[i64]) -> Result<Vec<Memory>, BatchError> {
-        self.rows(|batch, out| batch.step(actions, out))
+    fn step(&mut self, actions: &[i64], memory: &mut [&mut Memory]) -> Result<(), BatchError> {
+        self.rows(memory, |batch, out| batch.step(actions, out))
     }
 
-    fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError> {
+    fn deal_again(&mut self, memory: &mut [&mut Memory]) -> Result<(), BatchError> {
         for table in 0..self.games.len() {
             self.batch.reset(table, None)?;
         }
-        self.observe()
+        self.observe(memory)
     }
 
     fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError> {
@@ -231,10 +243,9 @@ impl GameVisitor for SetUp {
 
     fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
         let facts = facts(&game, &encoder);
-        // Without memory, Rust or Linux ends the whole program, so ask first. Whoever
-        // makes a step holds the one before it, so two of them exist.
+        // Without memory, Rust or Linux ends the whole program, so ask first.
         let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
-        let needed = u128::from(self.tables) * (2 * row + size_of::<G::State>()) as u128;
+        let needed = u128::from(self.tables) * (LEAST_STEPS * row + size_of::<G::State>()) as u128;
         let available = linux_has_free().is_none_or(|free| needed < free)
             && usize::try_from(needed)
                 .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
