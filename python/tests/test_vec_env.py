@@ -90,15 +90,21 @@ def test_keys_and_words_can_be_read_until_the_tables_move():
     assert pickle.loads(pickle.dumps(read)).info_state_key == keys
 
 
-@pytest.mark.parametrize("call, actions", [(make, 1), (lambda *given, **named: make_vec(*given, 4, **named), [1] * 4)])
-def test_after_an_interruption_nothing_goes_on_without_reset(call, actions):
+# Env asks for the key after the step, so an interruption there counts too.
+@pytest.mark.parametrize("call, actions, where", [(make, 1, "step"), (make, 1, "info_state_key"),
+                                                  (lambda *given, **named: make_vec(*given, 4, **named), [1] * 4, "step")])
+def test_after_an_interruption_nothing_goes_on_without_reset(call, actions, where):
     env = call("leduc", seed=7)
     step, tables = env.reset(), env._tables
 
     class Interrupted:
-        def step(self, actions):
-            tables.step(actions)
-            raise KeyboardInterrupt
+        def __getattr__(self, name):
+            def interrupted(*arguments):
+                result = getattr(tables, name)(*arguments)
+                if name == where:
+                    raise KeyboardInterrupt
+                return result
+            return interrupted
 
     env._tables = Interrupted()
     with pytest.raises(KeyboardInterrupt):
