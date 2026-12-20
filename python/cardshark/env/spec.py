@@ -1,6 +1,7 @@
 """What is being played, as plain data."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ class GameSpec:
     """
 
     game_id: str
-    variant: dict[str, int | tuple[int, ...]]
+    variant: MappingProxyType  # read-only, so that no stored spec names another game
     deck: tuple[str, int]
     num_seats: int
     units_per_point: int
@@ -62,7 +63,10 @@ class GameSpec:
 
     def to_dict(self) -> dict:
         """The same as plain dicts, for example for a JSON file."""
-        return asdict(self)
+        return asdict(replace(self, variant=dict(self.variant)))
+
+    def __reduce__(self):  # A read-only mapping cannot be pickled itself.
+        return read, (self.to_dict(),)
 
 
 def read(data) -> GameSpec:
@@ -70,4 +74,4 @@ def read(data) -> GameSpec:
     seen, action = data["observation_spec"], data["action_spec"]
     seen = seen | {"fields": tuple(FieldSpec(**part) for part in seen["fields"])}
     parts = {"observation_spec": ObservationSpec(**seen), "action_spec": ActionSpec(**action)}
-    return GameSpec(**data | parts)
+    return GameSpec(**data | parts | {"variant": MappingProxyType(dict(data["variant"]))})

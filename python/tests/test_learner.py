@@ -1,6 +1,8 @@
 """What a learner needs to know about a game, and the first learner that uses it."""
 
+import copy
 import json
+import pickle
 
 import numpy as np
 import pytest
@@ -23,6 +25,9 @@ def test_the_spec_is_what_the_engine_says(game, options):
     assert spec.action_spec.names[spec.action_spec.num_actions - 1] and spec.observation_spec.fields[0].about
     with pytest.raises(AttributeError):
         spec.num_seats = 5
+    with pytest.raises(TypeError):
+        spec.variant["players"] = 5
+    assert pickle.loads(pickle.dumps(spec)) == copy.deepcopy(spec) == spec
 
 
 def probabilities(weights, step):
