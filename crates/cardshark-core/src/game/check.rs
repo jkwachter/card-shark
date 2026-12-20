@@ -18,7 +18,8 @@
 //! - another sign of a hidden card in a view: in the action, the seat or a place
 //!   of an event, in the picks, or in the sizes of two places that begin to
 //!   depend on it only late in a game. Facts repeat what the view betrays;
-//! - a visible order of cards outside the hands, or in a deal after the first.
+//! - a visible order of cards outside the hands, or in a deal after the first;
+//! - dealt cards that a view forgets while chance is still dealing.
 //!
 //! [`encoder_is_sound`] is not part of [`all`], because it needs an encoder.
 
@@ -63,12 +64,14 @@ pub fn all<G: Game>(
         key_holds_everything(game, carried, choose)?;
         only_reported_cards_are_shown(game, carried, choose)?;
         weights_and_returns_are_sound(game, carried, choose)?;
+        own_choices_are_kept(game, carried, choose)?;
+        nothing_is_forgotten(game, carried, choose)?;
     }
     Ok(())
 }
 
-/// Every view shows exactly the numbers the deal started from, and a list of
-/// the wrong length is refused.
+/// Before the deal, every view shows exactly the numbers it starts from, and a
+/// list of the wrong length is refused. For later, see [`nothing_is_forgotten`].
 pub fn carried_in_is_shown<G: Game>(game: &G, carried: &[i64]) -> Result<(), Fault> {
     let state = begin(game, carried)?;
     for viewer in viewers(game) {
@@ -398,6 +401,94 @@ pub fn weights_and_returns_are_sound<G: Game>(
         "the returns keep or add to what the list held before"
     );
     Ok(())
+}
+
+/// In every state of one game, each choice open to the seat that moves next
+/// leads to another key for this seat. Otherwise the seat could not know later
+/// what it did itself, and solvers rely on that.
+///
+/// A choice that is still secret is in no key. It is compared once the others
+/// have chosen too, or as soon as the seat must decide again. Several picks for
+/// one choice count as a set.
+pub fn own_choices_are_kept<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let mut state = begin(game, carried)?;
+    let mut mask = Mask::new();
+    while let Some((by, action)) = any_action(game, &state, choose) {
+        if let Actor::Seat(seat) = by {
+            let viewer = Viewer::Seat(seat);
+            legal_actions(game, &view(game, &state, viewer), &mut mask);
+            let actions: Vec<_> = mask.iter().collect();
+            let mut after = vec![state; actions.len()];
+            for (state, &action) in after.iter_mut().zip(&actions) {
+                step(game, state, Actor::Seat(seat), action)?;
+            }
+            while let Some(one) = after.first() {
+                let seen = view(game, one, viewer);
+                let status = seen.status();
+                if status.committed().is_empty() || status.owing().contains(seat) {
+                    break;
+                }
+                let Some((by, action)) = any_action(game, one, choose) else {
+                    break;
+                };
+                for state in &mut after {
+                    step(game, state, by, action)?;
+                }
+            }
+            let views = after.iter().map(|one| view(game, one, viewer));
+            let keys: Vec<_> = views.map(|view| view.knowledge().key()).collect();
+            for (i, key) in keys.iter().enumerate() {
+                if let Some(same) = keys[..i].iter().position(|other| other == key) {
+                    let (one, two) = (actions[same], actions[i]);
+                    return Err(Fault(format!(
+                        "{viewer:?} cannot tell from its key whether it chose {one:?} or {two:?}"
+                    )));
+                }
+            }
+        }
+        step(game, &mut state, by, action)?;
+    }
+    Ok(())
+}
+
+/// In every state of one game, every view shows the numbers the deal started
+/// from, and still shows every earlier event as it was. What becomes known about
+/// an event later is an event of its own.
+pub fn nothing_is_forgotten<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let (mut before, mut dealing) = (Vec::<SeatView>::new(), false);
+    walk(game, carried, choose, &mut |state| {
+        let now: Vec<_> = viewers(game).map(|who| view(game, state, who)).collect();
+        for (i, view) in now.iter().enumerate() {
+            let known = view.knowledge();
+            let (viewer, shown) = (known.viewer(), known.carried_in());
+            require!(
+                shown == carried,
+                "{viewer:?} sees {shown:?}, but the deal started from {carried:?}"
+            );
+            let Some(old) = before.get(i) else {
+                continue;
+            };
+            let mut old: Vec<_> = old.knowledge().events().collect();
+            // Cards dealt in one go are one event, which may have grown.
+            while dealing && old.last().is_some_and(|e| e.head.kind == EventKind::Dealt) {
+                old.pop();
+            }
+            let mut events = known.events();
+            if let Some(lost) = old.into_iter().find(|&event| events.next() != Some(event)) {
+                return Err(Fault(format!("{viewer:?} no longer sees {lost:?}")));
+            }
+        }
+        (before, dealing) = (now, game.node(state) == Node::Chance);
+        Ok(())
+    })
 }
 
 /// The fields of an encoder are its whole observation, and in every state of one

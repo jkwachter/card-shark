@@ -175,6 +175,9 @@ impl ViewWriter<'_> {
 
     /// Anything else that happened, with the cards that became known to this
     /// viewer and the number of those that did not.
+    ///
+    /// An event never changes later: what becomes known about it afterwards, such
+    /// as a card that is turned up, is a new event.
     pub fn event(
         &mut self,
         head: EventHead,
@@ -195,6 +198,9 @@ impl ViewWriter<'_> {
     }
 
     /// The viewer's own finished choice, while other seats have yet to choose.
+    ///
+    /// A secret choice that is not one of cards, such as a sealed bid, needs an
+    /// [`event`](ViewWriter::event) of its own at once, which only its owner sees.
     pub fn committed(&mut self, cards: impl IntoIterator<Item = CardType>) {
         append(&mut self.view.status.committed, cards, 0);
     }
