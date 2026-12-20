@@ -66,6 +66,7 @@ pub fn all<G: Game>(
         weights_and_returns_are_sound(game, carried, choose)?;
         own_choices_are_kept(game, carried, choose)?;
         nothing_is_forgotten(game, carried, choose)?;
+        events_fit_the_game(game, carried, choose)?;
     }
     Ok(())
 }
@@ -162,6 +163,45 @@ pub fn mask_equals_rules<G: Game>(
         for action in (0..=last.max(game.deck().type_count())).map(Action::new) {
             let listed = outcomes.iter().any(|entry| entry.0 == action);
             try_action(game, state, Actor::Chance, action, listed)?;
+        }
+        Ok(())
+    })
+}
+
+/// In every state of one game, every event in every view is of a kind that the
+/// game names, and its places, its seat and its action exist. Otherwise whoever
+/// puts the event into words finds none.
+pub fn events_fit_the_game<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let names = game.names();
+    walk(game, carried, choose, &mut |state| {
+        for viewer in viewers(game) {
+            for event in view(game, state, viewer).knowledge().events() {
+                let head = event.head;
+                let kind = match head.kind {
+                    EventKind::Dealt => None,
+                    EventKind::Named(kind) => Some(usize::from(kind)),
+                };
+                for (index, count, what) in [
+                    (kind, names.events.len(), "kinds of event"),
+                    (head.from.map(Place::index), names.places.len(), "places"),
+                    (head.to.map(Place::index), names.places.len(), "places"),
+                    (head.decided_by.map(Seat::index), game.seats(), "seats"),
+                    (
+                        head.action.map(Action::index),
+                        game.action_count(),
+                        "actions",
+                    ),
+                ] {
+                    require!(
+                        index.is_none_or(|index| index < count),
+                        "{viewer:?} sees {event:?}, but there are only {count} {what}"
+                    );
+                }
+            }
         }
         Ok(())
     })
