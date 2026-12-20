@@ -20,8 +20,9 @@ class _Named:
 class Step(_Named):
     """What one table shows after `reset()` or `step()`.
 
-    The fields are those of `VecStep` without the axis of rows and without `env_id`. `info` holds
-    one dict instead of a list. The arrays are yours: cardshark never changes them.
+    The fields are those of `VecStep` without the axis of rows and without `env_id`.
+    `env.step(step.info["legal_actions"]["bet"])` plays a word. The arrays are yours: cardshark
+    never changes them.
 
     After the end of a game nobody decides. `observation` is then zeros, no action is legal, and
     `current_player`, `game_number` and `info_state_key` are None, so check `terminated` first.
@@ -52,7 +53,7 @@ class VecStep(_Named):
 
     observation         (N, ...) What the deciding seat knows, as numbers for a model. float32.
     action_mask         (N, A) True for each action that is legal now.
-    current_player      (N,) The seat that decides now.
+    current_player      (N,) The seat that decides now; in a finished row, a seat of the next game.
     rewards *           (N, S) What each seat won or, if negative, lost through this step, in chips
                         or points. Larger is better for every seat. float32.
     reward_units *      (N, S) The same in whole numbers: rewards = reward_units / spec.units_per_point.
@@ -65,9 +66,9 @@ class VecStep(_Named):
                         `make(..., first_env=first_env + env_id)` plays its games.
     game_number         (N,) The number of the game that `observation` shows.
 
-    A reward may come before the end of a game, so add up those of all its steps. Partners get equal
-    rewards, so adding theirs counts twice. The arrays are yours: cardshark never changes them. Each
-    has memory of its own, so keep the fields you need and not the whole step.
+    A reward may come before the end of a game, so add up those of all its steps. The arrays are yours:
+    cardshark never changes them. Each has memory of its own, so keep the fields you need and not the
+    whole step.
     """
 
     observation: np.ndarray
@@ -86,7 +87,8 @@ class VecStep(_Named):
     def info_state_key(self) -> list[bytes]:
         """For each row, a key that is equal exactly when the deciding seat has seen the same.
 
-        It is computed when you first read it, which must be before the next `step()` or `reset()`.
+        It names neither the game nor its options, so store both beside it. It is
+        computed when you first read it, which must be before the next `step()` or `reset()`.
         """
         return self._ask().info_state_key()
 

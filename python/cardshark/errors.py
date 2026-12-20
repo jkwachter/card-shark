@@ -2,7 +2,11 @@
 
 
 class IllegalActionError(ValueError):
-    """An action that the rules do not allow now. Nothing has moved."""
+    """An action that the rules do not allow now. Nothing has moved.
+
+    `index` is its place in `actions`. `index` and `env_id` are None for `Env`. `legal_actions` maps
+    each word to its number.
+    """
 
     def __init__(self, index, env_id, seat, action, name, legal_actions):
         # Exceptions are pickled through their arguments, so all go there.
@@ -25,4 +29,4 @@ class IllegalActionError(ValueError):
 
 
 class StaleStepError(RuntimeError):
-    """A key or the words of a step were first read after its tables had moved on."""
+    """`info_state_key` or `info` was first read too late, or from a copy of the step."""

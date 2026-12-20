@@ -34,12 +34,13 @@ class _Environment:
 class Env(_Environment):
     """One table. `make` sets it up.
 
-    `seed` is the seed in use, also if cardshark chose it. With `origin`, `first_env` and
-    `first_game`, as given to `make`, it says which games are dealt: write them down with a result.
+    `seed` is the seed in use, also if cardshark chose it. With the game, its options,
+    `origin`, `first_env` and `first_game`, it says which games are dealt: write all of them down with
+    a result.
     """
 
     def reset(self, seed=None) -> Step:
-        """Deal the next game and return its first step.
+        """Deal the next game and return its first step. A game still running is dropped.
 
         With a seed: start again at game 0 of that seed. This is refused if `first_game` is not 0.
         """
@@ -49,7 +50,7 @@ class Env(_Environment):
         """Carry out the action of the seat that decides, and return what follows.
 
         After the end of a game, call `reset()`. An illegal action raises an `IllegalActionError`,
-        and the game does not move.
+        and the game does not move. After Ctrl-C in here, call `reset()`: it may have moved.
         """
         if self._waiting:
             raise RuntimeError(self._waiting)
@@ -100,7 +101,7 @@ class VecEnv(_Environment):
 
         Where a game ends, the next one is dealt at once. `actions` are whole numbers: an array, a
         list, or a PyTorch tensor in main memory. If one of them is illegal, an `IllegalActionError`
-        names it, and no table moves.
+        names it, and no table moves. After Ctrl-C in here, call `reset()`: they may have moved.
         """
         if self._waiting:
             raise RuntimeError(self._waiting)

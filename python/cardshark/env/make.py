@@ -17,6 +17,7 @@ def make(game_id, variant=None, seed=None, *, origin="training", first_env=0, fi
 
     Nothing is dealt before `reset()`.
 
+    game_id      In lower case, such as "kuhn". Any other name is refused with a list of all games.
     variant      The options of the game that differ from their default, such as
                  {"players": 3, "ranks": 4}.
     seed         A whole number below 2^64. The same seed deals the same games. Without one, the
@@ -95,8 +96,8 @@ def _seed(seed, tables, first_env):
     if len(seeds) == 1:
         return seeds[0]
     if len(seeds) != tables:
-        raise ValueError(f"seed has {len(seeds)} numbers, but must have one number, or one for each of "
-                         f"the {tables} tables")
+        raise ValueError(f"seed has {len(seeds)} numbers, but must be one number, or one for each "
+                         f"table ({tables})")
     if first_env:
         raise ValueError(f"first_env is {first_env}, but must be 0 if each table has its own seed")
     first = {}

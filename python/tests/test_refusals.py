@@ -30,7 +30,7 @@ def four(**named):
     (make_kuhn, {"first_env": 2**32}, "first_env is 4294967296, but must be a whole number from 0 to 4294967295"),
     (four, {"first_env": 2**32 - 3},
      "first_env is 4294967293, but must be a whole number from 0 to 4294967292, so that 4 tables fit"),
-    (four, {"seed": [1, 2, 3]}, "seed has 3 numbers, but must have one number, or one for each of the 4 tables"),
+    (four, {"seed": [1, 2, 3]}, "seed has 3 numbers, but must be one number, or one for each table (4)"),
     (four, {"seed": [1, 2, 2.0, 3]}, "seed[2] is 2.0, but must be a whole number from 0 to 18446744073709551615"),
     (four, {"seed": [1, 2, 3, 2]}, "seed[3] is 2, but must differ from seed[1], or both tables play the same games"),
     (four, {"seed": [1, 2, 3, 4], "first_env": 4}, "first_env is 4, but must be 0 if each table has its own seed"),
