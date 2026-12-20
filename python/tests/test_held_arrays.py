@@ -118,13 +118,15 @@ def test_another_thread_may_hold_and_let_go_at_any_time():
 
     thread = threading.Thread(target=work)
     thread.start()
-    for number in range(5000):
-        array = move(tables)[COLUMNS[number % len(COLUMNS)]]
-        places.add(address(array))
-        inbox.put((array, array.tobytes()))
-        del array
-    inbox.put(None)
-    thread.join()
+    try:
+        for number in range(5000):
+            array = move(tables)[COLUMNS[number % len(COLUMNS)]]
+            places.add(address(array))
+            inbox.put((array, array.tobytes()))
+            del array
+    finally:
+        inbox.put(None)
+        thread.join()
     assert not changed
     assert len(places) <= 11 * len(COLUMNS)  # 8 waiting, one at each end, one to write
 
