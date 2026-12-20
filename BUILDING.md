@@ -29,7 +29,7 @@ This runs every check in the official container and stops at the first failure, 
 - **A broken link in the documentation.**
 - **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
 - **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
-- **The other Pythons.** The Python tests run in 3.11 with NumPy 1.26 and in 3.15 with NumPy 2.5, and not in those between.
+- **The other Pythons.** The Python tests run in 3.11 with NumPy 1.26 and in 3.15 with NumPy 2.5, and not in those between; `ci/wheel.py` tests them.
 - **A failed debug assertion that only Python reaches.** The Python tests use the release build. Overflow checks are on.
 - **A skipped Python test,** which is counted in the output.
 - **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
@@ -55,6 +55,18 @@ python ci/python_tests.py -k version
 This builds the install file, installs it into two environments and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15 is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
 
 Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
+
+## The files that users install
+
+```
+python ci/wheel.py
+```
+
+This makes one file for Linux in the container and one for Windows, and puts both into `dist/` once they have passed. `--native` makes only the one for your computer. Each file serves Python 3.11 and every later version. It is not part of the check, because it builds the engine once more. Run it at the end of an iteration, and whenever the package or its dependencies change.
+
+It installs the file into empty environments, without network, with only NumPy beside it: in all five Pythons in the container, in 3.11 and 3.15 on Windows. `import cardshark` there must take at most a second, use no network, start no program and not ask for an ML library. Python reports these things about itself; what the engine in Rust does, it cannot see. Then all Python tests run.
+
+The file holds the Python package, the engine, and the licence texts of every crate in it and of Rust's library. A crate without MIT or Apache-2.0 is refused, and so is a file that names a folder of your computer.
 
 ## How fast is it?
 
