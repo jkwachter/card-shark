@@ -1,0 +1,9 @@
+leduc-6 1
+rank: J Q K
+suit: h s
+0 Jh x1 rank=J suit=h
+1 Js x1 rank=J suit=s
+2 Qh x1 rank=Q suit=h
+3 Qs x1 rank=Q suit=s
+4 Kh x1 rank=K suit=h
+5 Ks x1 rank=K suit=s

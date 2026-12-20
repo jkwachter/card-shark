@@ -1,0 +1,1129 @@
+{
+ "value_seat_1": "-1/18",
+ "cites": [
+  "Kuhn p. 100: value",
+  "Kuhn p. 101: alpha = gamma/3, beta = gamma/3 + 1/3",
+  "Kuhn p. 102: (xi, eta) = (1/3, 1/3)"
+ ],
+ "profiles": [
+  {
+   "gamma": "0",
+   "bet_probability": {
+    "1": {
+     "start": {
+      "J": "0",
+      "Q": "0",
+      "K": "0"
+     },
+     "pass,bet": {
+      "J": "0",
+      "Q": "1/3",
+      "K": "1"
+     }
+    },
+    "2": {
+     "pass": {
+      "J": "1/3",
+      "Q": "0",
+      "K": "1"
+     },
+     "bet": {
+      "J": "0",
+      "Q": "1/3",
+      "K": "1"
+     }
+    }
+   },
+   "histories": [
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/6"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/6"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/27"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/54"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/18"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/18"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/6"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    }
+   ]
+  },
+  {
+   "gamma": "1/2",
+   "bet_probability": {
+    "1": {
+     "start": {
+      "J": "1/6",
+      "Q": "0",
+      "K": "1/2"
+     },
+     "pass,bet": {
+      "J": "0",
+      "Q": "1/2",
+      "K": "1"
+     }
+    },
+    "2": {
+     "pass": {
+      "J": "1/3",
+      "Q": "0",
+      "K": "1"
+     },
+     "bet": {
+      "J": "0",
+      "Q": "1/3",
+      "K": "1"
+     }
+    }
+   },
+   "histories": [
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "5/36"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "1/54"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "1/108"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "5/36"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "1/36"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/36"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/36"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/12"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/12"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/18"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/36"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "1/12"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/12"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "1/18"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "1/36"
+    }
+   ]
+  },
+  {
+   "gamma": "1",
+   "bet_probability": {
+    "1": {
+     "start": {
+      "J": "1/3",
+      "Q": "0",
+      "K": "1"
+     },
+     "pass,bet": {
+      "J": "0",
+      "Q": "2/3",
+      "K": "1"
+     }
+    },
+    "2": {
+     "pass": {
+      "J": "1/3",
+      "Q": "0",
+      "K": "1"
+     },
+     "bet": {
+      "J": "0",
+      "Q": "1/3",
+      "K": "1"
+     }
+    }
+   },
+   "histories": [
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "1/27"
+    },
+    {
+     "deal": [
+      "J",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "1/54"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "J",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "1/18"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/54"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/27"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "1/18"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "Q",
+      "K"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "1/6"
+    },
+    {
+     "deal": [
+      "K",
+      "J"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "pass"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "pass",
+      "bet",
+      "bet"
+     ],
+     "reach": "0"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "pass"
+     ],
+     "reach": "1/9"
+    },
+    {
+     "deal": [
+      "K",
+      "Q"
+     ],
+     "actions": [
+      "bet",
+      "bet"
+     ],
+     "reach": "1/18"
+    }
+   ]
+  }
+ ]
+}

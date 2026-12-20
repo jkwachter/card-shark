@@ -1,0 +1,129 @@
+# Building cardshark
+
+cardshark is at its start. This builds three Rust crates; there is no Python package yet.
+
+| | Status |
+|---|---|
+| Linux container | **The official build.** If builds disagree, its result counts. |
+| Windows, native | Supported. Every change must also build and pass here. |
+
+Run all commands in the top folder of the repository.
+
+## Is my change safe?
+
+```
+python ci/check.py
+```
+
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
+
+`PASSED` means no more than this list says. These things stay green:
+
+- **Code for the other system.** The container does not compile Windows-only code, and Windows does not compile Linux-only code. This is why a review needs `--both`.
+- **Code behind a Cargo feature,** even if it does not compile. There is no feature yet.
+- **A `.rs` file that no `mod` line names,** with its tests.
+- **An example that panics** when somebody runs it. Examples are only compiled.
+- **A cast in code that exists only in release builds.** Lint looks at the debug build.
+- **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
+- **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
+- **A broken link in the documentation.**
+- **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
+- **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
+- **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
+
+An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
+
+`--native` needs Python 3.11 or newer and exactly the Rust version of the container.
+
+## How fast is it?
+
+```
+python ci/measure.py target/release/examples/leduc.exe --games 1000000
+python ci/measure.py --metric steps/s --at-least 120000 target/release/examples/leduc.exe
+python ci/measure.py --old ../before/target/release/examples/leduc.exe target/release/examples/leduc.exe
+```
+
+The program names are examples; any program works. Build it first, then measure the program itself and not `cargo run`. One run should take a second or more. Without `--metric`, the tool measures seconds from start to end. With it, the tool reads the number the program prints in a line `steps/s: 123456`.
+
+It runs the build 10 times, and 10 more times as a control, all in turns and on one processor. With `--old`, the older build takes its turns in between. The result is the median, with the spread and **the difference of one build against itself**. A difference between two builds that is no larger is "undecided".
+
+Give a speed a limit with `--at-least`, a time with `--at-most`. Other programs can cost up to 10% without any other sign, and nearly always make a program slower. So "met" needs 3% more than the limit, and "missed" means that the limit is out of reach even after adding 10%, or more if the computer is slower than at its best. In between, the answer is "undecided". To judge a limit that matters, take three trusted measurements at least 10 minutes apart and report all of them; it is missed only if all three say so.
+
+| It ends with | Because |
+|---|---|
+| REFUSED | The computer runs on battery, a container runs, somebody builds, or other programs keep more than three processors, or the other half of our core, busy. An idle Docker engine is fine. |
+| VOID, no figures | One of these began during the measurement, the computer slept, or the processor changed its speed by more than 3% |
+
+While somebody measures, `ci/check.py` and `ci/container.py` wait, in every checkout. A measurement waits until they have finished. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits too.
+
+The same laptop can be a third slower for hours without any visible reason. The result therefore also gives the speed now, in percent of the best before, which is kept in `C:\ProgramData\cardshark\best-calibration.json`. Without that file the speed is "unknown" and no limit is called missed. Compare two builds only within one measurement.
+
+It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state.
+
+## Linux container
+
+You need Docker (on Windows: Docker Desktop, started) and Python 3.
+
+```
+python ci/container.py cargo build --workspace --locked
+python ci/container.py cargo test --workspace --locked
+```
+
+`ci/container.py` runs any command in the container. The first call builds the image, which downloads about 1 GB and takes 2.7 GB on disk. A later call builds it again if the Rust version, `ci/Dockerfile` or `ci/tools.txt` changed.
+
+- **Your source folder** is mounted, so edits count at once, and a command that changes files changes yours.
+- **Build output** goes to a Docker volume, one for each checkout, named `cardshark-target-...`. Downloaded crates are kept in `cardshark-cargo-home`, which all checkouts share.
+- **Upper and lower case:** on Windows and macOS, the container sees your folder as the system does, which ignores case. `mod cards;` with a file `Cards.rs` builds there and fails on Linux. Write the names of Rust files in lower case.
+- **Git** does not work in the container if your checkout is a Git worktree. Ask it on your computer.
+- **In Git Bash,** absolute paths in the command are changed (`/target` becomes a Windows path); write `//target`. Variables set on your computer do not reach the container.
+
+When you delete a checkout, delete its volume too. Otherwise another checkout at the same place could run its old output. Images of earlier versions also stay until you delete them:
+
+```
+docker volume ls --filter name=cardshark-target
+docker volume rm <name>
+docker images cardshark-build
+docker rmi <image>
+```
+
+The container is for x86-64. It is the oldest Linux our packages support, manylinux 2_28.
+
+## Windows
+
+You need:
+
+- **Rust 1.100.1 or newer,** installed with [rustup](https://rustup.rs). Cargo refuses an older version.
+- **Visual Studio Build Tools** with the workload "Desktop development with C++". Rust uses its linker.
+
+Then:
+
+```
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+If `cargo` is not found, open a new terminal. Programs started before Rust was installed do not see it.
+
+## Versions
+
+| What | Version | Set in |
+|---|---|---|
+| Rust | 1.100.1 | `Cargo.toml`, as `rust-version` |
+| Base image | manylinux 2_28, 2026.12.11-1 | `ci/Dockerfile`, with its digest |
+| maturin, uv | 1.16.0, 0.14.0 | `ci/tools.txt`, with their hashes |
+
+The container uses exactly these. `cargo build` on your computer also accepts a newer Rust; the check does not.
+
+There is deliberately no `rust-toolchain.toml`: with an exact version in it, rustup downloads that toolchain even if the same version is already installed as `stable`.
+
+`--locked` stops the build if `Cargo.lock` does not match the manifests, instead of changing it quietly.
+
+## Crates
+
+| Crate | Content | May depend on |
+|---|---|---|
+| `cardshark-core` | What every game shares | no other cardshark crate |
+| `cardshark-games` | The rules of the games | `cardshark-core` |
+| `cardshark-batch` | Steps many games at once | `cardshark-core` |
+
+The tests, examples and benchmarks of `cardshark-batch` may also use `cardshark-games`. None of these crates may depend on Python, so the engine can be built and tested without it. The check refuses anything else; its rules are in `ci/crate_rules.py`.

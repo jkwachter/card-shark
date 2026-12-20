@@ -1,0 +1,224 @@
+use cardshark_core::game::{
+    draw_outcome, legal_actions, Action, Actor, Game, GameNumber, Mask, Node, Seat,
+};
+use cardshark_core::rng::{DecisionDraws, GameAddress, GameCounter, ShuffleDraws, ShuffleKey};
+use cardshark_core::view::{Encoder, SeatView, Viewer};
+
+use crate::rows::{Row, Sizes};
+use crate::{BatchError, Refusal};
+
+/// What all tables share. Nothing here ever changes, so several threads may use
+/// it at once.
+pub(crate) struct Rules<G, E> {
+    pub game: G,
+    pub encoder: E,
+    pub carried: Vec<i64>,
+    pub sizes: Sizes,
+}
+
+/// One table. Between two calls it waits for `seat`, and `mask` holds what that
+/// seat may do.
+///
+/// Nothing here depends on another table, so it will not matter which thread
+/// moves a table, or when.
+pub(crate) struct Table<G: Game> {
+    /// Its place in the batch, for messages.
+    at: usize,
+    games: GameCounter,
+    address: GameAddress,
+    key: ShuffleKey,
+    dealer: ShuffleDraws,
+    state: G::State,
+    /// How many actions each seat has decided in this deal.
+    decided: Vec<u32>,
+    seat: Seat,
+    mask: Mask,
+}
+
+impl<G: Game> Table<G> {
+    pub fn number(&self) -> GameNumber {
+        GameNumber {
+            env: self.address.env(),
+            game: self.address.game(),
+            shuffle: 0,
+        }
+    }
+
+    /// The numbers for the decision that the table waits for.
+    pub fn draws(&self) -> DecisionDraws {
+        let seat = self.seat.index();
+        let number = u32::try_from(seat).expect("a seat is a small number");
+        self.key.agent(number, self.decided[seat])
+    }
+
+    pub fn random_action(&self) -> Action {
+        let chosen = match self.mask.count() {
+            1 => 0,
+            legal => {
+                let legal = u64::try_from(legal).expect("there are few actions");
+                usize::try_from(self.draws().below(legal)).expect("there are few actions")
+            }
+        };
+        self.mask.iter().nth(chosen).expect("a legal action")
+    }
+
+    /// The action with this number, if it is legal now.
+    pub fn legal(&self, number: i64) -> Option<Action> {
+        let action = self.action(number)?;
+        self.mask.contains(action).then_some(action)
+    }
+
+    /// The action with this number, if the game has one.
+    fn action(&self, number: i64) -> Option<Action> {
+        let index = usize::try_from(number).ok()?;
+        (index < self.mask.len()).then(|| Action::new(index))
+    }
+}
+
+impl<G: Game, E: Encoder<G>> Rules<G, E> {
+    /// A table with the first game of this counter. `view` is then that of the
+    /// seat that decides.
+    pub fn table(
+        &self,
+        at: usize,
+        mut games: GameCounter,
+        view: &mut SeatView,
+    ) -> Result<Table<G>, BatchError> {
+        let address = games.next_game()?;
+        let key = address.shuffle(0);
+        let mut table = Table {
+            at,
+            games,
+            address,
+            key,
+            dealer: key.draws(),
+            state: self.game.start(&self.carried)?,
+            decided: vec![0; self.sizes.seats],
+            seat: Seat::new(0),
+            mask: Mask::new(),
+        };
+        self.reach_first_decision(&mut table, view)?;
+        Ok(table)
+    }
+
+    /// Deals the next game of the table. `view` is then that of the seat that
+    /// decides.
+    pub fn next_game(&self, table: &mut Table<G>, view: &mut SeatView) -> Result<(), BatchError> {
+        table.address = table.games.next_game()?;
+        table.key = table.address.shuffle(0);
+        table.dealer = table.key.draws();
+        table.state = self.game.start(&self.carried)?;
+        table.decided.fill(0);
+        self.reach_first_decision(table, view)
+    }
+
+    fn reach_first_decision(
+        &self,
+        table: &mut Table<G>,
+        view: &mut SeatView,
+    ) -> Result<(), BatchError> {
+        if self.go_on(table, view) {
+            return Ok(());
+        }
+        Err(BatchError::NoDecision {
+            table: table.at,
+            number: table.number(),
+        })
+    }
+
+    /// Lets chance act until a seat has to decide, and asks that seat. Returns
+    /// false if the deal is over instead.
+    fn go_on(&self, table: &mut Table<G>, view: &mut SeatView) -> bool {
+        loop {
+            match self.game.node(&table.state) {
+                Node::Chance => {
+                    let outcome = draw_outcome(&self.game, &table.state, |n| table.dealer.below(n));
+                    let done = self.game.apply(&mut table.state, Actor::Chance, outcome);
+                    done.expect("the game accepts the outcomes that it lists");
+                }
+                Node::Decision(seats) => {
+                    // The same order as in `play`. The other seats cannot see it.
+                    table.seat = seats.iter().next().expect("somebody decides");
+                    self.ask(table, view);
+                    return true;
+                }
+                Node::Terminal => return false,
+            }
+        }
+    }
+
+    fn ask(&self, table: &mut Table<G>, view: &mut SeatView) {
+        view.fill(&self.game, &table.state, Viewer::Seat(table.seat));
+        legal_actions(&self.game, view, &mut table.mask);
+    }
+
+    /// Writes who decides, what that seat may do, and what it knows.
+    fn show(&self, table: &Table<G>, view: &SeatView, row: Row<'_>) {
+        *row.seat = u8::try_from(table.seat.index()).expect("a seat is a small number");
+        row.mask.fill(false);
+        for action in table.mask.iter() {
+            row.mask[action.index()] = true;
+        }
+        self.encoder
+            .encode(&self.game, view.knowledge(), row.observation);
+    }
+
+    /// Writes the row of a table that does not move.
+    pub fn observe(&self, table: &mut Table<G>, view: &mut SeatView, row: Row<'_>) {
+        *row.done = false;
+        row.returns.fill(0);
+        self.ask(table, view);
+        self.show(table, view, row);
+    }
+
+    /// Carries out a legal action and writes the row. If that ends the game, the
+    /// row tells how, and the next game is dealt.
+    pub fn step(
+        &self,
+        table: &mut Table<G>,
+        view: &mut SeatView,
+        action: Action,
+        mut row: Row<'_>,
+    ) -> Result<(), BatchError> {
+        let by = Actor::Seat(table.seat);
+        let done = self.game.apply(&mut table.state, by, action);
+        done.expect("the game accepts what its mask allows");
+        table.decided[table.seat.index()] += 1;
+        *row.done = !self.go_on(table, view);
+        if *row.done {
+            self.game.returns(&table.state, row.returns);
+            if let Some(finals) = row.finals.as_deref_mut() {
+                for seat in 0..self.sizes.seats {
+                    view.fill(&self.game, &table.state, Viewer::Seat(Seat::new(seat)));
+                    let part = &mut finals[seat * self.sizes.observation..];
+                    let part = &mut part[..self.sizes.observation];
+                    self.encoder.encode(&self.game, view.knowledge(), part);
+                }
+            }
+            self.next_game(table, view)?;
+        } else {
+            row.returns.fill(0);
+        }
+        self.show(table, view, row);
+        Ok(())
+    }
+
+    pub fn refusal(&self, table: &Table<G>, number: i64) -> Refusal {
+        let name = |action: Action| {
+            let mut text = String::new();
+            let by = Actor::Seat(table.seat);
+            self.game.action_name(by, action, &mut text);
+            text
+        };
+        Refusal {
+            table: table.at,
+            seat: table.seat,
+            action: number,
+            name: match table.action(number) {
+                Some(action) => format!("{:?}", name(action)),
+                None => format!("number {number}"),
+            },
+            legal: table.mask.iter().map(name).collect(),
+        }
+    }
+}

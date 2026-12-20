@@ -1,0 +1,24 @@
+[package]
+name = "cardshark-batch"
+description = "Steps many games at once"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+cardshark-core = { path = "../cardshark-core" }
+
+[dev-dependencies]
+cardshark-games = { path = "../cardshark-games" }
+serde_json = "1"
+
+# Random play against exact probabilities. It belongs to no single crate.
+[[test]]
+name = "profile"
+path = "../../tests/profile/main.rs"
+
+[[example]]
+name = "leduc_demo"
+test = true

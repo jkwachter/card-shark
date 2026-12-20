@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/cardshark-core",
+    "crates/cardshark-games",
+    "crates/cardshark-batch",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+# The project's Rust version. Cargo refuses an older compiler; the container
+# uses exactly this one. Change it here and nowhere else.
+rust-version = "1.100.1"
+# Users install cardshark with pip. The crates are not published on crates.io.
+publish = false
+
+[profile.release]
+# A sum that does not fit must stop the program in both builds. Without this,
+# the release build would go on with a wrong number.
+overflow-checks = true
+# Optimize across crates: the engine and the games are separate crates, and one
+# step of a game crosses between them many times.
+lto = "thin"
