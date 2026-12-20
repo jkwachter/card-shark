@@ -8,16 +8,8 @@ import numpy as np
 from cardshark.errors import StaleStepError
 
 
-class _Named:
-    """Read by its names only, so that a later version can add one."""
-
-    def __iter__(self):
-        raise TypeError("a step cannot be unpacked. Use its names: step.observation, step.rewards, "
-                        "step.terminated")
-
-
 @dataclass(eq=False)
-class Step(_Named):
+class Step:
     """What one table shows after `reset()` or `step()`.
 
     The fields are those of `VecStep` without the axis of rows and without `env_id`.
@@ -43,13 +35,16 @@ class Step(_Named):
 
 
 @dataclass(eq=False)
-class VecStep(_Named):
+class VecStep:
     """What all tables show after `reset()` or `step()`, in one row for each table.
 
     A row is finished if `terminated` or `truncated` is true. Its table has already dealt the next
-    game. The fields marked * then belong to the old game, all others to the next one. So
-    `rewards[i, current_player[i]]` credits the wrong seat: read `current_player` before the step
-    that earns the reward. N is the number of rows, S of seats, A of actions.
+    game. The fields marked * then belong to the old game, all others to the next one.
+
+    A seat also wins or loses through the steps of other seats, above all at the end of a game. So
+    credit each decision of a seat with all rewards in its column, `rewards[:, seat]`, up to the end
+    of that game. Read `current_player` before a step to know whose decision it was. N is the number
+    of rows, S of seats, A of actions.
 
     observation         (N, ...) What the deciding seat knows, as numbers for a model. float32.
     action_mask         (N, A) True for each action that is legal now.
@@ -102,10 +97,7 @@ class VecStep(_Named):
 
     def _ask(self):
         """The tables, if they still show this step. VecEnv sets `_now` and empties it."""
-        if "_now" not in vars(self):
-            raise StaleStepError("this is a copy of a step, so its info_state_key and info cannot be "
-                                 "computed. Read them before copying; once read, they are copied too")
-        if not self._now:
+        if not vars(self).get("_now"):  # A copy has none.
             raise StaleStepError("the tables of this step have moved on, so its info_state_key and info "
                                  "cannot be computed any more. Read them before the next step() or "
                                  "reset(); once read, they stay")
