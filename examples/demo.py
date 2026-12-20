@@ -101,9 +101,9 @@ def million(hands=4_000):
     inside = "inside" if RANGE[0] <= average <= RANGE[1] else "OUTSIDE"
     print(f"\n{TABLES * hands:,} hands of Leduc at {TABLES} tables, seed {SEED}:")
     print(f"  fingerprint of every column of every step: {fingerprint.hexdigest()}")
-    print(f"  the first player's average: {average:.4f} chips, {inside} the range {RANGE[0]} to {RANGE[1]}")
+    print(f"  the first player's average: {average:.4f} chips, {inside} the range {RANGE[0]:.3f} to {RANGE[1]:.3f}")
     print(f"  speed, rough: {seconds:.1f} s, {steps * TABLES / seconds:,.0f} rows a second, with choosing "
-          "the moves in NumPy and the fingerprint. This is no measurement")
+          "the moves in NumPy and the fingerprint, so this is no measurement of cardshark")
     return fingerprint.hexdigest()
 
 

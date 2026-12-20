@@ -2,7 +2,7 @@
 
 `demo.py` shows what cardshark can do so far, on Windows: Kuhn and Leduc poker, played from Python at many tables at once. There is no release yet, so you build the install file yourself.
 
-You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3.11, uv and maturin. Run every command in the top folder of the repository.
+You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3.11, uv and maturin. Run every command in PowerShell or the Command Prompt, in the top folder of the repository.
 
 1. **Make the install file.** This takes a few minutes:
 
@@ -19,7 +19,7 @@ You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3
    uv pip install --python demo-env --constraint ci/python.txt dist/cardshark-0.1.0-cp311-abi3-win_amd64.whl
    ```
 
-   This also installs NumPy, its only dependency. Without a network connection, add `--offline`; that works because step 1 left NumPy in uv's cache.
+   This also installs NumPy, its only dependency. Without a network connection, write `uv pip install --offline --python demo-env ...` instead; that works because step 1 left NumPy in uv's cache.
 
 3. **Run the demonstration.** It takes about 15 seconds:
 
@@ -35,6 +35,6 @@ You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3
 - **A million hands of Leduc,** at 250 tables with 4,000 hands each, where every seat chooses evenly among its legal moves:
   - the fingerprint `be011d261d6543af`, in every run. It is computed from every number that Python received, so it changes if any hand changes;
   - the first player's average of about −0.076 chips, inside the range −0.096 to −0.060 that was calculated before the first run;
-  - its speed, marked as rough. It includes choosing the moves in NumPy and computing the fingerprint, so it is no measurement of cardshark.
+  - its speed, marked as rough, because it includes choosing the moves in NumPy and computing the fingerprint.
 
 To start again, delete the folder `demo-env`.
