@@ -1,6 +1,6 @@
 # Building cardshark
 
-cardshark is at its start. This builds three Rust crates; there is no Python package yet.
+cardshark is at its start. This builds the engine in Rust and a Python package that can only say its version so far.
 
 | | Status |
 |---|---|
@@ -15,7 +15,7 @@ Run all commands in the top folder of the repository.
 python ci/check.py
 ```
 
-This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
 
 `PASSED` means no more than this list says. These things stay green:
 
@@ -29,11 +29,14 @@ This runs every check in the official container and stops at the first failure, 
 - **A broken link in the documentation.**
 - **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
 - **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
+- **The other Pythons.** The Python tests run in 3.11 with NumPy 1.26 and in 3.15 with NumPy 2.5, and not in those between.
+- **A failed debug assertion that only Python reaches.** The Python tests use the release build. Overflow checks are on.
+- **A skipped Python test,** which is counted in the output.
 - **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
 
 An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
 
-`--native` needs Python 3.11 or newer and exactly the Rust version of the container.
+`--native` needs Python 3.11 and exactly the versions of Rust, maturin and uv that the container has.
 
 ## Where does a test go?
 
@@ -42,6 +45,14 @@ In `tests/all/main.rs` of its crate, with a `mod` line for its file; for `cardsh
 ```
 cargo test -p cardshark-games --test all decks::
 ```
+
+Whatever concerns Python goes to `python/tests`, in any `.py` file. `cargo test` leaves `cardshark-py` out, because it only runs inside Python, and the check refuses a Rust test there.
+
+```
+python ci/python_tests.py -k version
+```
+
+This builds the install file, installs it into two environments and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15 is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
 
 Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
 
@@ -78,7 +89,7 @@ python ci/container.py cargo build --workspace --locked
 python ci/container.py cargo test --workspace --locked
 ```
 
-`ci/container.py` runs any command in the container. The first call builds the image, which downloads about 1 GB and takes 2.7 GB on disk. A later call builds it again if the Rust version, `ci/Dockerfile` or `ci/tools.txt` changed.
+`ci/container.py` runs any command in the container. The first call builds the image, which downloads about 1 GB and takes 2.7 GB on disk. A later call builds it again if the Rust version, `ci/Dockerfile`, `ci/tools.txt` or `ci/python.txt` changed.
 
 - **Your source folder** is mounted, so edits count at once, and a command that changes files changes yours.
 - **Build output** goes to a Docker volume, one for each checkout, named `cardshark-target-...`. Downloaded crates are kept in `cardshark-cargo-home`, which all checkouts share.
@@ -103,6 +114,7 @@ You need:
 
 - **Rust 1.100.1 or newer,** installed with [rustup](https://rustup.rs). Cargo refuses an older version.
 - **Visual Studio Build Tools** with the workload "Desktop development with C++". Rust uses its linker.
+- **Only for the Python package: Python 3.11, uv 0.14.0 and maturin 1.16.0.** The scripts also find uv and maturin where winget and `uv tool install` put them.
 
 Then:
 
@@ -120,6 +132,8 @@ If `cargo` is not found, open a new terminal. Programs started before Rust was i
 | Rust | 1.100.1 | `Cargo.toml`, as `rust-version` |
 | Base image | manylinux 2_28, 2026.12.11-1 | `ci/Dockerfile`, with its digest |
 | maturin, uv | 1.16.0, 0.14.0 | `ci/tools.txt`, with their hashes |
+| NumPy, pytest | 1.26.4 and 2.5.5, 9.2.0 | `ci/python.txt`, with their hashes |
+| Pythons of the tests | 3.11, 3.15.3 | `ci/python_tests.py` and `ci/Dockerfile` |
 
 The container uses exactly these. `cargo build` on your computer also accepts a newer Rust; the check does not.
 
@@ -134,5 +148,6 @@ There is deliberately no `rust-toolchain.toml`: with an exact version in it, rus
 | `cardshark-core` | What every game shares | no other cardshark crate |
 | `cardshark-games` | The rules of the games | `cardshark-core` |
 | `cardshark-batch` | Steps many games at once | `cardshark-core` |
+| `cardshark-py` | The binding to Python | the other three |
 
-The tests, examples and benchmarks of `cardshark-batch` may also use `cardshark-games`. None of these crates may depend on Python, so the engine can be built and tested without it. The check refuses anything else; its rules are in `ci/crate_rules.py`.
+The tests, examples and benchmarks of `cardshark-batch` may also use `cardshark-games`. Only `cardshark-py` may depend on Python, so the engine can be built and tested without it. The check refuses anything else; its rules are in `ci/crate_rules.py`.
