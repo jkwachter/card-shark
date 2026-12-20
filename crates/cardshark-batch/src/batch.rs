@@ -5,8 +5,8 @@ use cardshark_core::rng::{DecisionDraws, GameCounter, Origin, RootKey};
 use cardshark_core::view::{Encoder, SeatView};
 
 use crate::rows::Sizes;
-use crate::table::{Rules, Table};
-use crate::{BatchError, Out, Rows};
+use crate::table::{number, Rules, Table};
+use crate::{BatchError, LegalAction, Out, Rows};
 
 /// One seed for many environments: each number in `envs` gets a counter of its
 /// own and so its own games.
@@ -105,10 +105,30 @@ impl<G: Game, E: Encoder<G>> Batch<G, E> {
             "one action for each table"
         );
         for (action, table) in actions.iter_mut().zip(&self.tables) {
-            let index = table.random_action().index();
-            *action = i64::try_from(index).expect("there are few actions");
+            *action = number(table.random_action().index());
         }
         Ok(())
+    }
+
+    /// The key of the information state at a table: what the deciding seat knows
+    /// now, in the format of
+    /// [`write_key`](cardshark_core::view::Knowledge::write_key).
+    ///
+    /// # Panics
+    /// If there is no such table.
+    pub fn info_state_key(&mut self, table: usize) -> Result<Vec<u8>, BatchError> {
+        self.unbroken()?;
+        let table = &self.tables[table];
+        Ok(self.rules.info_state_key(table, &mut self.view))
+    }
+
+    /// What the deciding seat of a table may do now, by number.
+    ///
+    /// # Panics
+    /// If there is no such table.
+    pub fn legal_actions(&self, table: usize) -> Result<Vec<LegalAction>, BatchError> {
+        self.unbroken()?;
+        Ok(self.rules.legal_actions(&self.tables[table]))
     }
 
     /// Writes the rows as they stand now. No table moves; `done` is false and

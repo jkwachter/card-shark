@@ -5,7 +5,7 @@
 use std::cell::UnsafeCell;
 use std::mem::size_of;
 
-use cardshark_batch::{Batch, BatchError, Out};
+use cardshark_batch::{Batch, BatchError, LegalAction, Out};
 use cardshark_core::game::{Action, Actor, Game, GameVisitor, Seat};
 use cardshark_core::rng::{GameCounter, Origin, RootKey};
 use cardshark_core::view::Encoder;
@@ -92,6 +92,7 @@ impl Column {
 /// What is true of a game for as long as it is played.
 pub struct Facts {
     pub columns: Vec<Column>,
+    #[expect(dead_code, reason = "the description of a game will read it")]
     pub actions: Vec<String>,
 }
 
@@ -105,14 +106,17 @@ pub trait AnyTables: Send {
     /// Gives up the game at every table and deals the next one.
     fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError>;
     fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError>;
+    /// For each row, the key of what the deciding seat knows now.
+    fn info_state_key(&mut self) -> Result<Vec<Vec<u8>>, BatchError>;
+    /// For each row, what the deciding seat may do now.
+    fn legal_actions(&self) -> Result<Vec<Vec<LegalAction>>, BatchError>;
 }
 
 struct Tables<G: Game, E> {
     batch: Batch<G, E>,
     facts: Facts,
     units_per_point: u32,
-    // What the engine writes in another form than Python gets it.
-    seats: Vec<u8>,
+    /// Kept here, because Python gets it in another form.
     done: Vec<bool>,
     /// The number of the game at each table.
     games: Vec<i64>,
@@ -134,15 +138,12 @@ impl<G: Game, E: Encoder<G>> Tables<G, E> {
         let mut out = Out {
             observations: observation.floats(),
             masks: mask.truths(),
-            seats: &mut self.seats,
+            seats: player.whole(),
             done: &mut self.done,
             returns: units.whole(),
             finals: Some(finals.floats()),
         };
         write(&mut self.batch, &mut out)?;
-        for (player, &seat) in player.whole().iter_mut().zip(&self.seats) {
-            *player = i64::from(seat);
-        }
         for (reward, &units) in rewards.floats().iter_mut().zip(&*units.whole()) {
             *reward = units as f32 / self.units_per_point as f32;
         }
@@ -180,6 +181,16 @@ impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
 
     fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError> {
         self.batch.random_actions(actions)
+    }
+
+    fn info_state_key(&mut self) -> Result<Vec<Vec<u8>>, BatchError> {
+        let tables = 0..self.games.len();
+        tables.map(|at| self.batch.info_state_key(at)).collect()
+    }
+
+    fn legal_actions(&self) -> Result<Vec<Vec<LegalAction>>, BatchError> {
+        let tables = 0..self.games.len();
+        tables.map(|at| self.batch.legal_actions(at)).collect()
     }
 }
 
@@ -246,7 +257,6 @@ impl GameVisitor for SetUp {
             batch,
             facts,
             units_per_point: self.units_per_point,
-            seats: vec![0; rows],
             done: vec![false; rows],
         }))
     }

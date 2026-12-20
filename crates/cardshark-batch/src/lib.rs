@@ -36,3 +36,4 @@ mod table;
 pub use batch::{one_seed, Batch};
 pub use error::{BatchError, Refusal};
 pub use rows::{Out, Rows};
+pub use table::LegalAction;

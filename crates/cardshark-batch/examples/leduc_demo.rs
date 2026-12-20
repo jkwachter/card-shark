@@ -263,7 +263,8 @@ fn forbidden_move() -> Result<(String, bool), BatchError> {
         Err(error) => return Err(error),
         Ok(()) => return Ok((text + "The engine ACCEPTED it. That is an error.\n", false)),
     };
-    let (name, legal) = (refusal.name.replace('"', ""), refusal.legal.join(", "));
+    let legal: Vec<_> = refusal.legal.iter().map(|l| l.name.as_str()).collect();
+    let (name, legal) = (refusal.name.unwrap_or_default(), legal.join(", "));
     text += &format!("Refused: {name} is not allowed now. Legal: {legal}.\n");
     batch.observe(&mut rows.out())?;
     let unchanged = (batch.number(0), rows) == before;
