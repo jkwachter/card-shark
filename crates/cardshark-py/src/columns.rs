@@ -211,12 +211,19 @@ impl GameVisitor for SetUp {
 
     fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
         let facts = facts(&game, &encoder);
-        // Rust ends the whole program if it gets no memory, so ask first. Whoever
+        // Without memory, Rust or Linux ends the whole program, so ask first. Whoever
         // makes a step holds the one before it, so two of them exist.
         let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
         let needed = u128::from(self.tables) * (2 * row + size_of::<G::State>()) as u128;
-        let available = usize::try_from(needed)
-            .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
+        // Linux may promise more than it has. This file says how much that is.
+        let free = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+        let free = free
+            .lines()
+            .find_map(|line| line.strip_prefix("MemAvailable:"));
+        let free = free.and_then(|kb| kb.trim().strip_suffix(" kB")?.parse::<u128>().ok());
+        let available = free.is_none_or(|kb| needed / 1024 < kb)
+            && usize::try_from(needed)
+                .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
         if !available {
             return Err(SetUpError::Memory(needed));
         }
