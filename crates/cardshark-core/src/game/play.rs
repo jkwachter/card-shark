@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use super::{Action, Actor, Game, Illegal, Mask, Node, Seat};
+use super::{Action, Actor, Game, Mask, Node, Seat};
 use crate::view::{SeatView, Viewer};
 
 /// Puts the legal actions of the viewer into `mask`. It is empty if the viewer
@@ -37,43 +37,44 @@ pub fn draw_outcome<G: Game>(game: &G, state: &G::State, draw: impl FnOnce(u32) 
     chosen.expect("the weights are the same as before")
 }
 
-/// Like [`Game::apply`], but the error says what would have been legal.
+/// Like [`Game::apply`], but the error says what would have been legal. It
+/// speaks of `by` and `action` even if the game's own error names somebody else,
+/// so nobody is told what another seat may do.
 pub fn apply_checked<G: Game>(
     game: &G,
     state: &mut G::State,
     by: Actor,
     action: Action,
 ) -> Result<G::Undo, IllegalAction> {
-    game.apply(state, by, action)
-        .map_err(|Illegal { by, action }| {
-            let name = |action: Action| {
-                if by != Actor::Chance && action.index() >= game.action_count() {
-                    return format!("number {}", action.index());
-                }
-                let mut text = String::new();
-                game.action_name(by, action, &mut text);
-                text
-            };
-            let mut legal = Vec::new();
-            match by {
-                Actor::Chance if game.node(state) == Node::Chance => {
-                    game.outcomes(state, |action, _| legal.push(name(action)));
-                }
-                Actor::Seat(seat) if seat.index() < game.seats() => {
-                    let (mut view, mut mask) = (SeatView::new(), Mask::new());
-                    view.fill(game, state, Viewer::Seat(seat));
-                    legal_actions(game, &view, &mut mask);
-                    legal.extend(mask.iter().map(name));
-                }
-                _ => {}
+    game.apply(state, by, action).map_err(|_| {
+        let name = |action: Action| {
+            if by != Actor::Chance && action.index() >= game.action_count() {
+                return format!("number {}", action.index());
             }
-            IllegalAction {
-                by,
-                action,
-                legal,
-                name: name(action),
+            let mut text = String::new();
+            game.action_name(by, action, &mut text);
+            text
+        };
+        let mut legal = Vec::new();
+        match by {
+            Actor::Chance if game.node(state) == Node::Chance => {
+                game.outcomes(state, |action, _| legal.push(name(action)));
             }
-        })
+            Actor::Seat(seat) if seat.index() < game.seats() => {
+                let (mut view, mut mask) = (SeatView::new(), Mask::new());
+                view.fill(game, state, Viewer::Seat(seat));
+                legal_actions(game, &view, &mut mask);
+                legal.extend(mask.iter().map(name));
+            }
+            _ => {}
+        }
+        IllegalAction {
+            by,
+            action,
+            legal,
+            name: name(action),
+        }
+    })
 }
 
 /// The rules refused an action.
