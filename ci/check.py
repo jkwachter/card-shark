@@ -26,12 +26,13 @@ from container import pinned_rust  # noqa: E402
 CASTS = ["cast_possible_truncation", "cast_sign_loss", "cast_possible_wrap"]
 # An exception to a rule must say why.
 CLIPPY = ["-D", "warnings", "-D", "clippy::allow_attributes_without_reason", *(word for lint in CASTS for word in ("-D", f"clippy::{lint}"))]
+# ci/measure.py lints cardshark-bench before it measures. Here it would compile criterion in every check.
 STEPS = [
     ("crate rules, self-test", [sys.executable, "ci/test_crate_rules.py"]),
     ("crate rules", None),
     ("measuring, self-test", [sys.executable, "ci/test_measure.py"]),
     ("format", ["cargo", "fmt", "--all", "--check"]),
-    ("lint", ["cargo", "clippy", "--workspace", "--locked", "--all-targets", "--", *CLIPPY]),
+    ("lint", ["cargo", "clippy", "--workspace", "--exclude", "cardshark-bench", "--locked", "--all-targets", "--", *CLIPPY]),
     ("tests, debug", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast"]),
     ("tests, release", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release"]),
     ("Python tests", [sys.executable, "ci/python_tests.py"]),
