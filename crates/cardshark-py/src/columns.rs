@@ -188,6 +188,16 @@ fn whole(number: impl TryInto<i64>) -> i64 {
     number.expect("tables and games are numbered far below 2^63")
 }
 
+/// How many bytes are free on Linux, which may promise more than it has and then
+/// end the program. The limit of a container is not in this number.
+fn linux_has_free() -> Option<u128> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let mut lines = text.lines();
+    let free = lines.find_map(|line| line.strip_prefix("MemAvailable:"))?;
+    let kilobytes: u128 = free.trim().strip_suffix(" kB")?.parse().ok()?;
+    Some(kilobytes * 1024)
+}
+
 /// Sets up tables for the game that it is shown.
 pub struct SetUp {
     pub tables: u32,
@@ -215,13 +225,7 @@ impl GameVisitor for SetUp {
         // makes a step holds the one before it, so two of them exist.
         let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
         let needed = u128::from(self.tables) * (2 * row + size_of::<G::State>()) as u128;
-        // Linux may promise more than it has. This file says how much that is.
-        let free = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-        let free = free
-            .lines()
-            .find_map(|line| line.strip_prefix("MemAvailable:"));
-        let free = free.and_then(|kb| kb.trim().strip_suffix(" kB")?.parse::<u128>().ok());
-        let available = free.is_none_or(|kb| needed / 1024 < kb)
+        let available = linux_has_free().is_none_or(|free| needed < free)
             && usize::try_from(needed)
                 .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
         if !available {
