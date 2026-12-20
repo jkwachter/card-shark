@@ -19,6 +19,7 @@ sys.path.insert(0, str(CI))
 sys.dont_write_bytecode = True
 import machine_lock  # noqa: E402
 import measure  # noqa: E402
+from check import CLIPPY  # noqa: E402
 
 QUIET = {"mains power": True, "power plan": "Balanced", "docker": "engine 1, 0 containers", "containers": [], "building": [], "slept": 0}
 windows = unittest.skipUnless(os.name == "nt", "speed is measured on Windows only")
@@ -116,8 +117,10 @@ class Programs(unittest.TestCase):
 
         for program, cargo, word in (("C:/new/leduc.exe", answer(), None), ("C:/old/leduc.exe", answer(), "Only what Cargo builds"),
                                      ("C:/new/leduc.exe", answer(fresh=False), "start once more"), ("C:/new/leduc.exe", answer(code=1), "no such crate")):
-            with mock.patch.object(measure.subprocess, "run", return_value=cargo):
+            with mock.patch.object(measure.subprocess, "run", return_value=cargo) as run:
                 found = measure.wrong_program(Path(program))
+            lint = run.call_args_list[0].args[0]
+            self.assertEqual((lint[:2], lint[-len(CLIPPY):]), (["cargo", "clippy"], CLIPPY))
             self.assertIn(word, found) if word else self.assertIsNone(found)
 
     def test_what_the_benchmark_printed_is_kept(self):
