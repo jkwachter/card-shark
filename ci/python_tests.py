@@ -75,6 +75,10 @@ def main(words: list[str]) -> None:
     run(maturin, "build", "--release", "--locked", "--interpreter", pythons[PYTHONS[0]], "--out", out, what="Building the install file")
     wheel, = out.glob("*.whl")
     print(wheel.name)
+    test(pythons, wheel, uv, words)
+
+
+def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str]) -> None:
     for python, inside in pythons.items():
         run(uv, "pip", "install", "--python", inside, "--offline", "--no-index", "--no-deps", "--reinstall", wheel, what=f"Installing into Python {python}")
         # -I: neither this folder nor the user's own packages can get in.

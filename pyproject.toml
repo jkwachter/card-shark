@@ -7,7 +7,8 @@ name = "cardshark"
 description = "Card games for research on imperfect information"
 dynamic = ["version"]
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+# ci/wheel.py puts the texts of everything that is compiled in into licenses/.
+license-files = ["LICENSE", "licenses/*"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
 
@@ -15,6 +16,8 @@ dependencies = ["numpy>=1.26"]
 manifest-path = "crates/cardshark-py/Cargo.toml"
 module-name = "cardshark._native"
 python-source = "python"
+# It would name folders of the computer that builds. licenses/ names every crate.
+sbom = { rust = false }
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]

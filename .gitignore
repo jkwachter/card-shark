@@ -4,3 +4,7 @@
 # Python
 __pycache__/
 .venv/
+
+# What ci/wheel.py makes
+/licenses/
+/dist/
