@@ -92,6 +92,7 @@ impl Column {
 /// What is true of a game for as long as it is played.
 pub struct Facts {
     pub columns: Vec<Column>,
+    #[expect(dead_code, reason = "the description of a game will read it")]
     pub actions: Vec<String>,
 }
 
@@ -111,8 +112,7 @@ struct Tables<G: Game, E> {
     batch: Batch<G, E>,
     facts: Facts,
     units_per_point: u32,
-    // What the engine writes in another form than Python gets it.
-    seats: Vec<u8>,
+    /// Kept here, because Python gets it in another form.
     done: Vec<bool>,
     /// The number of the game at each table.
     games: Vec<i64>,
@@ -134,15 +134,12 @@ impl<G: Game, E: Encoder<G>> Tables<G, E> {
         let mut out = Out {
             observations: observation.floats(),
             masks: mask.truths(),
-            seats: &mut self.seats,
+            seats: player.whole(),
             done: &mut self.done,
             returns: units.whole(),
             finals: Some(finals.floats()),
         };
         write(&mut self.batch, &mut out)?;
-        for (player, &seat) in player.whole().iter_mut().zip(&self.seats) {
-            *player = i64::from(seat);
-        }
         for (reward, &units) in rewards.floats().iter_mut().zip(&*units.whole()) {
             *reward = units as f32 / self.units_per_point as f32;
         }
@@ -246,7 +243,6 @@ impl GameVisitor for SetUp {
             batch,
             facts,
             units_per_point: self.units_per_point,
-            seats: vec![0; rows],
             done: vec![false; rows],
         }))
     }

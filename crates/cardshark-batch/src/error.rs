@@ -4,6 +4,8 @@ use std::fmt;
 use cardshark_core::game::{CarriedInError, GameNumber, Seat};
 use cardshark_core::rng::GameNumberTooLarge;
 
+use crate::LegalAction;
+
 /// Why a call to a [`Batch`](crate::Batch) did not do what was asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -29,12 +31,10 @@ pub struct Refusal {
     pub seat: Seat,
     /// As it was given, also if the game has no action with this number.
     pub action: i64,
-    /// The action in words.
-    pub name: String,
-    /// What was legal, in words.
-    pub legal: Vec<String>,
-    /// The numbers of the same actions, in the same order.
-    pub numbers: Vec<i64>,
+    /// The word for it, if the game has such an action.
+    pub name: Option<String>,
+    /// What was legal, by number.
+    pub legal: Vec<LegalAction>,
 }
 
 impl fmt::Display for BatchError {
@@ -61,12 +61,16 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "table {}: seat {} may not choose {} now; legal: {}",
+            "table {}: seat {} may not choose ",
             self.table,
-            self.seat.index(),
-            self.name,
-            self.legal.join(", ")
-        )
+            self.seat.index()
+        )?;
+        match &self.name {
+            Some(name) => write!(f, "{name:?}")?,
+            None => write!(f, "number {}", self.action)?,
+        }
+        let legal: Vec<_> = self.legal.iter().map(|l| l.name.as_str()).collect();
+        write!(f, " now; legal: {}", legal.join(", "))
     }
 }
 

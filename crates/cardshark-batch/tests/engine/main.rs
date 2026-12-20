@@ -10,7 +10,7 @@ mod tiny;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use cardshark_batch::{one_seed, Batch, BatchError, Refusal, Rows};
+use cardshark_batch::{one_seed, Batch, BatchError, LegalAction, Refusal, Rows};
 use cardshark_core::game::{Game, GameNumber, Seat};
 use cardshark_core::rng::{GameCounter, Origin};
 use cardshark_core::view::{Encoder, Knowledge};
@@ -72,6 +72,11 @@ fn play_on_alike<G: Game, E: Encoder<G>>(batch: &mut Batch<G, E>, twin: &mut Bat
     }
 }
 
+fn legal((number, name): (i64, &str)) -> LegalAction {
+    let name = name.to_owned();
+    LegalAction { number, name }
+}
+
 #[test]
 fn a_refused_action_changes_nothing() {
     let (mut batch, mut twin) = (leduc_batch(tables(5)), leduc_batch(tables(5)));
@@ -82,13 +87,13 @@ fn a_refused_action_changes_nothing() {
     let before = rows.clone();
     // Nobody may call before somebody has bet. The numbers 2^16 + 1 and 2^32 + 1
     // would become legal ones if they were cut short.
-    for (action, name) in [
-        (2, "\"call\""),
-        (5, "number 5"),
-        (-1, "number -1"),
-        ((1 << 16) + 1, "number 65537"),
-        ((1 << 32) + 1, "number 4294967297"),
-        (i64::MIN, "number -9223372036854775808"),
+    for (action, name, text) in [
+        (2, Some("call"), "\"call\""),
+        (5, None, "number 5"),
+        (-1, None, "number -1"),
+        ((1 << 16) + 1, None, "number 65537"),
+        ((1 << 32) + 1, None, "number 4294967297"),
+        (i64::MIN, None, "number -9223372036854775808"),
     ] {
         let mut wrong = actions.clone();
         (wrong[3], wrong[4]) = (action, action);
@@ -98,15 +103,14 @@ fn a_refused_action_changes_nothing() {
         assert!(rows.masks.iter().all(|&legal| legal));
         rows.masks.clone_from(&before.masks);
         assert_eq!(rows, before);
-        let text = format!("table 3: seat 0 may not choose {name} now; legal: check, bet");
+        let text = format!("table 3: seat 0 may not choose {text} now; legal: check, bet");
         assert_eq!(error.to_string(), text);
         let expected = Refusal {
             table: 3,
             seat: Seat::new(0),
             action,
-            name: name.to_owned(),
-            legal: vec!["check".to_owned(), "bet".to_owned()],
-            numbers: vec![1, 3],
+            name: name.map(str::to_owned),
+            legal: [(1, "check"), (3, "bet")].map(legal).to_vec(),
         };
         assert_eq!(error, BatchError::Refused(expected));
     }

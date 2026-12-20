@@ -86,7 +86,6 @@ impl Compare {
         let units = rows.returns.iter().map(|&n| i16::try_from(n).unwrap());
         let one_point = f32::from(u8::try_from(self.units_per_point).unwrap());
         let rewards: Vec<_> = units.map(|n| f32::from(n) / one_point).collect();
-        let seats: Vec<_> = rows.seats.iter().map(|&seat| i64::from(seat)).collect();
         let ended = rows.done.iter().zip(before);
         let ended: Vec<_> = ended
             .map(|(&done, game)| if done { game } else { -1 })
@@ -94,7 +93,7 @@ impl Compare {
         [
             floats(&rows.observations),
             truths(&rows.masks),
-            whole(&seats),
+            whole(&rows.seats),
             floats(&rewards),
             whole(&rows.returns),
             truths(&rows.done),

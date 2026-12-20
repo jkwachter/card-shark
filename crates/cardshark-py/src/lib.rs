@@ -5,7 +5,7 @@ mod columns;
 use std::ffi::c_int;
 use std::sync::{Mutex, TryLockError};
 
-use cardshark_batch::{BatchError, Refusal};
+use cardshark_batch::{BatchError, LegalAction, Refusal};
 use cardshark_core::rng::Origin;
 use cardshark_games::{find, visit_game};
 use pyo3::buffer::PyBuffer;
@@ -60,7 +60,6 @@ struct Tables {
     /// wait for the lock, and another hold the lock and wait for the GIL.
     tables: Mutex<Box<dyn AnyTables>>,
     count: usize,
-    actions: Vec<String>,
     arrays: Vec<Array>,
     asarray: Py<PyAny>,
     frombuffer: Py<PyAny>,
@@ -115,7 +114,6 @@ impl Tables {
         };
         Ok(Tables {
             count: tables as usize,
-            actions: facts.actions.clone(),
             arrays: facts.columns.iter().map(array).collect::<PyResult<_>>()?,
             asarray: numpy.getattr("asarray")?.unbind(),
             frombuffer: numpy.getattr("frombuffer")?.unbind(),
@@ -167,7 +165,7 @@ impl Tables {
         });
         let text = match done {
             Some(Ok(result)) => return Ok(result),
-            Some(Err(BatchError::Refused(refusal))) => return Err(self.illegal(py, &refusal)?),
+            Some(Err(BatchError::Refused(refusal))) => return Err(Self::illegal(py, &refusal)?),
             Some(Err(BatchError::Broken)) => BROKEN.to_owned(),
             Some(Err(error)) => error.to_string(),
             None => BUSY.to_owned(),
@@ -212,18 +210,21 @@ impl Tables {
         PyBuffer::<i64>::get(&actions)?.to_vec(py)
     }
 
-    fn illegal(&self, py: Python<'_>, refusal: &Refusal) -> PyResult<PyErr> {
-        let legal = refusal.legal.iter().zip(&refusal.numbers);
-        let legal = legal.into_py_dict(py)?;
-        let name = usize::try_from(refusal.action).ok();
-        let name = name.and_then(|action| self.actions.get(action));
+    fn illegal(py: Python<'_>, refusal: &Refusal) -> PyResult<PyErr> {
+        let legal = words(py, &refusal.legal)?;
         let (row, seat) = (refusal.table, refusal.seat.index());
         let class = py
             .import("cardshark.errors")?
             .getattr("IllegalActionError")?;
-        let error = class.call1((row, row, seat, refusal.action, name, legal))?;
+        let error = class.call1((row, row, seat, refusal.action, &refusal.name, legal))?;
         Ok(PyErr::from_value(error))
     }
+}
+
+/// The number of each action by its word.
+fn words<'py>(py: Python<'py>, legal: &[LegalAction]) -> PyResult<Bound<'py, PyDict>> {
+    let legal = legal.iter().map(|action| (&action.name, action.number));
+    legal.into_py_dict(py)
 }
 
 #[pymodule]
