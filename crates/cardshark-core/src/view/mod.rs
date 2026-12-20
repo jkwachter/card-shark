@@ -16,12 +16,14 @@
 //! the canonical order of the deck, and equal cards stay side by side. The
 //! writer sees to that, so no game has to remember it.
 
+mod encoder;
 mod key;
 mod writer;
 
 use crate::cards::CardType;
 use crate::game::{Game, Place, Seat, SeatSet};
 
+pub use encoder::{Encoder, Field};
 pub use key::KEY_VERSION;
 pub use writer::{EventHead, ViewWriter};
 
@@ -118,7 +120,8 @@ impl Knowledge {
         })
     }
 
-    /// Public numbers that follow from the events, for convenience.
+    /// The numbers that the game computed from everything else here, see
+    /// [`Game::facts`]. Empty while it computes them.
     pub fn facts(&self) -> &[i64] {
         &self.facts
     }
@@ -221,16 +224,4 @@ impl SeatView {
     pub fn status(&self) -> &Status {
         &self.status
     }
-}
-
-/// Turns what a seat knows into numbers for a model.
-///
-/// The public state of a game is the encoding of the view of
-/// [`Viewer::Public`].
-pub trait Encoder<G: Game>: Send + Sync {
-    /// Rises with every change to the meaning of a number.
-    fn version(&self) -> u32;
-    fn shape(&self) -> &[usize];
-    /// Fills `out`, which has as many numbers as the shape says.
-    fn encode(&self, game: &G, knowledge: &Knowledge, out: &mut [f32]);
 }

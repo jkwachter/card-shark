@@ -3,7 +3,7 @@ use cardshark_core::game::{
     Action, Actor, CarriedInError, Game, Illegal, Mask, Names, Node, Place, Seat,
 };
 use cardshark_core::variant::Variant;
-use cardshark_core::view::{EventHead, EventKind, SeatView, ViewWriter, Viewer};
+use cardshark_core::view::{EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 
 use super::betting::{Betting, Move};
 use super::{deck, metadata, Stakes};
@@ -12,9 +12,9 @@ use super::{deck, metadata, Stakes};
 const MOST_MOVES: usize = 8;
 
 const STOCK: usize = 2;
-const BOARD: usize = 3;
+pub(super) const BOARD: usize = 3;
 
-const MOVE: EventKind = EventKind::Named(0);
+pub(super) const MOVE: EventKind = EventKind::Named(0);
 const SHOWDOWN: EventKind = EventKind::Named(1);
 
 /// The rules of Kuhn poker or Leduc hold'em.
@@ -63,10 +63,14 @@ impl SmallPoker {
             names: Names {
                 places: text(&places[..used]),
                 events: text(&["move", "showdown"]),
-                facts: text(&["paid by seat 0", "paid by seat 1"]),
+                facts: text(&["paid by seat 0", "paid by seat 1", "raises left"]),
                 carried_in: vec![],
             },
         }
+    }
+
+    pub(super) fn stakes(&self) -> &Stakes {
+        &self.stakes
     }
 
     /// How many of this card are still in the stock.
@@ -247,17 +251,23 @@ impl Game for SmallPoker {
                 out.event(head, hand, 0);
             }
         }
-        betting.paid.iter().for_each(|&paid| out.fact(paid));
     }
 
-    fn mask(&self, view: &SeatView, out: &mut Mask) {
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
         let mut betting = Betting::new(&self.stakes);
-        let events = view.knowledge().events();
-        for event in events.filter(|event| event.head.kind == MOVE) {
+        for event in known.events().filter(|event| event.head.kind == MOVE) {
             let made = event.head.action.and_then(Move::from_action);
             betting.make(made.expect("every move is public"), &self.stakes);
         }
-        let legal = |made: &Move| betting.allows(*made, &self.stakes);
+        out.extend(betting.paid);
+        out.push(betting.raises_left(&self.stakes));
+    }
+
+    fn mask(&self, view: &SeatView, out: &mut Mask) {
+        let &[first, second, raises_left] = view.knowledge().facts() else {
+            panic!("a view of another game");
+        };
+        let legal = |made: &Move| made.allowed(first != second, raises_left > 0);
         let moves = Move::ALL.into_iter().filter(legal);
         moves.for_each(|made| out.insert(made.action()));
     }
