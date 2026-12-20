@@ -76,6 +76,15 @@ python ci/measure.py -- target/release/build/cardshark-bench/.../leduc-....exe -
 
 A processor that slows down and recovers during one run goes unnoticed. The same laptop can also be a third slower for hours without any visible reason; the report gives its speed now, in percent of the best before. So take three measurements at least 10 minutes apart where a figure matters, and report all of them.
 
+**Through Python,** benchmarks stand in `python/benches` and use [pytest-benchmark](https://pytest-benchmark.readthedocs.io/). They are not part of the check. A limit is an `assert` on `benchmark.stats` in the benchmark; the run is then red, but only a run that is not void counts.
+
+```
+python ci/python_tests.py
+python ci/measure.py -- target/python/3.11-.../Scripts/python.exe -I -B -m pytest python/benches
+```
+
+The first line builds and installs the binding. The report says which one was measured. A debug build, an older one, or one from before your last change is refused. `test_nothing` shows what a benchmark of nothing takes.
+
 `cargo bench` builds with the settings of `release`. The crate rules refuse a `[profile.bench]` that would change that. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits for a measurement.
 
 It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state, and without the names of user and computer.
