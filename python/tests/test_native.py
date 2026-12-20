@@ -1,6 +1,7 @@
 """The engine as Python sees it. Users never call `Tables` themselves."""
 
 import pickle
+import sys
 import threading
 import zlib
 
@@ -34,9 +35,13 @@ def same(one, two, rows=slice(None), other_rows=slice(None)):
 
 
 # The same numbers as in crates/cardshark-batch/tests/engine/binding.rs.
-@pytest.mark.parametrize("game, expected", [("kuhn", 0xA2E2B7B4), ("leduc", 0xBDF6E0B9)])
-def test_every_byte_is_the_engines(game, expected):
-    tables, checksum = Tables(game, {}, 8, [7], "training", 3, 5), 0
+@pytest.mark.parametrize("game, origin, expected", [
+    ("kuhn", "training", 0xA2E2B7B4),
+    ("leduc", "training", 0xBDF6E0B9),
+    ("leduc", "evaluation", 0xEA8C9C21),
+])
+def test_every_byte_is_the_engines(game, origin, expected):
+    tables, checksum = Tables(game, {}, 8, [7], origin, 3, 5), 0
     for number in range(200):
         if number == 0:
             step = tables.observe()
@@ -70,17 +75,36 @@ def test_a_table_plays_the_same_games_alone():
         assert same(seeds.step(actions[1]), one_seed.step(actions[1][2:]), slice(2, 3))
 
 
+def test_nothing_but_the_step_holds_its_memory():
+    def references(array):
+        """To the array and to all below it, down to the memory."""
+        counts = []
+        while array is not None:
+            counts.append(sys.getrefcount(array))
+            array = getattr(array, "base", None)
+        return counts
+
+    # An array of NumPy's own over the memory of something else.
+    step = leduc().observe() | {"usual": np.frombuffer(bytes(8), "int64").reshape((1,))}
+    counts = {name: references(step[name]) for name in step}
+    assert len(counts["usual"]) == 3
+    assert counts == dict.fromkeys(step, counts["usual"])
+
+
+@pytest.mark.parametrize("seat", [0, 1])
 @pytest.mark.parametrize("action, name", [(2, "call"), (9, None), (-1, None)])
-def test_an_illegal_action_moves_nothing_and_says_what_is_legal(action, name):
+def test_an_illegal_action_moves_nothing_and_says_what_is_legal(action, name, seat):
     tables, twin = leduc(), leduc()
+    for _ in range(seat):  # seat 0 checks, so seat 1 has the same choice
+        assert same(tables.step([1] * 8), twin.step([1] * 8))
     actions = tables.random_actions()
     with pytest.raises(IllegalActionError) as caught:
         tables.step([*actions[:3], action, *actions[4:]])
     for error in (caught.value, pickle.loads(pickle.dumps(caught.value))):
         parts = (error.index, error.env_id, error.seat, error.action, error.name, error.legal_actions)
-        assert parts == (3, 3, 0, action, name, {"check": 1, "bet": 3})
+        assert parts == (3, 3, seat, action, name, {"check": 1, "bet": 3})
         assert str(error) == (
-            f"actions[3] is {action} ({name or 'no such action'}), but seat 0 may only choose "
+            f"actions[3] is {action} ({name or 'no such action'}), but seat {seat} may only choose "
             "1 (check) or 3 (bet) now. No table has moved"
         )
     assert same(tables.step(actions), twin.step(actions))
