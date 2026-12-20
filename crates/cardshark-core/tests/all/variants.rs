@@ -52,7 +52,7 @@ fn definition() -> Definition {
 fn every_gap_in_a_definition_is_refused() {
     assert!(Schema::new(definition()).is_ok());
     type Spoil = fn(&mut Definition);
-    let cases: [(Spoil, &str); 17] = [
+    let cases: [(Spoil, &str); 18] = [
         (|d| d.id = "", "the id is empty"),
         (|d| d.name = " ", "the name is empty"),
         (
@@ -70,6 +70,13 @@ fn every_gap_in_a_definition_is_refused() {
         (
             |d| d.sources.push(d.sources[0].clone()),
             "source \"book\" occurs twice",
+        ),
+        (
+            |d| {
+                d.sources.push(d.sources[0].clone());
+                d.sources[1].key = "";
+            },
+            "the key of a source is empty",
         ),
         (|d| d.options[0].name = "", "the name of an option is empty"),
         (
@@ -128,8 +135,29 @@ fn every_gap_in_a_definition_is_refused() {
     for (spoil, message) in cases {
         let mut spoiled = definition();
         spoil(&mut spoiled);
-        assert_eq!(Schema::new(spoiled).unwrap_err().problems, [message]);
+        let error = Schema::new(spoiled).unwrap_err();
+        assert!(error.to_string().starts_with("the definition of "));
+        assert_eq!(error.problems, [message]);
     }
+}
+
+/// Games cite several sources, and one without any must not cite at all.
+#[test]
+fn every_citation_names_one_of_the_sources() {
+    let mut game = definition();
+    game.sources.push(Source {
+        key: "web",
+        ..game.sources[0].clone()
+    });
+    assert!(Schema::new(game.clone()).is_ok());
+    game.sources.clear();
+    assert_eq!(
+        Schema::new(game).unwrap_err().problems,
+        [
+            "option \"seats\" cites \"book\", which is not a source",
+            "rule 1 cites \"book\", which is not a source"
+        ]
+    );
 }
 
 #[test]
