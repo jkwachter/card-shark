@@ -7,6 +7,7 @@ somebody measures speed on this computer, it waits.
 """
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -36,6 +37,11 @@ def image_tag() -> str:
     return f"cardshark-build:{digest.hexdigest()[:12]}"
 
 
+def checkout() -> str:
+    """The name of this folder, as Docker allows it."""
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", ROOT.name)
+
+
 def target_volume() -> str:
     """One volume per checkout.
 
@@ -43,8 +49,7 @@ def target_volume() -> str:
     path in the container. In a shared volume it could take the output of one
     checkout for that of another.
     """
-    name = re.sub(r"[^A-Za-z0-9_.-]", "-", ROOT.name)
-    return f"cardshark-target-{name}-{hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]}"
+    return f"cardshark-target-{checkout()}-{hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]}"
 
 
 def main(command: list[str]) -> int:
@@ -71,7 +76,7 @@ def run(command: list[str]) -> int:
             return 1
     terminal = ["--interactive", "--tty"] if sys.stdin.isatty() and sys.stdout.isatty() else []
     return subprocess.run(
-        ["docker", "run", "--rm", "--init", *terminal]
+        ["docker", "run", "--rm", "--init", "--name", f"cardshark-{checkout()}-{os.getpid()}", *terminal]
         + ["--mount", f"type=bind,source={ROOT},target=/cardshark"]
         + ["--mount", f"type=volume,source={target_volume()},target=/target"]
         + ["--mount", "type=volume,source=cardshark-cargo-home,target=/cargo"]
