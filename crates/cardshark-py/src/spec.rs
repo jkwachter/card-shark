@@ -119,11 +119,16 @@ pub fn choose(
     Ok((game, variant))
 }
 
-/// A whole number, or a list or tuple of them. True and False are none.
+/// A whole number, or a list or tuple of them. True and False are none, nor are
+/// those of NumPy and PyTorch, although Python can use some of them as 1 and 0.
 fn read(value: &Bound<'_, PyAny>) -> Option<Value> {
     let number = |value: &Bound<'_, PyAny>| {
-        let is_truth = value.is_instance_of::<PyBool>();
-        value.extract::<i64>().ok().filter(|_| !is_truth)
+        let dtype = value.getattr("dtype").map(|dtype| dtype.to_string());
+        let is_truth = dtype.is_ok_and(|dtype| dtype.ends_with("bool"));
+        if is_truth || value.is_instance_of::<PyBool>() {
+            return None;
+        }
+        value.extract::<i64>().ok()
     };
     if let Some(number) = number(value) {
         return Some(Value::Number(number));

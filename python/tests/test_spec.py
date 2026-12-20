@@ -95,7 +95,19 @@ def test_all_problems_are_named_at_once():
             assert problem.startswith(f"- {start}")
 
 
-@pytest.mark.parametrize("value", [True, np.True_, 2.0, "2", None, 2**70, [2], b"2"])
+class Tensor:
+    """A truth value as PyTorch has it, which Python can use as a whole number."""
+
+    dtype = "torch.bool"
+
+    def __index__(self):
+        return 1
+
+
+@pytest.mark.filterwarnings("ignore")  # NumPy 1.26 takes np.True_ as 1 and only warns
+@pytest.mark.parametrize("value", [True, np.True_, Tensor(), 2.0, "2", None, 2**70, [2], b"2"])
 def test_only_a_whole_number_is_a_number(value):
-    with pytest.raises(ValueError, match='option "players" is .*, but must be a whole number from 2 to 6'):
-        describe("leduc", {"players": value})
+    with pytest.raises(ValueError, match='option "ante" is .*, but must be a whole number from 1 to 1000'):
+        describe("leduc", {"ante": value})
+    with pytest.raises(ValueError, match='option "raise_caps" is .*, but must be a list of'):
+        describe("leduc", {"raise_caps": [value, 2]})
