@@ -7,6 +7,8 @@ mod hearts;
 mod same_games;
 mod tiny;
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use cardshark_batch::{one_seed, Batch, BatchError, Refusal, Rows};
 use cardshark_core::game::{Game, GameNumber, Seat};
 use cardshark_core::rng::{GameCounter, Origin};
@@ -60,6 +62,15 @@ fn random_step<G: Game, E: Encoder<G>>(batch: &mut Batch<G, E>, rows: &mut Rows)
     batch.step(&actions, &mut rows.out()).unwrap();
 }
 
+fn play_on_alike<G: Game, E: Encoder<G>>(batch: &mut Batch<G, E>, twin: &mut Batch<G, E>) {
+    let (mut rows, mut twin_rows) = (batch.rows(), twin.rows());
+    for _ in 0..50 {
+        random_step(batch, &mut rows);
+        random_step(twin, &mut twin_rows);
+        assert_eq!(rows, twin_rows);
+    }
+}
+
 #[test]
 fn a_refused_action_changes_nothing() {
     let (mut batch, mut twin) = (leduc_batch(tables(5)), leduc_batch(tables(5)));
@@ -97,12 +108,59 @@ fn a_refused_action_changes_nothing() {
         };
         assert_eq!(error, BatchError::Refused(expected));
     }
-    let mut twin_rows = twin.rows();
-    for _ in 0..50 {
-        random_step(&mut batch, &mut rows);
-        random_step(&mut twin, &mut twin_rows);
-        assert_eq!(rows, twin_rows);
+    // Every table is checked, the last one too.
+    for table in 0..5 {
+        let mut wrong = actions.clone();
+        wrong[table] = 2;
+        let error = batch.step(&wrong, &mut rows.out()).unwrap_err();
+        assert!(matches!(error, BatchError::Refused(refusal) if refusal.table == table));
+        assert_eq!(rows, before);
     }
+    play_on_alike(&mut batch, &mut twin);
+}
+
+/// The caller owns the buffers. One that is too long may be laid out in another
+/// way, so the batch refuses it as well.
+#[test]
+fn a_buffer_of_the_wrong_size_is_refused_before_a_table_moves() {
+    fn resize<T: Default>(column: &mut Vec<T>, longer: bool) {
+        if longer {
+            column.push(T::default());
+        } else {
+            column.pop();
+        }
+    }
+    let (mut batch, mut twin) = (leduc_batch(tables(2)), leduc_batch(tables(2)));
+    let mut actions = [0; 2];
+    batch.random_actions(&mut actions).unwrap();
+    for name in [
+        "observations",
+        "masks",
+        "seats",
+        "done",
+        "returns",
+        "finals",
+    ] {
+        for (longer, step) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut rows = batch.rows();
+            match name {
+                "observations" => resize(&mut rows.observations, longer),
+                "masks" => resize(&mut rows.masks, longer),
+                "seats" => resize(&mut rows.seats, longer),
+                "done" => resize(&mut rows.done, longer),
+                "returns" => resize(&mut rows.returns, longer),
+                _ => resize(rows.finals.as_mut().unwrap(), longer),
+            }
+            let call = || match step {
+                true => batch.step(&actions, &mut rows.out()),
+                false => batch.observe(&mut rows.out()),
+            };
+            let panic = catch_unwind(AssertUnwindSafe(call)).expect_err(name);
+            let text = panic.downcast_ref::<String>().unwrap();
+            assert!(text.contains(&format!("buffer {name:?}")), "{text}");
+        }
+    }
+    play_on_alike(&mut batch, &mut twin);
 }
 
 #[test]
@@ -159,13 +217,4 @@ fn a_reset_table_goes_on_with_the_next_game() {
     let another = one_seed(12, Origin::Test, 0..1).remove(0);
     batch.reset(1, Some(another)).unwrap();
     assert_eq!(batch.number(1), number(0, 0));
-}
-
-#[test]
-#[should_panic(expected = "size of the buffer \"returns\"")]
-fn a_buffer_of_the_wrong_size_is_refused() {
-    let mut batch = leduc_batch(tables(2));
-    let mut rows = batch.rows();
-    rows.returns.pop();
-    batch.step(&[1, 1], &mut rows.out()).unwrap();
 }
