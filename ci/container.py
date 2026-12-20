@@ -31,7 +31,7 @@ def pinned_rust() -> str:
 def image_tag() -> str:
     """Name the image after what goes into it, so an old one is never reused."""
     digest = hashlib.sha256()
-    for name in ("ci/Dockerfile", "ci/tools.txt"):
+    for name in ("ci/Dockerfile", "ci/tools.txt", "ci/python.txt"):
         digest.update((ROOT / name).read_bytes())
     digest.update(pinned_rust().encode())
     return f"cardshark-build:{digest.hexdigest()[:12]}"
