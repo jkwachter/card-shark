@@ -1,14 +1,13 @@
-"""Measure how fast a program is, or refuse if the figure could not be trusted.
+"""Run a benchmark of criterion or pytest-benchmark, or refuse if its figures could not be trusted.
 
-    python ci/measure.py target/release/examples/leduc.exe --games 1000000
-    python ci/measure.py --metric steps/s --at-least 120000 target/release/bridge.exe
-    python ci/measure.py --old ../before/target/release/leduc.exe target/release/leduc.exe
+    python ci/measure.py -- target/release/build/cardshark-bench/.../leduc-....exe --bench
+    python ci/measure.py -- PYTHON -m pytest FILE
 
-It measures seconds from start to end, or, with --metric NAME, the number that the
-program itself prints in a line "NAME: 123456". Build first, then measure the
-program itself, never `cargo run`. Windows only, on one processor.
+Those two time, repeat and calculate. This watches the computer, which they do
+not: it takes the machine for itself, keeps one processor, and shows what the
+benchmark printed only if nothing disturbed it. Windows only.
 
-Exit codes: 0 measured, 1 the program failed, 2 wrong use, 3 refused, 4 void.
+Exit codes: 0 measured, 1 the benchmark failed or missed its limit, 2 wrong use, 3 refused, 4 void.
 """
 
 import argparse
@@ -17,7 +16,6 @@ import hashlib
 import json
 import os
 import platform
-import random
 import re
 import shutil
 import subprocess
@@ -31,22 +29,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from machine_lock import FOLDER, NOT_RUN, PATIENCE, Busy, machine  # noqa: E402
 
-RUNS = 10
 MAX_LOAD = 3.0  # processors that other programs may keep busy
 MAX_NEIGHBOUR = 0.3  # how busy others may keep the other half of our core; a full one costs us about a quarter
-MAX_DRIFT = 3.0  # percent between the fastest and the slowest calibration
-UNSEEN = 10.0  # percent that other programs may cost without any other sign
-SHORTEST = 0.2  # seconds; below this, starting the program is what we would measure
+MAX_DRIFT = 3.0  # percent between the calibration before and the one after
 BUILDERS = {"cargo.exe", "rustc.exe", "clippy-driver.exe", "link.exe", "cl.exe"}
 VOID = 4
+# What a figure looks like. Without one, criterion was started without --bench, or pytest found no benchmark.
+FIGURE = re.compile(r"bench: +[\d,]+ ns/iter|time: +\[|^-+ benchmark.*: \d+ tests|^steps/s: \d", re.M)
 
 
 class Refused(Exception):
     """No measurement under these conditions."""
-
-
-class Failed(Exception):
-    """The measured program is at fault."""
 
 
 def ask(*command: str, cwd=None) -> str | None:
@@ -87,7 +80,7 @@ class Job:
     def __init__(self) -> None:
         self.windows = ctypes.WinDLL("kernel32", use_last_error=True)
         self.windows.CreateJobObjectW.restype = ctypes.c_void_p
-        self.windows.GetCurrentProcess.restype = ctypes.c_void_p
+        self.windows.GetCurrentProcess.restype = self.windows.OpenProcess.restype = ctypes.c_void_p
         self.handle = ctypes.c_void_p(self.windows.CreateJobObjectW(None, None))
         self.processor = max(os.cpu_count() - 4, 0)  # one half of the last core but one
         limits = _Limits(flags=0x2000 | 0x10, affinity=1 << self.processor)  # end with us; one processor
@@ -96,6 +89,26 @@ class Job:
                 and self.windows.AssignProcessToJobObject(self.handle, us)
                 and self.windows.SetPriorityClass(us, subprocess.HIGH_PRIORITY_CLASS)):
             raise ctypes.WinError(ctypes.get_last_error())
+
+    def run(self, command: list[str]) -> tuple[int, str]:
+        """Exit code and output. All that the command starts gets high priority.
+
+        Children do not inherit that, and a job may ask for it only as administrator.
+        Python in an environment is already the child of a child, so we look who
+        is there after a second, while the benchmark still warms up.
+        """
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            output, _ = process.communicate(timeout=1)
+        except subprocess.TimeoutExpired:
+            ids = (ctypes.c_size_t * 65)()  # two counts of 32 bits, then the processes
+            self.windows.QueryInformationJobObject(self.handle, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
+            for one in ids[1:(ids[0] >> 32) + 1]:
+                handle = ctypes.c_void_p(self.windows.OpenProcess(0x200, False, ctypes.c_uint32(one)))
+                self.windows.SetPriorityClass(handle, subprocess.HIGH_PRIORITY_CLASS)
+                self.windows.CloseHandle(handle)
+            output, _ = process.communicate()
+        return process.returncode, output.decode("utf-8", "replace").replace("\r\n", "\n")
 
     def clock(self) -> tuple[float, float, float]:
         """Seconds now, and processor seconds used by others: everywhere, and on the other half of our core."""
@@ -205,8 +218,8 @@ def calibrate() -> float:
 def best_before(calibration: list[float], file: Path) -> dict | None:
     """The fastest calibration of earlier measurements, with its date. Remembers this one if it is faster.
 
-    A computer can be slow for hours without any sign. Both series of one build
-    slow down alike, so only this tells that a figure is too low. It has a file of
+    A computer can be slow for hours without any sign. A benchmark slows down with
+    it, so only this tells that a figure is too low. It has a file of
     its own, so that it survives when somebody clears the results.
     """
     version = platform.python_version()  # another Python does the fixed work at another speed
@@ -251,9 +264,7 @@ def describe(command: list[str]) -> dict:
         else:
             about["compiler"] = "rustc with hash " + ", ".join(sorted(one.decode() for one in built_by))
             about["warnings"].append("It was built by another Rust than the one installed here.")
-        folder = program.resolve().parent
-        folder = folder.parent if folder.name in ("deps", "examples") else folder
-        about["profile"] = folder.name if "target" in folder.parts else "unknown"
+        about["profile"] = next((folder.name for folder in program.resolve().parents if folder.name in ("debug", "release")), "unknown")
         if about["profile"] == "debug":
             about["warnings"].append("This is a debug build.")
         if top:
@@ -264,70 +275,7 @@ def describe(command: list[str]) -> dict:
     return about
 
 
-def run(command: list[str], metric: str | None) -> float:
-    start = time.perf_counter()
-    done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          creationflags=subprocess.HIGH_PRIORITY_CLASS)
-    seconds = time.perf_counter() - start
-    output = done.stdout.decode("utf-8", "replace")
-    if done.returncode:
-        raise Failed(f"{command[0]} ended with code {done.returncode}:\n{output[-2000:]}")
-    if seconds < SHORTEST:
-        raise Failed(f"One run took {seconds:.3f} s. Give it work for at least {SHORTEST} s, better 1 s.")
-    if metric is None:
-        return seconds
-    lines = re.findall(rf"^\s*{re.escape(metric)}\s*[:=]\s*(\S+)", output, re.M)
-    try:
-        value = float(lines[0]) if len(lines) == 1 else 0.0
-    except ValueError:
-        value = 0.0
-    if not 0 < value < float("inf"):
-        raise Failed(f'It must print exactly one line "{metric}: NUMBER", with a plain number above 0. Found: {lines}')
-    return value
-
-
-# --- What the figures say
-
-
-def apart(one: float, other: float) -> float:
-    """Percent that the first lies above the second."""
-    return (one / other - 1) * 100
-
-
-def drift(calibration: list[float]) -> float:
-    return apart(max(calibration), min(calibration))
-
-
-def by_chance(values: list[float]) -> float:
-    """Percent that two medians of the same build differ by, in 95 of 100 cases.
-
-    Two series can agree by luck although the single runs scatter. Then the
-    difference that we saw would promise too much.
-    """
-    dice = random.Random(1)
-    return sorted(abs(apart(median(dice.choices(values, k=RUNS)), median(dice.choices(values, k=RUNS))))
-                  for _ in range(2000))[1900]
-
-
-def summary(values: list[float]) -> dict:
-    middle = median(values)
-    return {"median": middle, "lowest": min(values), "highest": max(values),
-            "spread %": (max(values) - min(values)) / middle * 100, "runs": values}
-
-
-def judge(value: float, limit: float, margin: float, at_least: bool, speed: float | None) -> str:
-    """Compare with a fixed limit. `speed` is that of the computer now, in percent of its best.
-
-    The margin knows only the scatter within this measurement. Whatever slowed the
-    whole of it down is not in there, and disturbances make a program slower,
-    hardly ever faster. So "missed" needs more distance than "met".
-    """
-    ahead = value / limit if at_least else limit / value
-    if ahead >= 1 + max(margin, MAX_DRIFT) / 100:
-        return "met"
-    if speed and ahead * max(1 + margin / 100, 1 + UNSEEN / 100, 100 / speed) < 1:
-        return "missed"
-    return "undecided"
+# --- The measurement
 
 
 def why_void(before: dict, after: dict, started: str | None, calibration: list[float], load: tuple[float, float]) -> list[str]:
@@ -340,13 +288,14 @@ def why_void(before: dict, after: dict, started: str | None, calibration: list[f
               for what in ("power plan", "docker") if before[what] != after[what]]
     if after["slept"] > before["slept"] + 1:
         found.append("The computer slept meanwhile.")
-    if drift(calibration) > MAX_DRIFT:
+    drift = (max(calibration) / min(calibration) - 1) * 100
+    if drift > MAX_DRIFT:
         times = ", ".join(f"{seconds:.4f}" for seconds in calibration)
-        found.append(f"The processor changed its speed by {drift(calibration):.1f}%; allowed are {MAX_DRIFT:.0f}%. Seconds for the fixed work: {times}.")
+        found.append(f"The processor changed its speed by {drift:.1f}%; allowed are {MAX_DRIFT:.0f}%. Seconds for the fixed work: {times}.")
     return found + too_busy(load)
 
 
-def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
+def measure(command: list[str], job: Job) -> dict:
     began = time.time()  # before the first question to Docker, so that no container slips in between
     before = state()
     quiet = job.clock()
@@ -358,24 +307,10 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
     if found:
         raise Refused("\n  ".join(found))
 
-    about = {name: describe(command) for name, command in builds.items()}
-    for command in builds.values():
-        run(command, metric)  # not counted: fills caches, and lets the virus scanner finish
-    # The first build runs twice. Nothing changed between its two series, so their
-    # difference shows how much a difference means.
-    first = next(iter(builds))
-    series: dict[str, list[float]] = {name: [] for name in [*builds, "again"]}
-    loads = []
+    about = describe(command)
     calibration = [calibrate()]
     start = job.clock()
-    for turn in range(RUNS):
-        if turn == RUNS // 2:  # the speed can change and change back
-            calibration.append(calibrate())
-        order = list(series)
-        for name in order[turn % len(order):] + order[:turn % len(order)]:
-            then = job.clock()
-            series[name].append(run(builds[first if name == "again" else name], metric))
-            loads.append(load_between(then, job.clock())[0])
+    code, output = job.run(command)
     load = load_between(start, job.clock())
     calibration.append(calibrate())
     after = state()
@@ -383,117 +318,81 @@ def measure(builds: dict[str, list[str]], metric: str | None, job: Job) -> dict:
     if before["docker"].startswith("engine") and "not reachable" not in before["docker"]:
         started = ask("docker", "events", "--since", f"{began:.3f}", "--until", f"{time.time():.3f}", "--filter", "type=container",
                       "--filter", "event=start", "--format", "{{.Actor.Attributes.name}}")
-    result = {
-        "builds": about,
-        "conditions": {**before, "load of others before": round(idle[0], 2), "load of others": round(load[0], 2),
-                       "other half of our core": round(load[1], 2), "processor": job.processor,
-                       "highest load of others in a run": round(max(loads), 2), "calibration s": calibration,
-                       "calibration drift %": drift(calibration)},
-    }
+    result = {"program": about, "conditions": {
+        **before, "load of others before": round(idle[0], 2), "load of others": round(load[0], 2),
+        "other half of our core": round(load[1], 2), "processor": job.processor, "calibration s": calibration}}
     if void := why_void(before, after, started, calibration, load):
         return {**result, "void": void}  # without figures, so that nobody quotes them
-    itself = abs(apart(median(series["again"]), median(series[first])))
-    chance = max(by_chance(series[first] + series["again"]), *(by_chance(series[name]) for name in builds if name != first), 0)
-    return {**result, "series": {name: summary(values) for name, values in series.items()},
-            "difference of one build against itself %": itself, "difference expected by chance %": chance,
-            "margin %": max(itself, chance)}
+    return {**result, "exit code": code, "output": output}
 
 
-# --- Command line
+def without_names(result: dict) -> dict:
+    """Results are passed on. They must not name the user or the computer, and folders do."""
+    text = json.dumps(result, ensure_ascii=False).replace("\\\\", "/")
+    for name, instead in ((str(Path.home()), "~"), (platform.node(), "COMPUTER")):
+        text = re.sub(re.escape(name.replace("\\", "/")), instead, text, flags=re.I)
+    return json.loads(text)
 
 
-def number(value: float) -> str:
-    return f"{value:,.0f}" if value >= 10_000 else f"{value:.4g}"
-
-
-def report(result: dict, unit: str, verdicts: list[str]) -> None:
-    for name, about in result["builds"].items():
-        changed = f", {len(about['changed files'])} changed files" if about["changed files"] else ", clean"
-        print(f"{name:9} {about['program']}\n          commit {about['commit'][:12]}{'' if about['commit'] == 'unknown' else changed}; {about['compiler']}; profile {about['profile']}")
-        for warning in about["warnings"]:
-            print(f"          WARNING: {warning}")
-    now = result["conditions"]
-    print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy and the other half of our core {now['other half of our core']:.0%}; "
-          f"calibration {now['calibration s'][0]:.4f} s, drift {now['calibration drift %']:.1f}%")
+def report(result: dict) -> int:
+    about, now = result["program"], result["conditions"]
+    changed = f"{len(about['changed files'])} changed files" if about["changed files"] else "clean"
+    print(f"Program   {about['program']}\n          commit {about['commit'][:12]}, {changed}; {about['compiler']}; profile {about['profile']}")
+    for warning in about["warnings"]:
+        print(f"          WARNING: {warning}")
+    print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy and the other half of our core {now['other half of our core']:.0%}")
     if best := now["best calibration before"]:
-        print(f"          speed now {now['speed, % of best']:.0f}% of the best before, {best['seconds']:.4f} s on {best['date']}")
-    else:
-        print("          speed now against its best: unknown, there is no earlier calibration. No limit can be called missed.")
+        print(f"          speed now {now['speed, % of best']:.0f}% of the best before, on {best['date']}")
     if "void" in result:
         print("\nVOID, no figures:\n  " + "\n  ".join(result["void"]))
-        return
-    print(f"\n{unit:>20} {'median of ' + str(RUNS):>14} {'lowest':>12} {'highest':>12} {'spread':>7}")
-    for name, one in result["series"].items():
-        print(f"{name:>20} {number(one['median']):>14} {number(one['lowest']):>12} {number(one['highest']):>12} {one['spread %']:6.1f}%")
-    print(f"\nOne build against itself: {result['difference of one build against itself %']:.2f}% (target: below 2%); "
-          f"by chance up to {result['difference expected by chance %']:.2f}%.")
-    print("\n".join(verdicts))
+        return VOID
+    print(f"\n{result['output'].strip()}\n")
+    if not FIGURE.search(result["output"]):
+        print("NOT MEASURED: it printed no figure. A program of criterion needs the word --bench.")
+        return 1
+    if result["exit code"]:
+        print(f"FAILED: the benchmark ended with code {result['exit code']}.")
+        return 1
     print("Advisory: this computer is not the reference machine.")
+    return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--metric", metavar="NAME", help='use the number the program prints as "NAME: 123"')
-    parser.add_argument("--old", metavar="PROGRAM", help="compare with this older build; it gets the same arguments")
-    parser.add_argument("--at-least", metavar="LIMIT", type=float, action="append", default=[], help="judge a speed against a limit; may be repeated")
-    parser.add_argument("--at-most", metavar="LIMIT", type=float, action="append", default=[], help="the same for a time")
     parser.add_argument("--wait", metavar="MINUTES", type=float, default=PATIENCE / 60, help="for others to finish building (default: 8)")
-    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="PROGRAM ...")
+    parser.add_argument("command", nargs=argparse.REMAINDER, metavar="-- PROGRAM ...")
     asked = parser.parse_args()
     if os.name != "nt":
         parser.error("speed is measured natively on Windows only")
     words = asked.command[1:] if asked.command[:1] == ["--"] else asked.command
-    if not words:
-        parser.error("which program?")
-    if any(limit <= 0 for limit in asked.at_least + asked.at_most):
-        parser.error("a limit must be above 0")
-    builds = {}
-    for name, program in (("old", asked.old), ("new" if asked.old else "build", words[0])):
-        if program:
-            if not (found := shutil.which(program)):
-                parser.error(f"{program} is not a program. Build it first.")
-            if Path(found).stem.lower() in ("cargo", "rustc"):
-                parser.error("build first, then measure the program in target/release itself. Otherwise the time of cargo counts too.")
-            builds[name] = [str(Path(found).resolve()), *words[1:]]
+    if not words or not (found := shutil.which(words[0])):
+        parser.error(f"{words[0] if words else 'nothing'} is not a program. Build it first.")
+    if Path(found).stem.lower() in ("cargo", "rustc"):
+        parser.error("build first, with cargo bench --no-run. Then measure the program that it names; otherwise the building disturbs the figures.")
+    command = [str(Path(found).absolute()), *words[1:]]  # not resolve(): Python knows its environment by this path
 
     try:
-        with machine(f"measuring {Path(words[0]).name}", alone=True, patience=asked.wait * 60):
-            result = measure(builds, asked.metric, Job())
+        with machine(f"measuring {Path(found).name}", alone=True, patience=asked.wait * 60):
+            result = measure(command, Job())
     except (Busy, Refused) as reason:
         print(f"REFUSED:\n  {reason}", file=sys.stderr)
         return NOT_RUN
-    except Failed as reason:
-        print(f"NOT MEASURED: {reason}", file=sys.stderr)
-        return 1
 
     calibration = result["conditions"]["calibration s"]
     best = best_before(calibration, FOLDER / "best-calibration.json")
-    speed = best and round(best["seconds"] / median(calibration) * 100, 1)
-    result["conditions"].update({"best calibration before": best, "speed, % of best": speed})
-    unit = asked.metric or "seconds"
-    verdicts = []
-    if "void" not in result:
-        margin, last = result["margin %"], result["series"][list(builds)[-1]]["median"]
-        if asked.old:
-            change = apart(last, result["series"]["old"]["median"])
-            verdicts.append(f"New against old: {change:+.2f}% {unit}" + (", undecided" if abs(change) <= margin else ""))
-        for limits, at_least in ((asked.at_least, True), (asked.at_most, False)):
-            verdicts += [f"{'At least' if at_least else 'At most'} {number(limit)} {unit}: {judge(last, limit, margin, at_least, speed)}" for limit in limits]
-        if asked.old:
-            verdicts.append(f"Undecided between builds: within {margin:.2f}%, the difference that one build can show against itself.")
-        if asked.at_least or asked.at_most:
-            verdicts.append("Undecided at a limit: not passed by a safe distance, but other programs may have cost what is missing.")
+    result["conditions"].update({"best calibration before": best, "speed, % of best": best and round(best["seconds"] / median(calibration) * 100, 1)})
+    now = datetime.now().astimezone()
+    result = without_names({
+        "date": now.isoformat(timespec="seconds"),
+        "computer": f"{os.environ.get('PROCESSOR_IDENTIFIER', 'unknown')}, {os.cpu_count()} processors, Windows {platform.version()}",
+        "tool": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12], "python": platform.python_version(), "command": command, **result})
+    code = report(result)
     folder = FOLDER / "measurements"
     folder.mkdir(exist_ok=True)
-    version = platform.version()
-    result = {"date": datetime.now().astimezone().isoformat(timespec="seconds"),
-              "computer": f"{os.environ.get('PROCESSOR_IDENTIFIER', 'unknown')}, {os.cpu_count()} processors, Windows {version}",
-              "tool": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12], "python": platform.python_version(), "command": words, "unit": unit, "verdicts": verdicts, **result}
-    report(result, unit, verdicts)
-    file = folder / f"{datetime.now():%Y-%m-%d_%H%M%S}_{re.sub(r'[^A-Za-z0-9-]', '-', Path(words[0]).stem)}.json"
+    file = folder / f"{now:%Y-%m-%d_%H%M%S}_{re.sub(r'[^A-Za-z0-9-]', '-', Path(found).stem)}.json"
     file.write_text(json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"Saved in {file}")
-    return VOID if "void" in result else 0
+    return code
 
 
 if __name__ == "__main__":

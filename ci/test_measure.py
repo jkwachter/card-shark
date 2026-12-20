@@ -1,5 +1,7 @@
 """Plants every fault that the measuring tool must notice. Run by ci/check.py."""
 
+import contextlib
+import io
 import json
 import os
 import platform
@@ -22,22 +24,7 @@ QUIET = {"mains power": True, "power plan": "Balanced", "docker": "engine 1, 0 c
 windows = unittest.skipUnless(os.name == "nt", "speed is measured on Windows only")
 
 
-class Verdicts(unittest.TestCase):
-    def test_limits(self):
-        for value, speed, expected in ((104, 100, "met"), (102, 100, "undecided"), (97, 94, "undecided"), (92, 100, "undecided"),
-                                       (89, 100, "missed"), (89, 80, "undecided"), (79, 80, "missed"), (50, None, "undecided")):
-            self.assertEqual(measure.judge(value, 100, 2.0, True, speed), expected, (value, speed))
-            self.assertEqual(measure.judge(10_000 / value, 100, 2.0, False, speed), expected, ("time", value, speed))
-        self.assertEqual(measure.judge(85, 100, 20.0, True, 100), "undecided")
-
-    def test_a_busy_computer_is_not_a_missed_limit(self):
-        for value, margin in ((580.1, 2.6), (582.7, 1.9)):  # this happened: the same program reaches 625 when all is quiet
-            self.assertEqual(measure.judge(value, 600, margin, True, 94), "undecided")
-
-    def test_scatter_counts_even_if_two_medians_agree(self):
-        self.assertEqual(measure.by_chance([5.0] * 20), 0)
-        self.assertGreater(measure.by_chance([90.0, 110.0] * 10), 10)
-
+class Trust(unittest.TestCase):
     def test_the_best_speed_is_remembered_apart_from_the_results(self):
         with tempfile.TemporaryDirectory() as place:
             file = Path(place) / "best.json"
@@ -61,12 +48,13 @@ class Verdicts(unittest.TestCase):
             return QUIET
 
         since = []
-        job = mock.Mock(processor=0, clock=mock.Mock(side_effect=((float(n), 0.0, 0.0) for n in range(999))))
-        with mock.patch.multiple(measure, ask=ask, state=state, describe=mock.Mock(), run=lambda *_: 1.0, calibrate=lambda: 1.0), \
+        job = mock.Mock(processor=0, run=lambda _: (0, "steps/s: 5"), clock=mock.Mock(side_effect=((float(n), 0.0, 0.0) for n in range(999))))
+        with mock.patch.multiple(measure, ask=ask, state=state, describe=mock.Mock(), calibrate=lambda: 1.0), \
                 mock.patch.object(measure.time, "sleep"):
-            result = measure.measure({"build": ["x"]}, None, job)
+            result = measure.measure(["x"], job)
         self.assertLessEqual(since[0], asked[0] + 0.001)
         self.assertIn("slipped-in", result["void"][0])
+        self.assertNotIn("output", result)
 
     def test_quiet_is_neither_refused_nor_void(self):
         self.assertEqual(measure.obstacles(QUIET), [])
@@ -90,28 +78,48 @@ class Verdicts(unittest.TestCase):
 
 @windows
 class Programs(unittest.TestCase):
-    def python(self, code: str, metric: str | None = None) -> float:
-        return measure.run([sys.executable, "-c", "import time; time.sleep(0.25);" + code], metric)
+    def measured(self, code: str) -> tuple[int, str]:
+        """Exit code and report for a program that nothing disturbs."""
+        run = measure.Job.run
+        with tempfile.TemporaryDirectory() as place, contextlib.redirect_stdout(io.StringIO()) as shown, mock.patch.multiple(
+                measure, FOLDER=Path(place), machine=mock.MagicMock(), Job=lambda: mock.MagicMock(processor=3, run=lambda command: run(None, command)), why_void=lambda *_: [], obstacles=lambda _: [],
+                load_between=lambda *_: (0, 0), calibrate=lambda: 1.0, state=lambda: QUIET), mock.patch.object(sys, "argv", ["measure.py", "--", sys.executable, "-c", code]), \
+                mock.patch.object(measure.time, "sleep"):
+            result = measure.main()
+            saved = "".join(file.read_text(encoding="utf-8") for file in Path(place).glob("measurements/*"))
+        return result, shown.getvalue().split("Saved in")[0] + saved
 
-    def test_the_number_of_the_program_is_used(self):
-        self.assertEqual(self.python("print('sum: 3'); print('steps/s: 1200.5')", "steps/s"), 1200.5)
-        self.assertGreater(self.python(""), 0.25)
+    def test_what_the_benchmark_printed_is_kept(self):
+        for figure in ("test a/b ... bench:     238,330 ns/iter (+/- 48,569)", "a/b   time:   [281.21 us 295.57 us 310.59 us]", "---- benchmark: 2 tests ----"):
+            code, report = self.measured(f"print({figure!r})")
+            self.assertEqual(code, 0, report)
+            self.assertIn(f"\n\n{figure}\n\n", report)
+            self.assertIn(f'"output": "{figure}', report)
 
-    def test_no_figure_from_a_program_that_failed(self):
-        for code, metric in (("exit(3)", None), ("print('steps/s: 5'); exit(1)", "steps/s"), ("", "steps/s"), ("print('steps/s: 1,200')", "steps/s"),
-                             ("print('steps/s: nan')", "steps/s"), ("print('steps/s: 1\\nsteps/s: 2')", "steps/s")):
-            with self.assertRaises(measure.Failed, msg=code):
-                self.python(code, metric)
+    def test_a_run_without_a_figure_or_with_a_missed_limit_is_red(self):
+        for program, word in (("print('Testing a/b\\nSuccess')", "--bench"), ("print('---- benchmark: 1 tests ----'); exit(1)", "code 1")):
+            code, report = self.measured(program)
+            self.assertEqual(code, 1)
+            self.assertIn(word, report)
 
-    def test_a_run_that_is_too_short_gives_no_figure(self):
-        # The clock is a fake, because on a busy computer even an empty program can take long.
-        def run(seconds):
-            with mock.patch.object(measure.time, "perf_counter", side_effect=[0.0, seconds]):
-                return measure.run(["cmd", "/c", "exit 0"], None)
+    def test_no_result_names_the_user_or_the_computer(self):
+        _, report = self.measured("import os, platform; print('steps/s: 5', os.path.expanduser('~'), platform.node())")
+        self.assertIn("steps/s: 5 ~ COMPUTER", report)
+        for name in (str(Path.home()), Path.home().as_posix(), platform.node()):
+            self.assertNotIn(name.lower(), report.lower().replace("\\\\", "\\"))
 
-        self.assertEqual(run(measure.SHORTEST), measure.SHORTEST)
-        with self.assertRaisesRegex(measure.Failed, "One run took"):
-            run(measure.SHORTEST * 0.99)
+    def test_a_child_of_a_child_gets_high_priority_too(self):
+        # Python in an environment is one. In a program of its own, because the job would hold this one.
+        last = "import ctypes, time; time.sleep(3); print('class', ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1)))"
+        middle = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {last!r}])"
+        code = f"import sys; sys.path.insert(0, {str(CI)!r}); sys.dont_write_bytecode = True; import measure; print(measure.Job().run([sys.executable, '-c', {middle!r}]))"
+        self.assertIn(f"class {subprocess.HIGH_PRIORITY_CLASS}", measure.ask(sys.executable, "-c", code) or "failed")
+
+    def test_cargo_is_refused(self):
+        with mock.patch.object(sys, "argv", ["measure.py", "--", "cargo", "bench"]), mock.patch.object(measure.shutil, "which", return_value="cargo.exe"), \
+                contextlib.redirect_stderr(io.StringIO()) as shown, self.assertRaises(SystemExit):
+            measure.main()
+        self.assertIn("--no-run", shown.getvalue())
 
 
 @windows
