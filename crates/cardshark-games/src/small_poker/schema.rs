@@ -4,8 +4,8 @@ use cardshark_core::variant::{
     Allowed, Citation, Definition, OptionDefinition, Rule, Schema, Source, Value,
 };
 
-pub(super) const KUHN: &str = "kuhn";
-pub(super) const LEDUC: &str = "leduc";
+pub const KUHN: &str = "kuhn";
+pub const LEDUC: &str = "leduc";
 
 const KUHN_1950: Source = Source {
     key: "Kuhn",
