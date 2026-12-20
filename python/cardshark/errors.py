@@ -22,3 +22,7 @@ class IllegalActionError(ValueError):
         legal = f"{', '.join(most)} or {last}" if most else last
         return (f"{which} is {self.action} ({self.name or 'no such action'}), "
                 f"but seat {self.seat} may only choose {legal} now. {rest}")
+
+
+class BuffersExhausted(RuntimeError):
+    """So many arrays of earlier steps are still held that no memory is left for another step. Nothing has moved."""

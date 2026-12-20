@@ -5,6 +5,9 @@
 #[path = "../../../cardshark-py/src/columns.rs"]
 #[expect(dead_code, reason = "some of it is only for Python")]
 mod columns;
+#[path = "../../../cardshark-py/src/pool.rs"]
+#[expect(dead_code, reason = "some of it is only for Python")]
+mod pool;
 
 use cardshark_batch::{Batch, Rows};
 use cardshark_core::game::{Game, GameVisitor};

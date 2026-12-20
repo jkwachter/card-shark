@@ -4,11 +4,14 @@
 
 use std::cell::UnsafeCell;
 use std::mem::size_of;
+use std::sync::Arc;
 
 use cardshark_batch::{Batch, BatchError, Out};
 use cardshark_core::game::{Action, Actor, Game, GameVisitor, Seat};
 use cardshark_core::rng::{GameCounter, Origin, RootKey};
 use cardshark_core::view::Encoder;
+
+use super::pool::{Held, Lent, Pool};
 
 /// The memory of one column. `u64` keeps every type in it aligned.
 pub struct Memory {
@@ -23,7 +26,7 @@ unsafe impl Sync for Memory {}
 
 impl Memory {
     /// Filled with zeros.
-    fn new(bytes: usize) -> Memory {
+    pub fn new(bytes: usize) -> Memory {
         let cells = vec![0_u64; bytes.div_ceil(size_of::<u64>())];
         Memory {
             cells: cells.into_iter().map(UnsafeCell::new).collect(),
@@ -95,21 +98,37 @@ pub struct Facts {
     pub actions: Vec<String>,
 }
 
-/// Tables at which some game is played. Every call gives new memory for each of
-/// the [`columns`](Facts::columns), in their order.
+/// Why no table has moved, unless the batch is broken.
+#[derive(Debug)]
+pub enum StepError {
+    /// So much is still held that there is no memory for another step.
+    Full(Held),
+    Batch(BatchError),
+}
+
+impl From<BatchError> for StepError {
+    fn from(error: BatchError) -> StepError {
+        StepError::Batch(error)
+    }
+}
+
+/// Tables at which some game is played. Every call gives memory that nobody else
+/// holds for each of the [`columns`](Facts::columns), in their order.
 pub trait AnyTables: Send {
     fn facts(&self) -> &Facts;
+    fn pool(&self) -> &Arc<Pool>;
     /// The rows as they stand now, with no result.
-    fn observe(&mut self) -> Result<Vec<Memory>, BatchError>;
-    fn step(&mut self, actions: &[i64]) -> Result<Vec<Memory>, BatchError>;
+    fn observe(&mut self) -> Result<Vec<Lent>, StepError>;
+    fn step(&mut self, actions: &[i64]) -> Result<Vec<Lent>, StepError>;
     /// Gives up the game at every table and deals the next one.
-    fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError>;
-    fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError>;
+    fn deal_again(&mut self) -> Result<Vec<Lent>, StepError>;
+    fn random_actions(&self, actions: &mut [i64]) -> Result<(), StepError>;
 }
 
 struct Tables<G: Game, E> {
     batch: Batch<G, E>,
     facts: Facts,
+    pool: Arc<Pool>,
     units_per_point: u32,
     // What the engine writes in another form than Python gets it.
     seats: Vec<u8>,
@@ -122,15 +141,18 @@ impl<G: Game, E: Encoder<G>> Tables<G, E> {
     fn rows(
         &mut self,
         write: impl FnOnce(&mut Batch<G, E>, &mut Out<'_>) -> Result<(), BatchError>,
-    ) -> Result<Vec<Memory>, BatchError> {
-        let rows = self.games.len();
-        let columns = self.facts.columns.iter();
-        let mut memory: Vec<_> = columns.map(|c| Memory::new(rows * c.row_bytes())).collect();
-        let [observation, mask, player, rewards, units, terminated, _truncated, finals, final_game, env_id, game_number] =
+    ) -> Result<Vec<Lent>, StepError> {
+        // Before anything moves, because there may be none.
+        let mut memory = self.pool.take().map_err(StepError::Full)?;
+        let [observation, mask, player, rewards, units, terminated, truncated, finals, final_game, env_id, game_number] =
             memory.as_mut_slice()
         else {
             unreachable!("eleven columns, as in `facts`");
         };
+        // The engine leaves this one alone where no game ended, and nobody writes the
+        // other one yet. Both may hold old numbers.
+        finals.floats().fill(0.0);
+        truncated.truths();
         let mut out = Out {
             observations: observation.floats(),
             masks: mask.truths(),
@@ -163,23 +185,28 @@ impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
         &self.facts
     }
 
-    fn observe(&mut self) -> Result<Vec<Memory>, BatchError> {
+    fn pool(&self) -> &Arc<Pool> {
+        &self.pool
+    }
+
+    fn observe(&mut self) -> Result<Vec<Lent>, StepError> {
         self.rows(|batch, out| batch.observe(out))
     }
 
-    fn step(&mut self, actions: &[i64]) -> Result<Vec<Memory>, BatchError> {
+    fn step(&mut self, actions: &[i64]) -> Result<Vec<Lent>, StepError> {
         self.rows(|batch, out| batch.step(actions, out))
     }
 
-    fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError> {
-        for table in 0..self.games.len() {
-            self.batch.reset(table, None)?;
-        }
-        self.observe()
+    fn deal_again(&mut self) -> Result<Vec<Lent>, StepError> {
+        let tables = self.games.len();
+        self.rows(|batch, out| {
+            (0..tables).try_for_each(|table| batch.reset(table, None))?;
+            batch.observe(out)
+        })
     }
 
-    fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError> {
-        self.batch.random_actions(actions)
+    fn random_actions(&self, actions: &mut [i64]) -> Result<(), StepError> {
+        Ok(self.batch.random_actions(actions)?)
     }
 }
 
@@ -188,14 +215,35 @@ fn whole(number: impl TryInto<i64>) -> i64 {
     number.expect("tables and games are numbered far below 2^63")
 }
 
-/// How many bytes are free on Linux, which may promise more than it has and then
-/// end the program. The limit of a container is not in this number.
-fn linux_has_free() -> Option<u128> {
-    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let mut lines = text.lines();
-    let free = lines.find_map(|line| line.strip_prefix("MemAvailable:"))?;
-    let kilobytes: u128 = free.trim().strip_suffix(" kB")?.parse().ok()?;
+/// Whether the system has so many bytes. Linux may promise more than there are and
+/// then end the program, so the promise alone does not count there.
+fn system_gives(bytes: u128) -> bool {
+    let free = [machine_has_free(), container_has_free()];
+    free.into_iter().flatten().all(|free| bytes < free)
+        && usize::try_from(bytes)
+            .is_ok_and(|bytes| Vec::<u8>::new().try_reserve_exact(bytes).is_ok())
+}
+
+/// On Linux.
+fn machine_has_free() -> Option<u128> {
+    let kilobytes = entry("/proc/meminfo", "MemAvailable:")?;
     Some(kilobytes * 1024)
+}
+
+/// In a Linux container that has a limit. Files that were read count as used, but
+/// the system takes their memory back when it is needed.
+fn container_has_free() -> Option<u128> {
+    let limit = entry("/sys/fs/cgroup/memory.max", "")?;
+    let used = entry("/sys/fs/cgroup/memory.current", "")?;
+    let files = entry("/sys/fs/cgroup/memory.stat", "inactive_file ")?;
+    Some(limit.saturating_sub(used.saturating_sub(files)))
+}
+
+/// The number after this name in a file of the system.
+fn entry(file: &str, name: &str) -> Option<u128> {
+    let text = std::fs::read_to_string(file).ok()?;
+    let rest = text.lines().find_map(|line| line.strip_prefix(name))?;
+    rest.trim().trim_end_matches(" kB").parse().ok()
 }
 
 /// Sets up tables for the game that it is shown.
@@ -221,16 +269,13 @@ impl GameVisitor for SetUp {
 
     fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
         let facts = facts(&game, &encoder);
-        // Without memory, Rust or Linux ends the whole program, so ask first. Whoever
-        // makes a step holds the one before it, so two of them exist.
-        let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
-        let needed = u128::from(self.tables) * (2 * row + size_of::<G::State>()) as u128;
-        let available = linux_has_free().is_none_or(|free| needed < free)
-            && usize::try_from(needed)
-                .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
-        if !available {
-            return Err(SetUpError::Memory(needed));
-        }
+        // Without memory, Rust or Linux ends the whole program, so ask first for all
+        // that may ever be used.
+        let states = u128::from(self.tables) * size_of::<G::State>() as u128;
+        let columns = facts.columns.iter();
+        let sizes = columns.map(|column| self.tables as usize * column.row_bytes());
+        let pool = Pool::new(sizes.collect(), |limit| system_gives(states + limit))
+            .map_err(|least| SetUpError::Memory(states + least))?;
         let counter = |table: u32| {
             let (seed, env) = match self.seeds.as_slice() {
                 [seed] => (*seed, self.first_env + table),
@@ -245,6 +290,7 @@ impl GameVisitor for SetUp {
             games: (0..rows).map(|row| whole(batch.number(row).game)).collect(),
             batch,
             facts,
+            pool,
             units_per_point: self.units_per_point,
             seats: vec![0; rows],
             done: vec![false; rows],
