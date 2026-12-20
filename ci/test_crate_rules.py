@@ -100,12 +100,13 @@ class CrateRules(unittest.TestCase):
     def test_the_checks_of_a_build_cannot_be_switched_off(self):
         self.refused("must set overflow-checks", crates={}, profile="")
         self.refused("must set overflow-checks", crates={}, profile="[profile.release]\noverflow-checks = false")
-        for place in ("profile.release.package.cardshark-core", 'profile.release.package."*"', "profile.release.build-override", "profile.dev", "profile.bench"):
+        for place in ("profile.release.package.cardshark-core", 'profile.release.package."*"', "profile.release.build-override", "profile.dev"):
             with self.subTest(place):
                 self.refused("switches overflow-checks off", crates={}, profile=f"{CHECKED}[{place}]\noverflow-checks = false")
         for place in ("profile.dev", "profile.test", "profile.test.package.cardshark-core"):
             with self.subTest(place):
                 self.refused("switches debug-assertions off", crates={}, profile=f"{CHECKED}[{place}]\ndebug-assertions = false")
+        self.refused("[profile.bench]", crates={}, profile=f"{CHECKED}[profile.bench]\nlto = false")
         self.refused(".cargo/config.toml", crates={}, config='[build]\nrustflags = ["-C", "overflow-checks=off"]')
 
     def test_a_file_that_nobody_builds(self):

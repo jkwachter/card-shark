@@ -4,6 +4,7 @@ members = [
     "crates/cardshark-core",
     "crates/cardshark-games",
     "crates/cardshark-batch",
+    "crates/cardshark-bench",
 ]
 
 [workspace.package]
