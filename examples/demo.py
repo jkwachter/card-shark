@@ -23,9 +23,10 @@ RANGE = (-0.096, -0.060)  # for the first player's average, calculated before th
 
 def result(chips):
     """What a seat won or lost, in words."""
+    chips = float(chips)
     if chips == 0:
         return "gets its chips back"
-    return f"{'wins' if chips > 0 else 'loses'} {abs(chips):g} chip{'s' * (abs(chips) != 1)}"
+    return f"{'wins' if chips > 0 else 'loses'} {abs(chips):g} {'chip' if abs(chips) == 1 else 'chips'}"
 
 
 def choose(rng, mask):
