@@ -3,6 +3,7 @@
 //! round but the first a card is laid open for all.
 
 mod betting;
+mod encoder;
 mod rules;
 mod schema;
 
@@ -11,6 +12,7 @@ use cardshark_core::variant::{Metadata, Payoff, Value, Variant};
 
 use crate::decks;
 
+pub use encoder::SmallPokerEncoder;
 pub use rules::{SmallPoker, State};
 pub use schema::{kuhn, leduc};
 
@@ -31,7 +33,20 @@ struct Round {
     cap: i64,
 }
 
+impl Round {
+    /// Everybody acts once, and once more after each raise by somebody else.
+    fn most_moves(&self, players: usize) -> usize {
+        players + count(self.cap) * (players - 1)
+    }
+}
+
 impl Stakes {
+    /// The most that one seat can pay in a deal.
+    fn most_paid(&self) -> i64 {
+        let raises = self.rounds.iter().map(|round| round.raise * round.cap);
+        self.ante + raises.sum::<i64>()
+    }
+
     /// # Panics
     /// If the variant belongs to another game.
     fn of(variant: &Variant) -> Stakes {
@@ -70,19 +85,13 @@ fn deck(variant: &Variant) -> Deck {
 /// If the variant belongs to another game.
 pub fn metadata(variant: &Variant) -> Metadata {
     let deck = deck(variant);
+    let stakes = Stakes::of(variant);
+    let most_paid = stakes.most_paid();
     let Stakes {
-        players,
-        ante,
-        rounds,
-    } = Stakes::of(variant);
-    let raises = rounds.iter().map(|round| round.raise * round.cap);
-    let most_paid = ante + raises.sum::<i64>();
+        players, rounds, ..
+    } = stakes;
     let opponents = i64::try_from(players - 1).expect("few players");
-    // In each round everybody acts once, and once more after each raise by
-    // somebody else.
-    let decisions = rounds
-        .iter()
-        .map(|round| players + count(round.cap) * (players - 1));
+    let decisions = rounds.iter().map(|round| round.most_moves(players));
     Metadata {
         deck: (deck.id().to_owned(), deck.version()),
         seats: players,

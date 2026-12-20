@@ -1,5 +1,6 @@
 //! Kuhn poker and Leduc hold'em, played completely.
 
+mod encoder;
 mod views;
 
 use std::collections::{HashMap, HashSet};
