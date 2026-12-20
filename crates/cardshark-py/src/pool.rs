@@ -131,7 +131,10 @@ impl Pool {
 
     /// How many pieces of each column are free, and how many are held.
     #[cfg(test)]
-    #[allow(dead_code, reason = "for the test in cardshark-batch, not for the binding's own")]
+    #[allow(
+        dead_code,
+        reason = "for the test in cardshark-batch, not for the binding's own"
+    )]
     pub fn counts(&self) -> (Vec<usize>, Vec<usize>) {
         let shelves = self.shelves();
         (
