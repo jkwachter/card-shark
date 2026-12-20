@@ -95,11 +95,11 @@ class Job:
 
         Children do not inherit that, and a job may ask for it only as administrator.
         Python in an environment is already the child of a child, so we look who
-        is there after a second, while the benchmark still warms up.
+        is there after 0.3 s, while Python still loads pytest or criterion warms up.
         """
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
-            output, _ = process.communicate(timeout=1)
+            output, _ = process.communicate(timeout=0.3)
         except subprocess.TimeoutExpired:
             ids = (ctypes.c_size_t * 65)()  # two counts of 32 bits, then the processes
             self.windows.QueryInformationJobObject(self.handle, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
