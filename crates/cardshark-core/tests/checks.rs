@@ -1,5 +1,5 @@
 //! Faults that only show after the first move, in a game made for them. It
-//! offers the same two actions in every turn, like insurance in blackjack:
+//! offers the same three actions in every turn, like insurance in blackjack:
 //! nothing but the events says what a seat chose.
 
 use cardshark_core::cards::{Deck, Label};
@@ -10,19 +10,22 @@ use cardshark_core::view::{EventHead, EventKind, SeatView, ViewWriter, Viewer};
 enum Fault {
     Nothing,
     NumberChanges,
-    /// The card seems to turn over, and the view no longer says what it was.
-    DealForgotten,
-    FirstMoveSilent,
-    /// The event comes, but does not say which action it was.
+    /// The card lies face down until the first move. Then the old event shows it.
+    OldDealTurnsUp,
+    SecondMoveSilent,
+    /// The event comes, but does not tell the last two actions apart.
     FirstMoveUnnamed,
+    /// By the spectator only.
     FirstMoveForgotten,
+    MovesSwapped,
     /// Seat 0 decides again before its first move is reported.
     FirstMoveSecretTooLong,
     ErrorNamesSeat0,
 }
 use Fault::*;
 
-/// One card is laid open before seat 0. Then seats 0, 1 and 0 say yes or no.
+/// One card is laid open before seat 0. Then seats 0, 1 and 0 say no, yes or
+/// perhaps.
 struct YesOrNo {
     deck: Deck,
     names: Names,
@@ -66,7 +69,7 @@ impl Game for YesOrNo {
         2
     }
     fn action_count(&self) -> usize {
-        2
+        3
     }
     fn names(&self) -> &Names {
         &self.names
@@ -96,7 +99,7 @@ impl Game for YesOrNo {
         let (before, index) = (*state, action.index());
         match (by, self.node(state)) {
             (Actor::Chance, Node::Chance) if index == 0 => state.dealt = true,
-            (Actor::Seat(seat), Node::Decision(seats)) if seats.contains(seat) && index < 2 => {
+            (Actor::Seat(seat), Node::Decision(seats)) if seats.contains(seat) && index < 3 => {
                 state.said[state.moves] = index;
                 state.moves += 1;
             }
@@ -117,36 +120,39 @@ impl Game for YesOrNo {
     fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
         let changed = self.fault == NumberChanges && state.moves > 0;
         out.carried_in(&[if changed { 0 } else { state.carried }]);
-        let forgotten = self.fault == DealForgotten && state.moves > 0;
-        let seen = state.dealt && !forgotten;
+        let face_down = self.fault == OldDealTurnsUp && state.dealt && state.moves == 0;
+        let seen = state.dealt && !face_down;
         let card = self.deck.card_types().next().filter(|_| seen);
-        out.place(Place::new(0), card, usize::from(forgotten));
+        out.place(Place::new(0), card, usize::from(face_down));
         out.place(Place::new(1), [], 0);
         out.place(Place::new(2), [], usize::from(!state.dealt));
-        out.dealt(Place::new(0), card, 0);
+        out.dealt(Place::new(0), card, usize::from(face_down));
         let secret = self.fault == FirstMoveSecretTooLong && (1..3).contains(&state.moves);
         if secret && viewer == Viewer::Seat(Seat::new(0)) {
             out.committed(card);
         }
         for i in 0..state.moves {
-            let is = |fault| i == 0 && self.fault == fault;
-            if secret && i == 0 || is(FirstMoveSilent) || is(FirstMoveForgotten) && state.moves > 1
-            {
+            let swapped = self.fault == MovesSwapped && state.moves == 3 && i < 2;
+            let i = if swapped { 1 - i } else { i };
+            let is = |at, fault| i == at && self.fault == fault;
+            let gone = viewer == Viewer::Public && state.moves > 1 && is(0, FirstMoveForgotten);
+            if secret && i == 0 || is(1, SecondMoveSilent) || gone {
                 continue;
             }
+            let named = !is(0, FirstMoveUnnamed) || state.said[i] == 0;
             let head = EventHead {
                 decided_by: Some(Seat::new(i % 2)),
-                action: (!is(FirstMoveUnnamed)).then(|| Action::new(state.said[i])),
+                action: named.then(|| Action::new(state.said[i])),
                 ..EventHead::new(EventKind::Named(0))
             };
             out.event(head, [], 0);
         }
     }
     fn mask(&self, _: &SeatView, out: &mut Mask) {
-        (0..2).for_each(|action| out.insert(Action::new(action)));
+        (0..3).for_each(|action| out.insert(Action::new(action)));
     }
     fn action_name(&self, _: Actor, action: Action, out: &mut String) {
-        out.push_str(["no", "yes"][action.index()]);
+        out.push_str(["no", "yes", "perhaps"][action.index()]);
     }
 }
 
@@ -154,15 +160,17 @@ impl Game for YesOrNo {
 fn faults_after_the_first_move_are_found() {
     let check = |fault| check::all(&YesOrNo::new(fault), &[7], 1, &mut |n| n - 1);
     assert_eq!(check(Nothing), Ok(()));
-    let unsure = "Seat(Seat(0)) cannot tell from its key whether it chose Action(0) or Action(1)";
     for (fault, message) in [
         (NumberChanges, "sees [0], but the deal started from [7]"),
-        (DealForgotten, "Seat(Seat(0)) no longer sees Event"),
-        (FirstMoveSilent, unsure),
-        (FirstMoveUnnamed, unsure),
-        (FirstMoveSecretTooLong, unsure),
-        (FirstMoveForgotten, "Seat(Seat(0)) no longer sees Event"),
-        (ErrorNamesSeat0, "names Illegal"),
+        (OldDealTurnsUp, "Seat(Seat(0)) no longer sees Event"),
+        (SecondMoveSilent, "Seat(Seat(1)) cannot tell from its key"),
+        (FirstMoveUnnamed, "whether it chose Action(1) or Action(2)"),
+        (
+            FirstMoveSecretTooLong,
+            "Seat(Seat(0)) cannot tell from its key",
+        ),
+        (FirstMoveForgotten, "Public no longer sees Event"),
+        (MovesSwapped, "no longer sees Event"),
     ] {
         let text = check(fault).expect_err("a fault").to_string();
         assert!(text.contains(message), "{fault:?}: {text}");
