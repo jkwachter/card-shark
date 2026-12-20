@@ -12,9 +12,9 @@ use super::{deck, metadata, Stakes};
 const MOST_MOVES: usize = 8;
 
 const STOCK: usize = 2;
-const BOARD: usize = 3;
+pub(super) const BOARD: usize = 3;
 
-const MOVE: EventKind = EventKind::Named(0);
+pub(super) const MOVE: EventKind = EventKind::Named(0);
 const SHOWDOWN: EventKind = EventKind::Named(1);
 
 /// The rules of Kuhn poker or Leduc hold'em.
@@ -67,6 +67,10 @@ impl SmallPoker {
                 carried_in: vec![],
             },
         }
+    }
+
+    pub(super) fn stakes(&self) -> &Stakes {
+        &self.stakes
     }
 
     /// How many of this card are still in the stock.

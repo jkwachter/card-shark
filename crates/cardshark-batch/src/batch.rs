@@ -22,9 +22,9 @@ pub fn one_seed(seed: u64, origin: Origin, envs: Range<u32>) -> Vec<GameCounter>
 /// of the others.
 ///
 /// After [`NoDecision`](BatchError::NoDecision),
-/// [`OutOfGames`](BatchError::OutOfGames) or a panic in the middle of a call,
-/// some tables have moved and others have not. Every later call then gives
-/// [`Broken`](BatchError::Broken).
+/// [`OutOfGames`](BatchError::OutOfGames) or a panic in the middle of a step or a
+/// reset, some tables have moved and others have not, and the buffers of a step
+/// are partly written. Every later call then gives [`Broken`](BatchError::Broken).
 pub struct Batch<G: Game, E> {
     rules: Rules<G, E>,
     tables: Vec<Table<G>>,

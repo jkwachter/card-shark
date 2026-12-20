@@ -1,5 +1,5 @@
-//! One seat gets one card and says "go on". On request, the game makes trouble
-//! when the card is a jack.
+//! One seat gets one card and says "go on". The game makes trouble when the card
+//! is a jack.
 
 use cardshark_core::cards::{CardType, Deck};
 use cardshark_core::game::*;
@@ -8,7 +8,6 @@ use cardshark_games::decks::kuhn_3;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Trouble {
-    None,
     /// As a natural in Blackjack does.
     JackEndsTheDeal,
     JackRefusesWhatTheMaskAllows,

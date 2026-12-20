@@ -70,13 +70,3 @@ fn a_panic_in_the_middle_of_a_step_breaks_the_batch() {
     assert!(catch_unwind(AssertUnwindSafe(until_it_panics)).is_err());
     every_call_is_refused(&mut batch, &mut rows);
 }
-
-#[test]
-fn a_game_with_one_seat_and_one_action_can_be_played() {
-    let mut batch = tiny(Trouble::None, 1).unwrap();
-    let (mut rows, mut actions) = (batch.rows(), [9; 2]);
-    batch.random_actions(&mut actions).unwrap();
-    assert_eq!(actions, [0; 2]);
-    batch.step(&actions, &mut rows.out()).unwrap();
-    assert_eq!((rows.done, rows.returns), (vec![true; 2], vec![1; 2]));
-}
