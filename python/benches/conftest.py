@@ -4,6 +4,7 @@ import hashlib
 import platform
 import sys
 from pathlib import Path
+from statistics import median
 
 import pytest
 
@@ -15,6 +16,7 @@ from measure import describe  # noqa: E402
 from python_tests import TARGET, built_from  # noqa: E402
 
 BINDING = pytest.StashKey[dict]()
+FIGURES = pytest.StashKey[dict]()
 
 
 def binding(loaded: Path, built: Path, source: str) -> dict:
@@ -43,3 +45,21 @@ def pytest_benchmark_update_machine_info(config, machine_info):
     """pytest-benchmark would store the name of the computer."""
     del machine_info["node"]
     machine_info["binding"] = config.stash[BINDING]
+
+
+@pytest.fixture
+def figures(request) -> dict:
+    """Where a benchmark leaves mean and median of each run in seconds, and its tables, by kind."""
+    return request.config.stash.setdefault(FIGURES, {})
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_terminal_summary(terminalreporter, config):
+    """The figure of a measurement is the median of its runs. Whether a target is met needs three."""
+    if not (kinds := config.stash.get(FIGURES, None)):
+        return
+    terminalreporter.section("median of the runs, per step")
+    for kind, runs in kinds.items():
+        mean, middle = (median(run[i] for run in runs) for i in (0, 1))
+        terminalreporter.write_line(f"{kind:<10} {len(runs):>2} runs   mean {mean * 1e6:7.1f} us   median {middle * 1e6:7.1f} us"
+                                    f"   {runs[0][2] / mean:9,.0f} steps/s   {mean * 1e6 / runs[0][2]:.2f} us per table")
