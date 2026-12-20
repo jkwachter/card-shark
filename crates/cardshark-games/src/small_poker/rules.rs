@@ -6,13 +6,10 @@ use cardshark_core::variant::Variant;
 use cardshark_core::view::{EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 
 use super::betting::{Betting, Move};
-use super::{deck, metadata, Stakes};
+use super::{deck, metadata, Stakes, MOST_SEATS};
 
 /// Enough for two rounds of four moves.
 const MOST_MOVES: usize = 8;
-
-const STOCK: usize = 2;
-pub(super) const BOARD: usize = 3;
 
 pub(super) const MOVE: EventKind = EventKind::Named(0);
 const SHOWDOWN: EventKind = EventKind::Named(1);
@@ -22,6 +19,9 @@ const SHOWDOWN: EventKind = EventKind::Named(1);
 /// Actions of the seats are 0 fold, 1 check, 2 call, 3 bet, 4 raise. Actions of
 /// chance are card types: one card for each seat, in seat order, then the open
 /// card before the second round.
+///
+/// The places are the hands in seat order, the stock and, if there is a second
+/// round, the board.
 #[derive(Debug)]
 pub struct SmallPoker {
     deck: Deck,
@@ -33,7 +33,7 @@ pub struct SmallPoker {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State {
-    hands: [Option<CardType>; 2],
+    hands: [Option<CardType>; MOST_SEATS],
     /// The open card.
     board: Option<CardType>,
     betting: Betting,
@@ -47,13 +47,22 @@ impl SmallPoker {
     pub fn new(variant: &Variant) -> SmallPoker {
         let facts = metadata(variant);
         assert!(
-            facts.seats == 2 && facts.most_decisions <= MOST_MOVES,
+            facts.seats <= MOST_SEATS && facts.most_decisions <= MOST_MOVES,
             "{variant:?} is too large"
         );
         let (deck, stakes) = (deck(variant), Stakes::of(variant));
-        let text = |words: &[&str]| words.iter().map(|&word| word.to_owned()).collect();
-        let places = ["hand of seat 0", "hand of seat 1", "stock", "board"];
-        let used = if stakes.rounds.len() > 1 { 4 } else { 3 };
+        let each_seat = |text: &str| {
+            (0..stakes.players)
+                .map(move |seat| format!("{text} {seat}"))
+                .collect()
+        };
+        let mut places: Vec<String> = each_seat("hand of seat");
+        places.push("stock".to_owned());
+        if stakes.rounds.len() > 1 {
+            places.push("board".to_owned());
+        }
+        let mut facts: Vec<String> = each_seat("paid by seat");
+        facts.push("raises left".to_owned());
         let rank = deck.attribute_named("rank").expect("every card has one");
         let rank = |card| deck.value(card, rank).expect("every card has one").index();
         SmallPoker {
@@ -61,9 +70,9 @@ impl SmallPoker {
             deck,
             stakes,
             names: Names {
-                places: text(&places[..used]),
-                events: text(&["move", "showdown"]),
-                facts: text(&["paid by seat 0", "paid by seat 1", "raises left"]),
+                places,
+                events: vec!["move".to_owned(), "showdown".to_owned()],
+                facts,
                 carried_in: vec![],
             },
         }
@@ -71,6 +80,20 @@ impl SmallPoker {
 
     pub(super) fn stakes(&self) -> &Stakes {
         &self.stakes
+    }
+
+    fn stock(&self) -> Place {
+        Place::new(self.stakes.players)
+    }
+
+    /// Where the open card lies. Only a game with a second round has this place.
+    pub(super) fn board(&self) -> Place {
+        Place::new(self.stakes.players + 1)
+    }
+
+    /// The cards of the seats that somebody sits on, as far as they are dealt.
+    fn hands(&self, state: &State) -> impl Iterator<Item = Option<CardType>> {
+        state.hands.into_iter().take(self.stakes.players)
     }
 
     /// How many of this card are still in the stock.
@@ -92,9 +115,11 @@ impl State {
         self.moves.iter().map_while(|&made| made)
     }
 
-    /// Whether both seats show their cards.
-    fn showdown(&self) -> bool {
-        self.betting.over && self.betting.folded.is_none()
+    /// Whether this seat shows its cards: at the end, if it has not folded and
+    /// is not the only one.
+    fn shows(&self, seat: usize) -> bool {
+        let Betting { over, playing, .. } = self.betting;
+        over && playing[seat] && self.betting.players_left() > 1
     }
 }
 
@@ -107,7 +132,7 @@ impl Game for SmallPoker {
     }
 
     fn seats(&self) -> usize {
-        2
+        self.stakes.players
     }
 
     fn action_count(&self) -> usize {
@@ -123,7 +148,7 @@ impl Game for SmallPoker {
             return Err(CarriedInError("no numbers are carried in".into()));
         }
         Ok(State {
-            hands: [None; 2],
+            hands: [None; MOST_SEATS],
             board: None,
             betting: Betting::new(&self.stakes),
             moves: [None; MOST_MOVES],
@@ -136,7 +161,9 @@ impl Game for SmallPoker {
         } = state.betting;
         if over {
             Node::Terminal
-        } else if state.hands.contains(&None) || (round > 0 && state.board.is_none()) {
+        } else if self.hands(state).any(|hand| hand.is_none())
+            || (round > 0 && state.board.is_none())
+        {
             Node::Chance
         } else {
             Node::Decision(Seat::new(turn).into())
@@ -159,7 +186,7 @@ impl Game for SmallPoker {
             (Actor::Chance, Node::Chance) => {
                 let card = self.deck.card_type(action.index());
                 let card = card.filter(|&card| self.left(state, card) > 0);
-                let place = match state.hands.iter().position(Option::is_none) {
+                let place = match self.hands(state).position(|hand| hand.is_none()) {
                     Some(seat) => &mut state.hands[seat],
                     None => &mut state.board,
                 };
@@ -190,40 +217,41 @@ impl Game for SmallPoker {
     /// If the deal is not over.
     fn returns(&self, state: &State, out: &mut [i64]) {
         let Betting {
-            over, folded, paid, ..
+            over,
+            playing,
+            paid,
+            ..
         } = state.betting;
         assert!(over, "the deal is not over");
-        let winner = match folded {
-            Some(seat) => Some(1 - seat),
-            None => {
-                let [first, second] = state
-                    .hands
-                    .map(|hand| self.strength(hand.expect("it was dealt"), state.board));
-                (first != second).then_some(usize::from(second > first))
-            }
+        let strength = |seat: usize| {
+            let hand = state.hands[seat].filter(|_| playing[seat])?;
+            Some(self.strength(hand, state.board))
         };
-        out.copy_from_slice(&[0, 0]);
-        if let Some(winner) = winner {
-            let lost = paid[1 - winner];
-            out[winner] = lost;
-            out[1 - winner] = -lost;
+        let seats = 0..self.stakes.players;
+        let best = seats.clone().map(strength).max().flatten();
+        let winners = seats.filter(|&seat| strength(seat) == best).count();
+        // Only two seats can have equal hands, and then they have paid the same.
+        let share = paid.iter().sum::<i64>() / i64::try_from(winners).expect("few seats");
+        for (seat, out) in out.iter_mut().enumerate() {
+            let won = if strength(seat) == best { share } else { 0 };
+            *out = won - paid[seat];
         }
     }
 
     fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
         let own = |seat| viewer == Viewer::Seat(Seat::new(seat));
-        for (seat, hand) in state.hands.into_iter().enumerate() {
-            let shown = hand.filter(|_| own(seat) || state.showdown());
+        for (seat, hand) in self.hands(state).enumerate() {
+            let shown = hand.filter(|_| own(seat) || state.shows(seat));
             let hidden = usize::from(hand.is_some() && shown.is_none());
             out.place(Place::new(seat), shown, hidden);
         }
         let dealt = state.hands.iter().chain([&state.board]).flatten().count();
-        out.place(Place::new(STOCK), [], self.deck.card_count() - dealt);
-        if self.names.places.len() > BOARD {
-            out.place(Place::new(BOARD), state.board, 0);
+        out.place(self.stock(), [], self.deck.card_count() - dealt);
+        if self.stakes.rounds.len() > 1 {
+            out.place(self.board(), state.board, 0);
         }
 
-        for (seat, hand) in state.hands.into_iter().enumerate() {
+        for (seat, hand) in self.hands(state).enumerate() {
             let shown = hand.filter(|_| own(seat));
             let hidden = usize::from(hand.is_some() && shown.is_none());
             out.dealt(Place::new(seat), shown, hidden);
@@ -239,11 +267,11 @@ impl Game for SmallPoker {
             out.event(head, [], 0);
             betting.make(made, &self.stakes);
             if betting.round > round {
-                out.dealt(Place::new(BOARD), state.board, 0);
+                out.dealt(self.board(), state.board, 0);
             }
         }
-        if state.showdown() {
-            for (seat, hand) in state.hands.into_iter().enumerate() {
+        for (seat, hand) in self.hands(state).enumerate() {
+            if state.shows(seat) {
                 let head = EventHead {
                     from: Some(Place::new(seat)),
                     ..EventHead::new(SHOWDOWN)
@@ -259,15 +287,19 @@ impl Game for SmallPoker {
             let made = event.head.action.and_then(Move::from_action);
             betting.make(made.expect("every move is public"), &self.stakes);
         }
-        out.extend(betting.paid);
+        out.extend(&betting.paid[..self.stakes.players]);
         out.push(betting.raises_left(&self.stakes));
     }
 
     fn mask(&self, view: &SeatView, out: &mut Mask) {
-        let &[first, second, raises_left] = view.knowledge().facts() else {
-            panic!("a view of another game");
+        let known = view.knowledge();
+        let (Viewer::Seat(seat), [paid @ .., raises_left]) = (known.viewer(), known.facts()) else {
+            panic!("not a view of a seat in this game");
         };
-        let legal = |made: &Move| made.allowed(first != second, raises_left > 0);
+        let to_call = paid
+            .iter()
+            .any(|&paid_by_other| paid_by_other > paid[seat.index()]);
+        let legal = |made: &Move| made.allowed(to_call, *raises_left > 0);
         let moves = Move::ALL.into_iter().filter(legal);
         moves.for_each(|made| out.insert(made.action()));
     }
