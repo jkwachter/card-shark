@@ -38,6 +38,7 @@ fn definition() -> Definition {
                 only_default_yet: false,
             },
         ],
+        misfits: |_| vec![],
         rules: vec![Rule {
             text: "The higher card wins.",
             citation: Citation::Source {
@@ -158,6 +159,32 @@ fn every_citation_names_one_of_the_sources() {
             "rule 1 cites \"book\", which is not a source"
         ]
     );
+}
+
+#[test]
+fn values_that_do_not_fit_together_are_refused() {
+    let mut war = definition();
+    war.options[0].only_default_yet = false;
+    war.misfits = |variant| {
+        let both = (variant.get("seats"), variant.get("stakes"));
+        let wrong = both == (Some(&Value::Number(3)), Some(&Value::Numbers(vec![2, 4])));
+        wrong
+            .then(|| "three need other stakes".to_owned())
+            .into_iter()
+            .collect()
+    };
+    let schema = Schema::new(war.clone()).unwrap();
+    let seats = |n| ("seats", Value::Number(n));
+    assert!(schema.variant(&[seats(4)]).is_ok());
+    assert!(schema
+        .variant(&[seats(3), ("stakes", Value::Numbers(vec![1]))])
+        .is_ok());
+    let error = schema.variant(&[seats(3)]).unwrap_err();
+    assert_eq!(error.problems, ["three need other stakes"]);
+    // The defaults must fit together, too.
+    war.options[0].default = Value::Number(3);
+    let error = Schema::new(war).unwrap_err();
+    assert_eq!(error.problems, ["three need other stakes"]);
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! The decks that cardshark ships: the French 52-card deck and two small decks
-//! taken from it.
+//! The decks that cardshark ships: the French 52-card deck and three small
+//! decks taken from it.
 //!
 //! They are defined here and not in `cardshark-core`, so that the core and the
 //! batch engine cannot assume them even by mistake. Both must build without
@@ -55,8 +55,20 @@ pub fn french_52() -> Deck {
 /// Attribute: `rank`. These cards have no suit, because the game has
 /// just three cards that differ in strength (Kuhn 1950).
 pub fn kuhn_3() -> Deck {
-    let ranks = &RANKS[9..12];
-    let mut deck = Deck::builder("kuhn-3", 1);
+    ranks_only("kuhn-3", &RANKS[9..12])
+}
+
+/// The deck of Kuhn poker for three players: jack, queen, king and ace (four
+/// cards that differ in strength, Szafron et al. 2013). Always version 1.
+///
+/// Attribute: `rank`.
+pub fn kuhn_4() -> Deck {
+    ranks_only("kuhn-4", &RANKS[9..])
+}
+
+/// One card for each rank, without a suit.
+fn ranks_only(id: &str, ranks: &[(&str, &str, &str)]) -> Deck {
+    let mut deck = Deck::builder(id, 1);
     deck.attribute("rank", labels(ranks));
     for &(name, symbol, code) in ranks {
         deck.card(Label::new(name, symbol, code), 1, &[("rank", code)]);

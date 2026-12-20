@@ -2,7 +2,7 @@ use cardshark_core::game::{Action, Game, Place};
 use cardshark_core::view::{CardsSeen, Encoder, EventKind, Field, Knowledge, Viewer};
 
 use super::betting::Move;
-use super::rules::{SmallPoker, BOARD, MOVE};
+use super::rules::{SmallPoker, MOVE};
 
 /// What a seat of Kuhn or Leduc poker knows, as numbers from 0 to 1. Layout
 /// version 1; for Leduc it has 62 numbers, for Kuhn 25.
@@ -71,6 +71,10 @@ impl Encoder<SmallPoker> for SmallPokerEncoder {
     }
 
     fn encode(&self, game: &SmallPoker, known: &Knowledge, out: &mut [f32]) {
+        assert!(
+            game.seats() == 2,
+            "observations exist for two players only, so far"
+        );
         out.fill(0.0);
         let mut fields = Field::split(&self.fields, out);
         let mut next = || fields.next().expect("the game of this encoder");
@@ -107,12 +111,12 @@ impl Encoder<SmallPoker> for SmallPokerEncoder {
                 let at = (round * self.moves_in_a_round + made) * Move::ALL.len();
                 moves[at + action.expect("every move is public")] = 1.0;
                 made += 1;
-            } else if head.kind == EventKind::Dealt && head.to == Some(Place::new(BOARD)) {
+            } else if head.kind == EventKind::Dealt && head.to == Some(game.board()) {
                 (round, made) = (round + 1, 0);
             }
         }
         if round > 0 {
-            show(known.place(Place::new(BOARD)), next());
+            show(known.place(game.board()), next());
         }
     }
 }
