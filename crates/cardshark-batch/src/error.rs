@@ -33,6 +33,8 @@ pub struct Refusal {
     pub name: String,
     /// What was legal, in words.
     pub legal: Vec<String>,
+    /// The numbers of the same actions, in the same order.
+    pub numbers: Vec<i64>,
 }
 
 impl fmt::Display for BatchError {

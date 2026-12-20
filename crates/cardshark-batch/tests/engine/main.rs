@@ -1,6 +1,7 @@
 //! The batch plays the games that the plain `play` plays, and refuses or stops
 //! where it should.
 
+mod binding;
 mod broken;
 #[path = "../../../cardshark-games/tests/trait_sketches/hearts.rs"]
 mod hearts;
@@ -105,6 +106,7 @@ fn a_refused_action_changes_nothing() {
             action,
             name: name.to_owned(),
             legal: vec!["check".to_owned(), "bet".to_owned()],
+            numbers: vec![1, 3],
         };
         assert_eq!(error, BatchError::Refused(expected));
     }
