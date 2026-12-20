@@ -15,8 +15,9 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use cardshark_batch::{one_seed, Batch, BatchError};
-use cardshark_core::game::{play, Action, Actor, Game, Move, Seat};
-use cardshark_core::rng::{GameAddress, Origin, RootKey};
+use cardshark_core::game::{Action, Actor, Game, Seat};
+use cardshark_core::rng::Origin;
+use cardshark_core::view::{Encoder, Field};
 use cardshark_games::small_poker::{leduc, SmallPoker, SmallPokerEncoder};
 
 /// So many games are played at a time.
@@ -29,6 +30,10 @@ const EXACT: f64 = -5.0 / 64.0;
 const SPREAD: f64 = 4.5128;
 /// What a bet or raise adds before and after the board card is open.
 const BETS: [i64; 2] = [2, 4];
+
+/// The most moves in one round: check, bet, raise, call.
+const MOVES: usize = 4;
+const FOLD: i64 = 0;
 
 type Tables = Batch<SmallPoker, SmallPokerEncoder>;
 
@@ -109,70 +114,67 @@ fn play_hands(hands: u32, seed: u64) -> Result<Totals, BatchError> {
 }
 
 /// The first hand of a table, in words.
-fn first_hand(seed: u64, table: u32) -> Result<String, Box<dyn Error + Send + Sync>> {
+fn first_hand(seed: u64, table: u32) -> Result<String, BatchError> {
     let mut batch = tables(seed, table..table + 1)?;
-    let (mut rows, mut action, mut moves) = (batch.rows(), [0], Vec::new());
-    let number = batch.number(0);
+    let (mut rows, mut action) = (batch.rows(), [0]);
     while !rows.done[0] {
         batch.random_actions(&mut action)?;
         batch.step(&action, &mut rows.out())?;
-        moves.push(Action::new(usize::try_from(action[0])?));
     }
-    // The batch does not give out the cards, so the hand is played again.
-    let root = RootKey::from_seed(seed);
-    let address = GameAddress::new(root, Origin::Benchmark, number.env, number.game)?;
-    let mut dealer = address.shuffle(0).draws();
-    let mut moves = moves.into_iter();
-    let again = |_: &_, _: &_| moves.next().expect("the same hand");
-    let hand = play(&game(), &[], number, |n| dealer.below(n), again)?;
-    assert_eq!(hand.returns, rows.returns, "the same hand");
-    Ok(in_words(&hand.moves, hand.returns[0]))
+    Ok(in_words(&rows.finals.expect("wanted"), rows.returns[0]))
 }
 
-fn in_words(moves: &[Move], won: i64) -> String {
+/// Tells a hand from what both players saw at its end.
+fn in_words(finals: &[f32], won: i64) -> String {
     let game = game();
-    let card = |action: Action| {
-        let card = game.deck().card_type(action.index()).expect("a card");
-        game.deck().label(card).name()
+    let encoder = SmallPokerEncoder::new(&game);
+    let seen = |player: usize, name: &str| -> Vec<usize> {
+        let (fields, start) = (encoder.fields(), player * finals.len() / 2);
+        let at = fields.iter().position(|field| field.name == name);
+        let (before, field) = fields.split_at(at.expect("a field of Leduc"));
+        let start = start + before.iter().map(Field::size).sum::<usize>();
+        let numbers = &finals[start..][..field[0].size()];
+        (0..numbers.len()).filter(|&i| numbers[i] > 0.0).collect()
     };
-    let mut lines = vec!["Both players pay 1 chip.".to_owned()];
-    let (mut cards, mut round, mut folded) = (Vec::new(), Vec::new(), false);
-    for made in moves {
-        match made.by {
-            Actor::Chance => {
-                cards.push(card(made.action));
-                match cards[..] {
-                    [one, two] => {
-                        lines.push(format!("Player 1 holds the {one}, player 2 the {two}."));
-                    }
-                    [_, _, board] => {
-                        lines.push(round.join(" "));
-                        round.clear();
-                        lines.push(format!("The board card is the {board}."));
-                    }
-                    _ => {}
-                }
-            }
-            Actor::Seat(seat) => {
-                let name = action_name(&game, made.action);
-                let bet = BETS[cards.len() - 2];
-                let chips = match name.as_str() {
-                    "bet" => format!(" {bet}"),
-                    "raise" => format!(" by {bet}"),
-                    _ => String::new(),
-                };
-                folded = name == "fold";
-                round.push(format!("Player {} {name}s{chips}.", seat.index() + 1));
-            }
+    let card = |player, name| {
+        let card = game.deck().card_type(*seen(player, name).first()?)?;
+        Some(game.deck().label(card).name())
+    };
+    let cards = [0, 1].map(|player| card(player, "own card").expect("everybody has a card"));
+    let board = card(0, "open card");
+    let mut lines = vec![
+        "Both players pay 1 chip.".to_owned(),
+        format!(
+            "Player 1 holds the {}, player 2 the {}.",
+            cards[0], cards[1]
+        ),
+    ];
+    let (moves, mut folded) = (seen(0, "moves"), false);
+    let in_a_round = MOVES * game.action_count();
+    for (round, bet) in BETS.into_iter().enumerate() {
+        if round == 1 {
+            let Some(board) = board else { break };
+            lines.push(format!("The board card is the {board}."));
         }
+        let moves = moves.iter().filter(|&at| at / in_a_round == round);
+        let moves = moves.enumerate().map(|(number, at)| {
+            let name = action_name(&game, at % game.action_count());
+            let chips = match name.as_str() {
+                "bet" => format!(" {bet}"),
+                "raise" => format!(" by {bet}"),
+                _ => String::new(),
+            };
+            folded = name == "fold";
+            format!("Player {} {name}s{chips}.", number % 2 + 1)
+        });
+        lines.push(moves.collect::<Vec<_>>().join(" "));
     }
-    lines.push(round.join(" "));
     let (winner, chips) = (usize::from(won < 0), won.abs());
     let rank = |card: &str| card.split(' ').next().map(str::to_owned).expect("a rank");
     let how = if folded {
         String::new()
-    } else if rank(cards[winner]) == rank(cards[2]) {
-        format!(" with a pair of {}s", rank(cards[2]))
+    } else if board.map(rank) == Some(rank(cards[winner])) {
+        format!(" with a pair of {}s", rank(cards[winner]))
     } else {
         " with the higher card".to_owned()
     };
@@ -184,9 +186,9 @@ fn in_words(moves: &[Move], won: i64) -> String {
     lines.iter().map(|line| format!("  {line}\n")).collect()
 }
 
-fn action_name(game: &SmallPoker, action: Action) -> String {
-    let mut name = String::new();
-    game.action_name(Actor::Seat(Seat::new(0)), action, &mut name);
+fn action_name(game: &SmallPoker, action: usize) -> String {
+    let (mut name, by) = (String::new(), Actor::Seat(Seat::new(0)));
+    game.action_name(by, Action::new(action), &mut name);
     name
 }
 
@@ -199,7 +201,7 @@ fn grouped(number: u64) -> String {
 }
 
 /// Everything that stands before the speed.
-fn hands_in_words(hands: u32, seed: u64) -> Result<String, Box<dyn Error + Send + Sync>> {
+fn hands_in_words(hands: u32, seed: u64) -> Result<String, BatchError> {
     let mut text = format!(
         "Leduc hold'em, {} hands of random legal moves, seed {seed}\n\
          Jack is lowest, king highest. A card that matches the board card wins; \
@@ -253,16 +255,10 @@ fn forbidden_move() -> Result<(String, bool), BatchError> {
     let mut rows = batch.rows();
     batch.observe(&mut rows.out())?;
     let before = (batch.number(0), rows.clone());
-    let game = game();
-    let is_fold = |&action: &i64| {
-        let index = usize::try_from(action).expect("not negative");
-        action_name(&game, Action::new(index)) == "fold"
-    };
-    let fold = (0..5).find(is_fold).expect("the game has this move");
     let mut text = "Player 1 is first to act. There is nothing to call.\n\
                     Player 1 tries to fold.\n"
         .to_owned();
-    let refusal = match batch.step(&[fold], &mut rows.out()) {
+    let refusal = match batch.step(&[FOLD], &mut rows.out()) {
         Err(BatchError::Refused(refusal)) => refusal,
         Err(error) => return Err(error),
         Ok(()) => return Ok((text + "The engine ACCEPTED it. That is an error.\n", false)),
@@ -279,15 +275,16 @@ fn forbidden_move() -> Result<(String, bool), BatchError> {
 }
 
 /// The number of hands and the seed, or `None` for the forbidden move.
-fn asked(words: &[String]) -> Result<Option<(u32, u64)>, Box<dyn Error + Send + Sync>> {
+fn asked(words: &[String]) -> Result<Option<(u32, u64)>, Box<dyn Error>> {
     if words == ["--illegal"] {
         return Ok(None);
     }
     let (mut hands, mut seed) = (1_000_000, 7);
     for pair in words.chunks(2) {
+        let wrong = |problem| format!("{}: {problem}", pair.join(" "));
         match pair {
-            [name, number] if name == "--hands" => hands = number.parse()?,
-            [name, number] if name == "--seed" => seed = number.parse()?,
+            [name, number] if name == "--hands" => hands = number.parse().map_err(wrong)?,
+            [name, number] if name == "--seed" => seed = number.parse().map_err(wrong)?,
             _ => return Err(format!("unknown: {}", pair.join(" ")).into()),
         }
     }
@@ -297,7 +294,7 @@ fn asked(words: &[String]) -> Result<Option<(u32, u64)>, Box<dyn Error + Send + 
     }
 }
 
-fn main() -> Result<ExitCode, Box<dyn Error + Send + Sync>> {
+fn main() -> Result<ExitCode, Box<dyn Error>> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let (text, good) = match asked(&words) {
         Err(problem) => {
