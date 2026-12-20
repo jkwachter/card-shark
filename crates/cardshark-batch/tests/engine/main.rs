@@ -171,6 +171,8 @@ fn a_buffer_of_the_wrong_size_is_refused_before_a_table_moves() {
 fn every_table_needs_exactly_one_action() {
     let (mut batch, mut twin) = (leduc_batch(tables(2)), leduc_batch(tables(2)));
     let mut rows = batch.rows();
+    let finals = rows.finals.iter().flatten();
+    assert!(rows.observations.iter().chain(finals).all(|&x| x == 0.0));
     assert!(!rows.masks.contains(&true));
     assert_eq!(
         (&rows.seats[..], &rows.returns[..]),
