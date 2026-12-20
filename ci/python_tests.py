@@ -86,6 +86,10 @@ def main(words: list[str]) -> None:
     wheel, = out.glob("*.whl")
     print(wheel.name)
     (TARGET / "release/binding-built-from").write_text(source)  # python/benches/conftest.py compares it
+    test(pythons, wheel, uv, words)
+
+
+def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str]) -> None:
     for python, inside in pythons.items():
         run(uv, "pip", "install", "--python", inside, "--offline", "--no-index", "--no-deps", "--reinstall", wheel, what=f"Installing into Python {python}")
         # -I: neither this folder nor the user's own packages can get in.

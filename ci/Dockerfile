@@ -28,13 +28,14 @@ RUN /opt/python/cp311-cp311/bin/python -m venv /opt/cardshark-tools \
     && /opt/cardshark-tools/bin/pip install --no-cache-dir --retries 10 \
         --only-binary :all: --require-hashes -r /opt/tools.txt
 
-# The two Pythons in which every check runs the tests. cardshark itself is
-# installed into them at each check, and goes with the container.
+# The Pythons of the tests: every check uses the first and the last, ci/wheel.py all.
+# cardshark itself is installed into them each time, and goes with the container. The
+# cache of uv stays, so that ci/wheel.py can install without a network. Both share their files.
 COPY ci/python.txt /opt/python.txt
-ENV CARDSHARK_PYTHONS=/opt/cardshark-pythons
-RUN for python in 3.11:cp311 3.15.3:cp315; do \
+ENV CARDSHARK_PYTHONS=/opt/cardshark-pythons UV_CACHE_DIR=/opt/uv-cache
+RUN for python in 3.11:cp311 3.12:cp312 3.13:cp313 3.14:cp314 3.15.3:cp315; do \
         uv venv --no-python-downloads --python "/opt/python/${python#*:}-${python#*:}/bin/python" "${CARDSHARK_PYTHONS}/${python%:*}" \
-        && UV_HTTP_RETRIES=15 uv pip install --no-cache --python "${CARDSHARK_PYTHONS}/${python%:*}/bin/python" \
+        && UV_HTTP_RETRIES=15 uv pip install --python "${CARDSHARK_PYTHONS}/${python%:*}/bin/python" \
             --require-hashes --only-binary :all: -r /opt/python.txt || exit 1; \
     done
 
