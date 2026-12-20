@@ -151,7 +151,8 @@ impl Mask {
 
     /// The number of actions in it.
     pub fn count(&self) -> usize {
-        self.iter().count()
+        let ones = |word: &u64| usize::try_from(word.count_ones()).expect("at most 64");
+        self.words.iter().map(ones).sum()
     }
 
     /// # Panics
@@ -169,8 +170,13 @@ impl Mask {
 
     /// The actions in it, lowest first.
     pub fn iter(&self) -> impl Iterator<Item = Action> + '_ {
-        (0..self.len)
-            .map(Action::new)
-            .filter(|&action| self.contains(action))
+        self.words.iter().enumerate().flat_map(|(i, &word)| {
+            let mut left = word;
+            std::iter::from_fn(move || {
+                let lowest = usize::try_from(left.trailing_zeros()).expect("at most 64");
+                left &= left.checked_sub(1)?; // takes the lowest one out
+                Some(Action::new(i * 64 + lowest))
+            })
+        })
     }
 }
