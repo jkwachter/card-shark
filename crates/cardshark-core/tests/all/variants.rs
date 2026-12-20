@@ -38,6 +38,7 @@ fn definition() -> Definition {
                 only_default_yet: false,
             },
         ],
+        misfits: |_| vec![],
         rules: vec![Rule {
             text: "The higher card wins.",
             citation: Citation::Source {
@@ -52,7 +53,7 @@ fn definition() -> Definition {
 fn every_gap_in_a_definition_is_refused() {
     assert!(Schema::new(definition()).is_ok());
     type Spoil = fn(&mut Definition);
-    let cases: [(Spoil, &str); 17] = [
+    let cases: [(Spoil, &str); 18] = [
         (|d| d.id = "", "the id is empty"),
         (|d| d.name = " ", "the name is empty"),
         (
@@ -70,6 +71,13 @@ fn every_gap_in_a_definition_is_refused() {
         (
             |d| d.sources.push(d.sources[0].clone()),
             "source \"book\" occurs twice",
+        ),
+        (
+            |d| {
+                d.sources.push(d.sources[0].clone());
+                d.sources[1].key = "";
+            },
+            "the key of a source is empty",
         ),
         (|d| d.options[0].name = "", "the name of an option is empty"),
         (
@@ -128,8 +136,55 @@ fn every_gap_in_a_definition_is_refused() {
     for (spoil, message) in cases {
         let mut spoiled = definition();
         spoil(&mut spoiled);
-        assert_eq!(Schema::new(spoiled).unwrap_err().problems, [message]);
+        let error = Schema::new(spoiled).unwrap_err();
+        assert!(error.to_string().starts_with("the definition of "));
+        assert_eq!(error.problems, [message]);
     }
+}
+
+/// Games cite several sources, and one without any must not cite at all.
+#[test]
+fn every_citation_names_one_of_the_sources() {
+    let mut game = definition();
+    game.sources.push(Source {
+        key: "web",
+        ..game.sources[0].clone()
+    });
+    assert!(Schema::new(game.clone()).is_ok());
+    game.sources.clear();
+    assert_eq!(
+        Schema::new(game).unwrap_err().problems,
+        [
+            "option \"seats\" cites \"book\", which is not a source",
+            "rule 1 cites \"book\", which is not a source"
+        ]
+    );
+}
+
+#[test]
+fn values_that_do_not_fit_together_are_refused() {
+    let mut war = definition();
+    war.options[0].only_default_yet = false;
+    war.misfits = |variant| {
+        let both = (variant.get("seats"), variant.get("stakes"));
+        let wrong = both == (Some(&Value::Number(3)), Some(&Value::Numbers(vec![2, 4])));
+        wrong
+            .then(|| "three need other stakes".to_owned())
+            .into_iter()
+            .collect()
+    };
+    let schema = Schema::new(war.clone()).unwrap();
+    let seats = |n| ("seats", Value::Number(n));
+    assert!(schema.variant(&[seats(4)]).is_ok());
+    assert!(schema
+        .variant(&[seats(3), ("stakes", Value::Numbers(vec![1]))])
+        .is_ok());
+    let error = schema.variant(&[seats(3)]).unwrap_err();
+    assert_eq!(error.problems, ["three need other stakes"]);
+    // The defaults must fit together, too.
+    war.options[0].default = Value::Number(3);
+    let error = Schema::new(war).unwrap_err();
+    assert_eq!(error.problems, ["three need other stakes"]);
 }
 
 #[test]

@@ -9,7 +9,7 @@ fn label(text: &str) -> Label {
 
 /// A valid definition, to be spoiled in one place by each test.
 fn valid() -> DeckBuilder {
-    let mut builder = Deck::builder("test-deck", 1);
+    let mut builder = Deck::builder("test-deck", 2);
     builder
         .attribute(
             "colour",
@@ -24,6 +24,7 @@ fn valid() -> DeckBuilder {
 fn assert_refused(builder: &DeckBuilder, expected: &[&str]) {
     let error = builder.build().expect_err("this definition is not valid");
     assert_eq!(error.problems(), expected);
+    assert!(error.to_string().starts_with("the definition of deck "));
     for problem in expected {
         assert!(error.to_string().contains(problem));
     }
@@ -32,7 +33,7 @@ fn assert_refused(builder: &DeckBuilder, expected: &[&str]) {
 #[test]
 fn a_valid_definition_is_accepted() {
     let deck = valid().build().unwrap();
-    assert_eq!((deck.id(), deck.version()), ("test-deck", 1));
+    assert_eq!((deck.id(), deck.version()), ("test-deck", 2));
     assert_eq!((deck.type_count(), deck.card_count()), (2, 3));
 }
 
@@ -120,6 +121,7 @@ fn a_name_or_code_never_stands_for_two_cards() {
 fn cards_that_look_alike_may_share_a_symbol() {
     let deck = valid()
         .card(Label::new("second star", "*", "y"), 1, &[])
+        .card(Label::new("third star", "*", "z"), 1, &[])
         .build()
         .unwrap();
     for (text, index) in [("star", 1), ("x", 1), ("second star", 2), ("y", 2)] {
@@ -128,7 +130,7 @@ fn cards_that_look_alike_may_share_a_symbol() {
     assert_eq!(
         deck.parse("*").unwrap_err().to_string(),
         "several cards of deck \"test-deck\" have the symbol \"*\"; \
-         expected one of their codes: x y"
+         expected one of their codes: x y z"
     );
 }
 
@@ -181,6 +183,9 @@ fn attributes_are_checked() {
            and without white space at either end",
         ],
     );
+    for name in [" size", "size ", "si\nze"] {
+        assert!(valid().attribute(name, [label("x")]).build().is_err());
+    }
 }
 
 #[test]
@@ -283,6 +288,45 @@ fn the_largest_deck_fits_and_one_more_is_refused() {
         &builder,
         &["65537 card types are too many; the limit is 65536"],
     );
+}
+
+/// The last value of the last attribute arrives at its card. If one more were
+/// accepted, a card would lose its value without a word.
+#[test]
+fn the_longest_lists_of_an_attribute_fit_and_one_more_is_refused() {
+    let long = |attributes: usize, values: usize| {
+        let mut builder = Deck::builder("long", 1);
+        for i in 0..attributes {
+            let values = (0..values).map(|v| label(&v.to_string()));
+            builder.attribute(format!("a{i}"), values);
+        }
+        let (name, value) = (format!("a{}", attributes - 1), (values - 1).to_string());
+        builder.card(label("c"), 1, &[(&name, &value)]);
+        builder
+    };
+    for (fits, too_long, what) in [
+        ((65_536, 1), (65_537, 1), "attributes"),
+        ((1, 65_536), (1, 65_537), "values of \"a0\""),
+    ] {
+        let deck = long(fits.0, fits.1).build().unwrap();
+        let last = deck.attributes().next_back().unwrap();
+        let value = deck.value(deck.parse("c").unwrap(), last).unwrap();
+        assert_eq!(value.index(), fits.1 - 1);
+        let problem = format!("65537 {what} are too many; the limit is 65536");
+        assert_refused(&long(too_long.0, too_long.1), &[&problem]);
+    }
+}
+
+#[test]
+fn an_error_lists_at_most_a_hundred_codes() {
+    for (cards, end) in [(100, " 98 99"), (102, " 98 99 and 2 more")] {
+        let mut builder = Deck::builder("many", 1);
+        for i in 0..cards {
+            builder.card(label(&i.to_string()), 1, &[]);
+        }
+        let error = builder.build().unwrap().parse("?").unwrap_err();
+        assert!(error.to_string().ends_with(end), "{error}");
+    }
 }
 
 #[test]

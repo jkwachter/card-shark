@@ -76,6 +76,9 @@ dependencies = [
 name = "cardshark-py"
 version = "0.1.0"
 dependencies = [
+ "cardshark-batch",
+ "cardshark-core",
+ "cardshark-games",
  "pyo3",
 ]
 

@@ -1,5 +1,5 @@
 use cardshark_core::cards::Deck;
-use cardshark_games::decks::{french_52, kuhn_3, leduc_6};
+use cardshark_games::decks::{french_52, kuhn_3, kuhn_4, leduc_6};
 
 use super::checks::{check_deck, Expected};
 
@@ -15,12 +15,13 @@ fn french_deck() {
 
 #[test]
 fn kuhn_deck() {
-    let expected = Expected {
-        types: 3,
-        cards: 3,
-        attributes: &[("rank", &[1; 3], 0)],
+    let expected = |cards, counts| Expected {
+        types: cards,
+        cards,
+        attributes: counts,
     };
-    check_deck(&kuhn_3(), &expected);
+    check_deck(&kuhn_3(), &expected(3, &[("rank", &[1; 3], 0)]));
+    check_deck(&kuhn_4(), &expected(4, &[("rank", &[1; 4], 0)]));
 }
 
 #[test]
@@ -40,6 +41,7 @@ fn names(deck: &Deck) -> Vec<&str> {
 #[test]
 fn cards_are_called_by_their_usual_names() {
     assert_eq!(names(&kuhn_3()), ["jack", "queen", "king"]);
+    assert_eq!(names(&kuhn_4()), ["jack", "queen", "king", "ace"]);
     assert_eq!(
         names(&leduc_6()),
         [
@@ -78,7 +80,7 @@ fn cards_are_called_by_their_usual_names() {
 /// With the test above, this also fixes the names and symbols of the values.
 #[test]
 fn values_are_called_what_the_cards_say() {
-    for deck in [french_52(), kuhn_3(), leduc_6()] {
+    for deck in [french_52(), kuhn_3(), kuhn_4(), leduc_6()] {
         for card in deck.card_types() {
             let labels: Vec<_> = deck
                 .attributes()
@@ -124,5 +126,6 @@ fn contract(deck: &Deck) -> String {
 fn published_decks_never_change() {
     assert_eq!(contract(&french_52()), include_str!("french-52.v1.txt"));
     assert_eq!(contract(&kuhn_3()), include_str!("kuhn-3.v1.txt"));
+    assert_eq!(contract(&kuhn_4()), include_str!("kuhn-4.v1.txt"));
     assert_eq!(contract(&leduc_6()), include_str!("leduc-6.v1.txt"));
 }

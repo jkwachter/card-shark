@@ -219,6 +219,11 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
                 None => format!("number {number}"),
             },
             legal: table.mask.iter().map(name).collect(),
+            numbers: table
+                .mask
+                .iter()
+                .map(|action| i64::try_from(action.index()).expect("there are few actions"))
+                .collect(),
         }
     }
 }

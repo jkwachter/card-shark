@@ -24,6 +24,10 @@ enum Fault {
     /// Seat 0 decides again before its first move is reported.
     FirstMoveSecretTooLong,
     ErrorNamesSeat0,
+    /// Whoever says perhaps moves the card to seat 1, and no event reports it.
+    CardMovesUnseen,
+    /// One more event after the last move, the same for everybody.
+    EndsWith(EventHead),
 }
 use Fault::*;
 
@@ -127,8 +131,11 @@ impl Game for YesOrNo {
         let face_down = self.fault == OldDealTurnsUp && state.dealt && state.moves == 0;
         let seen = state.dealt && !face_down;
         let card = self.deck.card_types().next().filter(|_| seen);
-        out.place(Place::new(0), card, usize::from(face_down));
-        out.place(Place::new(1), [], 0);
+        let moves_card = |said: &usize| self.fault == CardMovesUnseen && *said == 2;
+        let moved = state.said[..state.moves].iter().any(moves_card);
+        let (stays, went) = (card.filter(|_| !moved), card.filter(|_| moved));
+        out.place(Place::new(0), stays, usize::from(face_down));
+        out.place(Place::new(1), went, 0);
         out.place(Place::new(2), [], usize::from(!state.dealt));
         out.dealt(Place::new(0), card, usize::from(face_down));
         let secret = self.fault == FirstMoveSecretTooLong && (1..3).contains(&state.moves);
@@ -141,6 +148,7 @@ impl Game for YesOrNo {
             let is = |at, fault| i == at && self.fault == fault;
             let gone = viewer == Viewer::Public && state.moves > 1 && is(0, FirstMoveForgotten);
             let unsaid = is(2, ThirdMoveYesSilent) && state.said[i] == 1;
+            let unsaid = unsaid || moves_card(&state.said[i]);
             if secret && i == 0 || is(1, SecondMoveSilent) || unsaid || gone {
                 continue;
             }
@@ -150,6 +158,9 @@ impl Game for YesOrNo {
                 action: named.then(|| Action::new(state.said[i])),
                 ..EventHead::new(EventKind::Named(0))
             };
+            out.event(head, [], 0);
+        }
+        if let (EndsWith(head), 4) = (self.fault, state.moves) {
             out.event(head, [], 0);
         }
     }
@@ -180,6 +191,51 @@ fn faults_after_the_first_move_are_found() {
     ] {
         let text = check(fault).expect_err("a fault").to_string();
         assert!(text.contains(message), "{fault:?}: {text}");
+    }
+}
+
+/// Each moment is compared with two that may follow. An unseen change is found
+/// in the first of them alone, and in the second alone.
+#[test]
+fn both_moments_after_this_one_are_compared_with_it() {
+    for unseen in [1, 2] {
+        let mut choices = 0;
+        let mut choose = |n| {
+            choices += usize::from(n == 3);
+            2 * usize::from(n == 3 && choices == unseen)
+        };
+        let game = YesOrNo::new(CardMovesUnseen);
+        let found = check::key_holds_everything(&game, &[7], &mut choose);
+        let text = found.expect_err("a fault").to_string();
+        assert!(
+            text.contains("no event reports: hand 0"),
+            "{unseen}: {text}"
+        );
+    }
+}
+
+#[test]
+fn events_that_nobody_can_name_are_found() {
+    let check = |head| check::all(&YesOrNo::new(EndsWith(head)), &[7], 1, &mut |n| n - 1);
+    let head = |kind, place, seat, action| EventHead {
+        kind,
+        from: Some(Place::new(place)),
+        to: Some(Place::new(place)),
+        decided_by: Some(Seat::new(seat)),
+        action: Some(Action::new(action)),
+    };
+    let last = head(EventKind::Named(0), 2, 1, 2);
+    assert_eq!(check(last), Ok(()));
+    let (from, to) = (Some(Place::new(3)), Some(Place::new(3)));
+    for (head, message) in [
+        (head(EventKind::Named(1), 2, 1, 2), "only 1 kinds of event"),
+        (EventHead { from, ..last }, "only 3 places"),
+        (EventHead { to, ..last }, "only 3 places"),
+        (head(EventKind::Named(0), 2, 2, 2), "only 2 seats"),
+        (head(EventKind::Named(0), 2, 1, 3), "only 3 actions"),
+    ] {
+        let text = check(head).expect_err("a fault").to_string();
+        assert!(text.contains(message), "{head:?}: {text}");
     }
 }
 

@@ -1,6 +1,7 @@
 //! The batch plays the games that the plain `play` plays, and refuses or stops
 //! where it should.
 
+mod binding;
 mod broken;
 #[path = "../../../cardshark-games/tests/trait_sketches/hearts.rs"]
 mod hearts;
@@ -105,6 +106,7 @@ fn a_refused_action_changes_nothing() {
             action,
             name: name.to_owned(),
             legal: vec!["check".to_owned(), "bet".to_owned()],
+            numbers: vec![1, 3],
         };
         assert_eq!(error, BatchError::Refused(expected));
     }
@@ -159,6 +161,27 @@ fn a_buffer_of_the_wrong_size_is_refused_before_a_table_moves() {
             let text = panic.downcast_ref::<String>().unwrap();
             assert!(text.contains(&format!("buffer {name:?}")), "{text}");
         }
+    }
+    play_on_alike(&mut batch, &mut twin);
+}
+
+/// With a list that is too short, the last tables would stand still and show old
+/// rows. New rows hold nothing yet.
+#[test]
+fn every_table_needs_exactly_one_action() {
+    let (mut batch, mut twin) = (leduc_batch(tables(2)), leduc_batch(tables(2)));
+    let mut rows = batch.rows();
+    assert!(!rows.masks.contains(&true));
+    assert_eq!(
+        (&rows.seats[..], &rows.returns[..]),
+        (&[0; 2][..], &[0; 4][..])
+    );
+    for len in [0, 1, 3] {
+        let mut actions = vec![1; len]; // to check is legal at first
+        let step = AssertUnwindSafe(|| batch.step(&actions, &mut rows.out()));
+        assert!(catch_unwind(step).is_err(), "{len}");
+        let choose = AssertUnwindSafe(|| batch.random_actions(&mut actions));
+        assert!(catch_unwind(choose).is_err(), "{len}");
     }
     play_on_alike(&mut batch, &mut twin);
 }

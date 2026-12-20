@@ -8,6 +8,7 @@ mod conformance;
 mod deals;
 #[path = "../decks/mod.rs"]
 mod decks;
+mod kuhn_three_players;
 mod registry;
 #[path = "../small_poker/mod.rs"]
 mod small_poker;
