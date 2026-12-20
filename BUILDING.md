@@ -35,6 +35,16 @@ An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
 
 `--native` needs Python 3.11 or newer and exactly the Rust version of the container.
 
+## Where does a test go?
+
+In `tests/all/main.rs` of its crate, with a `mod` line for its file; for `cardshark-batch`, in `tests/engine/main.rs`. Cargo would also accept a new program beside it, but the release build optimizes every program as a whole, which takes each check several seconds. Only a test that replaces the allocator stands alone.
+
+```
+cargo test -p cardshark-games --test all decks::
+```
+
+Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
+
 ## How fast is it?
 
 ```

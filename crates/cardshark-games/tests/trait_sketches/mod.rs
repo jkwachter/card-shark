@@ -7,11 +7,6 @@
 //! goes once the real game gives the same expected views. Fool's Tricks is a
 //! whole game and stays: it shows that the core can carry one with another deck.
 
-#[path = "../decks/checks.rs"]
-mod checks;
-#[path = "../decks/invented.rs"]
-mod invented;
-
 mod bridge;
 mod expected;
 mod faults;

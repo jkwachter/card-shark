@@ -9,7 +9,7 @@ use cardshark_core::variant::Schema;
 use cardshark_core::view::{CardsSeen, Event, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, SmallPoker, State};
 
-use crate::{game, numbers, play, view, walk, Step};
+use super::{game, numbers, play, view, walk, Step};
 
 const STOCK: usize = 2;
 const BOARD: usize = 3;

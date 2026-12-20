@@ -7,7 +7,7 @@ use cardshark_core::cards::Deck;
 use cardshark_core::rng::{GameAddress, Origin, RootKey};
 use cardshark_games::decks;
 
-const DEALS: &str = include_str!("deals.v1.txt");
+const DEALS: &str = include_str!("../deals.v1.txt");
 
 /// Deals the first `n` cards of a shuffle and returns their codes.
 fn deal(deck: &Deck, game: GameAddress, shuffle: u32, n: usize) -> Vec<&str> {

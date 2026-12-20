@@ -1,4 +1,4 @@
-"""Rules for the manifests: which crates may depend on what, and no build without overflow checks.
+"""Rules for the manifests: which crates may depend on what, and no build without its checks.
 
 Cargo accepts any dependency. Without this check, a wrong one would surface
 only when somebody wants the engine without Python, or a tenth game. Nothing is
@@ -56,8 +56,8 @@ def read(file: Path) -> dict:
         raise ValueError(f"{file} is not valid: {error}") from error
 
 
-def overflow_unchecked(root: Path, manifest: dict) -> list[str]:
-    """Every place that lets a build go on with a number that does not fit.
+def unchecked(root: Path, manifest: dict) -> list[str]:
+    """Every place that lets a build go on with a number that does not fit, or a debug build without its assertions.
 
     Read here and not tested in Rust, because a profile can exempt one crate and
     a test in another crate would not notice.
@@ -70,13 +70,14 @@ def overflow_unchecked(root: Path, manifest: dict) -> list[str]:
         for key, value in table.items():
             if isinstance(value, dict):
                 walk(value, f"{path}.{key}")
-            elif key == "overflow-checks" and value is not True and path != "profile.release":
-                found.append(f"Cargo.toml switches overflow-checks off in [{path}]. They must stay on in every build.")
+            elif key in ("overflow-checks", "debug-assertions") and value is not True and path != "profile.release":
+                found.append(f"Cargo.toml switches {key} off in [{path}]. They must stay on.")
 
     walk(manifest.get("profile", {}), "profile")
     for file in (root / ".cargo/config.toml", root / ".cargo/config"):
-        if file.exists() and "overflow-checks" in file.read_text(encoding="utf-8"):
-            found.append(f".cargo/{file.name} mentions overflow-checks. Only Cargo.toml may set them.")
+        for key in ("overflow-checks", "debug-assertions"):
+            if file.exists() and key in file.read_text(encoding="utf-8"):
+                found.append(f".cargo/{file.name} mentions {key}. Only Cargo.toml may set them.")
     return found
 
 
@@ -96,7 +97,7 @@ def _problems(root: Path) -> list[str]:
     for package in lock.get("package", []):
         edges.setdefault(package["name"], set()).update(d.split()[0] for d in package.get("dependencies", []))
 
-    found = overflow_unchecked(root, top)
+    found = unchecked(root, top)
     # A package without a source is code in this repository, even if no list names its folder.
     ours = {package["name"] for package in lock.get("package", []) if "source" not in package}
     for manifest_path in sorted(p for member in workspace["members"] for p in root.glob(f"{member}/Cargo.toml")):

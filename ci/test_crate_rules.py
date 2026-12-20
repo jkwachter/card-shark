@@ -93,12 +93,15 @@ class CrateRules(unittest.TestCase):
         self.refused("[dev_dependencies]", crates={"cardshark-core": f"[dev_dependencies]\n{GAMES}"})
         self.refused("[build_dependencies]", crates={"cardshark-batch": f"[target.'cfg(windows)'.build_dependencies]\n{GAMES}"})
 
-    def test_overflow_checks_cannot_be_switched_off(self):
+    def test_the_checks_of_a_build_cannot_be_switched_off(self):
         self.refused("must set overflow-checks", crates={}, profile="")
         self.refused("must set overflow-checks", crates={}, profile="[profile.release]\noverflow-checks = false")
         for place in ("profile.release.package.cardshark-core", 'profile.release.package."*"', "profile.release.build-override", "profile.dev", "profile.bench"):
             with self.subTest(place):
                 self.refused("switches overflow-checks off", crates={}, profile=f"{CHECKED}[{place}]\noverflow-checks = false")
+        for place in ("profile.dev", "profile.test", "profile.test.package.cardshark-core"):
+            with self.subTest(place):
+                self.refused("switches debug-assertions off", crates={}, profile=f"{CHECKED}[{place}]\ndebug-assertions = false")
         self.refused(".cargo/config.toml", crates={}, config='[build]\nrustflags = ["-C", "overflow-checks=off"]')
 
     def test_an_invalid_manifest_is_named(self):

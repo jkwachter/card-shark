@@ -1,7 +1,7 @@
 use cardshark_core::cards::Deck;
 use cardshark_games::decks::{french_52, kuhn_3, leduc_6};
 
-use crate::checks::{check_deck, Expected};
+use super::checks::{check_deck, Expected};
 
 #[test]
 fn french_deck() {
