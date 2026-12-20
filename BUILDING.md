@@ -9,6 +9,13 @@ cardshark is at its start. This builds the engine in Rust and the Python package
 
 Run all commands in the top folder of the repository.
 
+## What you need
+
+- **Python 3.11 or later,** to start the commands below.
+- **Docker, running,** for everything in the container. The container brings its own Rust, Pythons and tools, fixed in `ci/Dockerfile`, `ci/tools.txt` and `ci/python.txt`.
+- **For the Windows file and for `--native`, also:** Python 3.11; Rust in the version of `rust-version` in `Cargo.toml`, through rustup; maturin and uv in the versions of `ci/tools.txt`. uv fetches Python 3.15 itself.
+- **A network the first time.** The image, the crates, Python 3.15 and the packages of `ci/python.txt` are downloaded once and kept.
+
 ## Is my change safe?
 
 ```
@@ -35,8 +42,6 @@ This runs every check in the official container and stops at the first failure, 
 - **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
 
 An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
-
-`--native` needs Python 3.11 and exactly the versions of Rust, maturin and uv that the container has.
 
 ## Where does a test go?
 
