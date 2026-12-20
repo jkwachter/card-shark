@@ -99,3 +99,13 @@ def test_a_limit_on_held_arrays_is_passed_on():
         for _ in range(100):  # 3.3 MB a step
             held.append(env.reset())
     assert 10 <= len(held) < 20 and make("kuhn", max_held_mb=None).reset()
+
+
+@pytest.mark.parametrize("call", ["reset", "step"])
+@pytest.mark.parametrize("env", [lambda: make("kuhn", seed=7), lambda: make_vec("kuhn", 2, seed=7)])
+def test_the_warning_on_held_arrays_names_the_callers_line(env, call):
+    env = env()
+    held = [env.reset() for _ in range(1025)]  # it warns once more than 1,024 steps are held
+    with pytest.warns(UserWarning, match="you still hold arrays of 1025 earlier steps") as warned:
+        held.append(env.reset() if call == "reset" else env.step([1, 1] if hasattr(held[0], "env_id") else 1))
+    assert warned[0].filename == __file__
