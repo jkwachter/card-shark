@@ -419,7 +419,8 @@ pub fn encoder_is_sound<G: Game, E: Encoder<G>>(
     walk(game, carried, choose, &mut |state| {
         for viewer in viewers(game) {
             let view = view(game, state, viewer);
-            let [mut one, mut two] = [-7_777.0, 7_777.0].map(|before| vec![before; size]);
+            // One that no observation holds, and one that looks like a share.
+            let [mut one, mut two] = [-7_777.0, 0.5].map(|before| vec![before; size]);
             encoder.encode(game, view.knowledge(), &mut one);
             encoder.encode(game, view.knowledge(), &mut two);
             let parts = Field::split(fields, &mut one).zip(Field::split(fields, &mut two));

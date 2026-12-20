@@ -84,7 +84,7 @@ fn expected(
 
 /// In every state after the hands are dealt, for both seats and a spectator:
 /// each field says what the actions say, and two observations are equal exactly
-/// if the keys are. All are written into one buffer, so that nothing old may stay.
+/// if the keys are.
 #[test]
 fn every_field_is_right_in_every_state() {
     for (schema, raises, most, keys) in [
@@ -105,6 +105,7 @@ fn every_field_is_right_in_every_state() {
             let showdown = node == Node::Terminal && path.last().unwrap().1.index() != 0;
             for viewer in (0..VIEWERS).map(viewer) {
                 let seen = view(&game, state, viewer);
+                out.fill(0.5); // and then nothing of it may stay
                 encoder.encode(&game, seen.knowledge(), &mut out);
                 let wanted = expected(encoder.fields(), path, viewer, raises, most, showdown);
                 assert_eq!(out, wanted, "{viewer:?} in {state:?}");
@@ -144,11 +145,14 @@ fn version_1_stays_as_it_is() {
     let start = "position [2], own card [6], other card [6], chips paid [2], moves [2, 4, 5], open card [6]";
     assert_eq!(layout(leduc()), (vec![62], start.into()));
 
-    let game = game(leduc());
-    let state = play(&game, "Kh Js check bet raise call Qs bet");
-    let mut out = vec![9.0; 62];
-    let seen = view(&game, &state, viewer(2));
-    SmallPokerEncoder::new(&game).encode(&game, seen.knowledge(), &mut out);
+    let observation = |schema, deal, viewer| {
+        let game = game(schema);
+        let encoder = SmallPokerEncoder::new(&game);
+        let mut out = vec![9.0; encoder.shape()[0]];
+        let seen = view(&game, &play(&game, deal), viewer);
+        encoder.encode(&game, seen.knowledge(), &mut out);
+        out
+    };
     #[rustfmt::skip]
     let expected = [
         0., 1., // seat 1
@@ -161,7 +165,19 @@ fn version_1_stays_as_it_is() {
         0., 0., 0., 0., 0., /**/ 0., 0., 0., 0., 0.,
         0., 0., 0., 1., 0., 0., // queen of spades
     ];
-    assert_eq!(out, expected);
+    let deal = "Kh Js check bet raise call Qs bet";
+    assert_eq!(observation(leduc(), deal, viewer(2)), expected);
+
+    #[rustfmt::skip]
+    let expected = [
+        0., 0., // a spectator has no position
+        0., 0., 1., // king of seat 0
+        1., 0., 0., // jack of seat 1
+        1., 1., // both have paid the most, 2 chips
+        0., 1., 0., 0., 0., /**/ 0., 0., 0., 1., 0., /**/ 0., 0., 1., 0., 0., // check, bet, call
+    ];
+    let seen = observation(kuhn(), "K J check bet call", viewer(0));
+    assert_eq!(seen, expected);
 }
 
 /// The real encoder with a fault: where it writes 0 into one field, the old
