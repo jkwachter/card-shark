@@ -3,9 +3,15 @@
 //! Other tests show that the rules are right, that deals are fair, and that the
 //! batch plays the same games as the plain `play`. This one looks at the whole:
 //! it plays a million games and compares how often each play came with its exact
-//! probability. It finds choices that are uneven or depend on the cards, and many
-//! tables that share their games. A single pair that shares them is found by the
-//! tests of `cardshark-batch`, not here.
+//! probability. It finds choices that are clearly uneven or depend on the cards, and
+//! many tables that share their games.
+//!
+//! It does not notice games that depend on each other while each play stays as
+//! frequent as it should be: a first action that takes turns from game to game,
+//! or a single pair of tables that shares its games. The tests of
+//! `cardshark-batch` find these, because they compare every game with `play`.
+//! Nor does it reliably notice a small unevenness, or a fault in a situation that
+//! is rare.
 //!
 //! To see exact and observed values side by side:
 //!
@@ -202,13 +208,14 @@ fn random_play_has_the_exact_probabilities_in_six_million_games() {
 fn every_planted_fault_is_found() {
     for (name, plan) in GAMES {
         for (fault, red) in [
-            (Fault::None, false),
-            (Fault::LoadedCard, true),
-            (Fault::OneStream, true),
-            (Fault::ActionFromCard, true),
+            (Fault::None, [false, false]),
+            (Fault::LoadedCard, [true, false]),
+            (Fault::OneStream, [true, true]),
+            // In Leduc, half of the cards check and half bet, as without a fault.
+            (Fault::ActionFromCard, [true, name == "Kuhn"]),
         ] {
-            let [by_play, _] = accused(name, &plan, plan.routine, FAULTY, fault);
-            assert_eq!(by_play, red, "{name}: {fault:?}");
+            let found = accused(name, &plan, plan.routine, FAULTY, fault);
+            assert_eq!(found, red, "{name}, {fault:?}: by play, by history");
         }
     }
 }
