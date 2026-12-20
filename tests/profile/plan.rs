@@ -5,7 +5,9 @@
 /// when time is up would prefer short games.
 pub const TABLES: u32 = 256;
 
-/// In games for each table: about 10^6 together, and 6 x 10^6.
+/// In games for each table: about 10^5 together to find a planted fault, 10^6,
+/// and 6 x 10^6.
+pub const FAULTY: u64 = 391;
 pub const ROUTINE: u64 = 3_908;
 pub const REVIEW: u64 = 23_438;
 
