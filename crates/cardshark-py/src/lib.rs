@@ -262,10 +262,11 @@ impl Tables {
         };
         self.warned.store(true, Relaxed);
         let text = format!(
-            "you still hold arrays of {} earlier steps. They stay valid but use {} MB. To save \
-             memory, keep only the fields you need, not the whole step",
+            "you still hold arrays of {} earlier steps. They stay valid but use {} MB, mostly for {}. \
+             Copy only the fields you keep, or set max_held_mb to limit this",
             held.steps,
-            megabytes(held.bytes)
+            megabytes(held.bytes),
+            self.arrays[held.largest].name.bind(py)
         );
         // Level 2 is whoever called the method of the package that calls this.
         let class = py.get_type::<PyUserWarning>();

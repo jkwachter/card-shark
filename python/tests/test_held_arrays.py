@@ -273,8 +273,8 @@ def test_a_limit_warns_once_at_half_and_then_stops_before_anything_moves():
     with pytest.warns(UserWarning) as warned:
         held += [tables.observe() for _ in range(3)]
     assert [str(one.message) for one in warned] == [
-        "you still hold arrays of 4 earlier steps. They stay valid but use 13 MB. To save memory, "
-        "keep only the fields you need, not the whole step"
+        "you still hold arrays of 4 earlier steps. They stay valid but use 13 MB, mostly for "
+        "final_observation. Copy only the fields you keep, or set max_held_mb to limit this"
     ]
     actions = tables.random_actions()
     for call in (tables.observe, tables.deal_again, lambda: tables.step(actions)):
