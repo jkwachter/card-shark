@@ -82,8 +82,8 @@ class VecEnv(_Environment):
     `num_envs` is their number. The other fields are those of `Env`.
     """
 
-    def __init__(self, start, seed, origin, first_env, first_game, num_envs):
-        super().__init__(start, seed, origin, first_env, first_game)
+    def __init__(self, num_envs, *common):
+        super().__init__(*common)
         self.num_envs = num_envs
         self._now = []
 

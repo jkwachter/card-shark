@@ -2,15 +2,17 @@
 
 import secrets
 from collections.abc import Iterable, Mapping
+from typing import Never
 
-from cardshark._native import Tables
+from cardshark._native import Tables, describe, games
 from cardshark.env.env import Env, VecEnv
 from cardshark.env.whole import checked, whole
 
 ORIGINS = ("training", "evaluation")
 
 
-def make(game_id, variant=None, seed=None, *, origin="training", first_env=0, first_game=0) -> Env:
+def make(game_id, variant=None, seed=None, *, origin="training", first_env=0, first_game=0,
+         **unknown: Never) -> Env:
     """Set up one table for a game such as "leduc".
 
     Nothing is dealt before `reset()`.
@@ -24,11 +26,11 @@ def make(game_id, variant=None, seed=None, *, origin="training", first_env=0, fi
     first_env    The number of this table, to split one seed among several programs.
     first_game   The number of the first game, to go on after an earlier run.
     """
-    return Env(*_set_up(game_id, 1, variant, seed, origin, first_env, first_game))
+    return Env(*_set_up("make", unknown, game_id, 1, variant, seed, origin, first_env, first_game))
 
 
 def make_vec(game_id, num_envs, variant=None, seed=None, *, origin="training", first_env=0,
-             first_game=0) -> VecEnv:
+             first_game=0, **unknown: Never) -> VecEnv:
     """Set up `num_envs` tables that play the same game side by side.
 
     Unlike Gymnasium, a step is one object and not a tuple, and a finished table shows its next game
@@ -41,14 +43,17 @@ def make_vec(game_id, num_envs, variant=None, seed=None, *, origin="training", f
     first_env    The number of the first table.
     """
     num_envs = checked("num_envs", num_envs, 1, 2**32 - 1)
-    return VecEnv(*_set_up(game_id, num_envs, variant, seed, origin, first_env, first_game), num_envs)
+    return VecEnv(num_envs, *_set_up("make_vec", unknown, game_id, num_envs, variant, seed, origin,
+                                     first_env, first_game))
 
 
-def _set_up(game_id, tables, variant, seed, origin, first_env, first_game):
+def _set_up(call, unknown, game_id, tables, variant, seed, origin, first_env, first_game):
     if not isinstance(variant, Mapping | None):
         raise ValueError(f"variant is {variant!r}, but must be a mapping such as "
                          '{"players": 3, "ranks": 4}')
-    options = dict(variant or {})
+    game_id, options = str(game_id), dict(variant or {})
+    if unknown:
+        raise ValueError(_unknown(call, unknown, game_id, options))
     if origin not in ORIGINS:
         raise ValueError(f'origin is {origin!r}, but must be "training" or "evaluation"')
     why = f", so that {tables} tables fit" if tables > 1 else ""
@@ -58,9 +63,28 @@ def _set_up(game_id, tables, variant, seed, origin, first_env, first_game):
     def start(seed):
         seed = secrets.randbits(64) if seed is None else _seed(seed, tables, first_env)
         seeds = [seed] if isinstance(seed, int) else seed
-        return seed, Tables(str(game_id), options, tables, seeds, origin, first_env, first_game)
+        return seed, Tables(game_id, options, tables, seeds, origin, first_env, first_game)
 
     return start, seed, origin, first_env, first_game
+
+
+def _unknown(call, unknown, game_id, options):
+    """Why keywords are refused. For options of the game it names the whole cure, as the game does."""
+    if game_id not in games():
+        describe(game_id, {})  # refuses, and says which games there are
+    for name in unknown:
+        if name not in games()[game_id]:
+            takes = "game_id, num_envs, variant" if call == "make_vec" else "game_id, variant"
+            return f'{call} has no argument "{name}"; it takes {takes}, seed, origin, first_env, first_game'
+    cure = options | unknown
+    shown = ", ".join(f'"{name}": {value!r}' for name, value in cure.items())
+    text = (f'{call} has no argument "{next(iter(unknown))}". Options of the game go into variant: '
+            f"variant={{{shown}}}")
+    try:
+        describe(game_id, cure)
+    except ValueError as error:
+        text += f"\n{error}"
+    return text
 
 
 def _seed(seed, tables, first_env):
