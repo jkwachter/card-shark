@@ -6,6 +6,7 @@ from typing import Never
 
 from cardshark._native import Tables, describe, games
 from cardshark.env.env import Env, VecEnv
+from cardshark.env.spec import read
 from cardshark.env.whole import checked, whole
 
 ORIGINS = ("training", "evaluation")
@@ -55,6 +56,7 @@ def _set_up(call, unknown, game_id, tables, variant, seed, origin, first_env, fi
     game_id, options = str(game_id), dict(variant or {})
     if unknown:
         raise ValueError(_unknown(call, unknown, game_id, options))
+    spec = read(describe(game_id, options))
     if origin not in ORIGINS:
         raise ValueError(f'origin is {origin!r}, but must be "training" or "evaluation"')
     why = f", so that {tables} tables fit" if tables > 1 else ""
@@ -66,7 +68,7 @@ def _set_up(call, unknown, game_id, tables, variant, seed, origin, first_env, fi
         seeds = [seed] if isinstance(seed, int) else seed
         return seed, Tables(game_id, options, tables, seeds, origin, first_env, first_game)
 
-    return start, seed, origin, first_env, first_game
+    return spec, start, seed, origin, first_env, first_game
 
 
 def _unknown(call, unknown, game_id, options):

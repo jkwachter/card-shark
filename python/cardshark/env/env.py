@@ -11,7 +11,8 @@ OVER = "the game is over. Call reset() to deal the next one"
 class _Environment:
     """What one table and many have in common."""
 
-    def __init__(self, start, seed, origin, first_env, first_game):
+    def __init__(self, spec, start, seed, origin, first_env, first_game):
+        self.spec = spec
         self._start = start  # checks a seed and sets up tables with it
         self.seed, self._tables = start(seed)
         self.origin, self.first_env, self.first_game = origin, first_env, first_game
@@ -34,9 +35,9 @@ class _Environment:
 class Env(_Environment):
     """One table. `make` sets it up.
 
-    `seed` is the seed in use, also if cardshark chose it. With the game, its options,
-    `origin`, `first_env` and `first_game`, it says which games are dealt: write all of them down with
-    a result.
+    `spec` says what is played, as a `GameSpec`. `seed` is the seed in use, also if cardshark chose
+    it. With `spec`, `origin`, `first_env` and `first_game`, it says which games are dealt: write all
+    of them down with a result.
     """
 
     def reset(self, seed=None) -> Step:
