@@ -66,15 +66,26 @@ def environment(python: str, uv: str) -> Path:
     return inside
 
 
+def built_from(root: Path = ROOT) -> str:
+    """A number for all that decides what the binding is. It changes with each source, setting, package and compiler."""
+    files = [file for pattern in ("Cargo.*", "pyproject.toml", ".cargo/*", "crates/*/Cargo.toml", "crates/*/src/**/*.rs") for file in sorted(root.glob(pattern))]
+    found = hashlib.sha256(subprocess.run(["rustc", "--version", "--verbose"], cwd=root, capture_output=True).stdout)
+    for file in files:
+        found.update(file.relative_to(root).as_posix().encode() + hashlib.sha256(file.read_bytes()).digest())
+    return found.hexdigest()
+
+
 def main(words: list[str]) -> None:
     os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
     uv, maturin = tool("uv"), tool("maturin")
     pythons = {python: environment(python, uv) for python in PYTHONS}
     out = TARGET / "wheels"
     shutil.rmtree(out, ignore_errors=True)
+    source = built_from()
     run(maturin, "build", "--release", "--locked", "--interpreter", pythons[PYTHONS[0]], "--out", out, what="Building the install file")
     wheel, = out.glob("*.whl")
     print(wheel.name)
+    (TARGET / "release/binding-built-from").write_text(source)  # python/benches/conftest.py compares it
     test(pythons, wheel, uv, words)
 
 

@@ -75,6 +75,29 @@ def test_a_table_plays_the_same_games_alone():
         assert same(seeds.step(actions[1]), one_seed.step(actions[1][2:]), slice(2, 3))
 
 
+def test_key_and_legal_actions_are_those_of_the_deciding_seat():
+    tables, one_of_many = leduc(), leduc(1, first_env=3)
+    words = ["fold", "check", "call", "bet", "raise"]
+    seen, step = set(), tables.observe()
+    one_of_many.observe()
+    for _ in range(50):
+        keys, legal = tables.info_state_key(), tables.legal_actions()
+        assert [type(key) for key in keys] == [bytes] * 8
+        # The first byte is the version of the format, the second the seat plus 1.
+        assert [list(key[:2]) for key in keys] == [[1, player + 1] for player in step["current_player"]]
+        for row, mask in zip(legal, step["action_mask"]):
+            assert list(row.items()) == [(words[i], i) for i in np.flatnonzero(mask)]
+            seen.update(row)
+        assert (one_of_many.info_state_key(), one_of_many.legal_actions()) == (keys[3:4], legal[3:4])
+        actions = tables.random_actions()
+        step = tables.step(actions)
+        one_of_many.step(actions[3:4])
+    assert seen == set(words)
+    # One key in full. The zeros at its end belong to it.
+    whole = "0101000000000000020000000001000000000100050000000002000001000000"
+    assert leduc(1).info_state_key() == [bytes.fromhex(whole)]
+
+
 def test_nothing_but_the_step_holds_its_memory():
     def references(array):
         """To the array and to all below it, down to the memory."""
@@ -159,7 +182,8 @@ def test_after_a_stop_halfway_every_call_says_so():
     with pytest.raises(RuntimeError, match="game number 281474976710656 is too large"):
         for _ in range(50):
             tables.step(tables.random_actions())
-    for call in (tables.observe, tables.deal_again, tables.random_actions, lambda: tables.step([1] * 8)):
+    readers = (tables.observe, tables.random_actions, tables.info_state_key, tables.legal_actions)
+    for call in (*readers, tables.deal_again, lambda: tables.step([1] * 8)):
         with pytest.raises(RuntimeError, match="an earlier call stopped halfway.* Make a new environment"):
             call()
 

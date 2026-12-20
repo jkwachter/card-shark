@@ -16,6 +16,7 @@ ALLOWED = {
     "cardshark-batch": ({"cardshark-core"}, {"cardshark-games"}),
     "cardshark-algos": ({"cardshark-core"}, {"cardshark-games"}),
     "cardshark-py": ({"cardshark-core", "cardshark-games", "cardshark-batch", "cardshark-algos"}, set()),
+    "cardshark-bench": (set(), {"cardshark-core", "cardshark-games", "cardshark-batch"}),  # no user gets it
 }
 MAY_USE_PYTHON = {"cardshark-py"}
 # Cargo still reads these spellings. Only one spelling is allowed, so that no edge is overlooked.
@@ -65,6 +66,9 @@ def unchecked(root: Path, manifest: dict) -> list[str]:
     found = []
     if manifest.get("profile", {}).get("release", {}).get("overflow-checks") is not True:
         found.append("Cargo.toml must set overflow-checks = true in [profile.release]. Otherwise release builds go on with wrong numbers.")
+
+    if "bench" in manifest.get("profile", {}):
+        found.append("Cargo.toml has a [profile.bench]. Benchmarks must be built like what users get, so only [profile.release] may say how.")
 
     def walk(table: dict, path: str) -> None:
         for key, value in table.items():
