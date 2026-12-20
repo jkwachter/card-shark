@@ -207,6 +207,11 @@ pub struct Metadata {
     /// Id and version of the deck.
     pub deck: (String, u32),
     pub seats: usize,
+    /// Rises when the number of an action gets another meaning, or when there
+    /// are more or fewer numbers. Whoever stores numbers of actions, as in a
+    /// trained policy, stores this beside them. A better word for the same action
+    /// changes nothing.
+    pub action_version: u32,
     pub payoff: Payoff,
     /// Returns are whole numbers. This many make one chip or point.
     pub return_scale: u32,
@@ -240,11 +245,16 @@ impl fmt::Display for Allowed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Allowed::Number(range) => {
-                write!(f, "a number from {} to {}", range.start(), range.end())
+                write!(
+                    f,
+                    "a whole number from {} to {}",
+                    range.start(),
+                    range.end()
+                )
             }
             Allowed::Numbers { each, count } => write!(
                 f,
-                "a list of {} to {} numbers, each from {} to {}",
+                "a list of {} to {} whole numbers, each from {} to {}",
                 count.start(),
                 count.end(),
                 each.start(),

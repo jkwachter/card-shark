@@ -21,7 +21,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::cards::Deck;
-use crate::view::{Knowledge, SeatView, ViewWriter, Viewer};
+use crate::view::{Encoder, Knowledge, SeatView, ViewWriter, Viewer};
 
 pub use play::{apply_checked, draw_outcome, legal_actions, play, FinishedGame, GameNumber};
 pub use play::{IllegalAction, Move};
@@ -163,4 +163,13 @@ pub trait Game: Send + Sync + 'static {
 
     /// Writes an action in words. The same text in every situation.
     fn action_name(&self, by: Actor, action: Action, out: &mut String);
+}
+
+/// Something to do with a game that is known only while the program runs, such
+/// as setting up tables for the id that a user typed. `visit` is compiled for
+/// each game, so nothing is looked up during play.
+pub trait GameVisitor {
+    type Out;
+
+    fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out;
 }
