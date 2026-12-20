@@ -2,21 +2,23 @@
 
 mod columns;
 mod pool;
+mod spec;
 
 use std::ffi::{c_int, CString};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
-use cardshark_batch::{BatchError, Refusal};
+use cardshark_batch::{BatchError, LegalAction, Refusal};
 use cardshark_core::rng::Origin;
-use cardshark_games::{find, visit_game};
+use cardshark_games::visit_game;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyUserWarning, PyValueError};
-use pyo3::types::{IntoPyDict, PyDict, PyString, PyTuple};
+use pyo3::types::{IntoPyDict, PyBytes, PyDict, PyString, PyTuple};
 use pyo3::{ffi, intern, prelude::*};
 
 use columns::{AnyTables, Memory, SetUp, SetUpError};
 use pool::{Full, Lent, Pool};
+use spec::choose;
 
 const BUSY: &str = "another thread is using this environment. Give each thread its own";
 const BROKEN: &str = "an earlier call stopped halfway, so some tables have moved and others have \
@@ -68,7 +70,6 @@ struct Tables {
     /// Whether the tables have moved and nobody has seen it.
     lost: AtomicBool,
     count: usize,
-    actions: Vec<String>,
     arrays: Vec<Array>,
     asarray: Py<PyAny>,
     frombuffer: Py<PyAny>,
@@ -79,17 +80,18 @@ impl Tables {
     /// One seed for all tables, or one for each. Whoever calls this has checked
     /// that there are tables, and that their numbers and seeds fit.
     #[new]
+    #[expect(clippy::too_many_arguments, reason = "`make` names them all")]
     fn new(
         py: Python<'_>,
         game_id: &str,
+        options: &Bound<'_, PyDict>,
         tables: u32,
         seeds: Vec<u64>,
         origin: &str,
         first_env: u32,
         first_game: u64,
     ) -> PyResult<Self> {
-        let game = find(game_id).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let variant = game.schema().default_variant();
+        let (game, variant) = choose(game_id, options)?;
         let origin = match origin {
             "training" => Origin::Training,
             "evaluation" => Origin::Evaluation,
@@ -125,7 +127,6 @@ impl Tables {
         let sizes = columns.map(|column| tables as usize * column.row_bytes());
         Ok(Tables {
             count: tables as usize,
-            actions: facts.actions.clone(),
             arrays: facts.columns.iter().map(array).collect::<PyResult<_>>()?,
             asarray: numpy.getattr("asarray")?.unbind(),
             frombuffer: numpy.getattr("frombuffer")?.unbind(),
@@ -160,11 +161,21 @@ impl Tables {
     /// same ones.
     fn random_actions(&self, py: Python<'_>) -> PyResult<Vec<i64>> {
         let mut actions = vec![0; self.count];
-        let mut tables = self.lock()?;
-        let (tables, out) = (&mut **tables, &mut actions);
-        let done = py.detach(move || tables.random_actions(out));
-        done.map_err(|error| self.failed(py, error))?;
+        let tables = self.lock()?;
+        self.run(py, tables, |tables| tables.random_actions(&mut actions))?;
         Ok(actions)
+    }
+
+    /// For each row, the key of what the deciding seat knows now.
+    fn info_state_key<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyBytes>>> {
+        let keys = self.run(py, self.lock()?, |tables| tables.info_state_key())?;
+        Ok(keys.iter().map(|key| PyBytes::new(py, key)).collect())
+    }
+
+    /// For each row, the number of each action that is legal now, by its word.
+    fn legal_actions<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let legal = self.run(py, self.lock()?, |tables| tables.legal_actions())?;
+        legal.iter().map(|legal| words(py, legal)).collect()
     }
 }
 
@@ -179,7 +190,26 @@ impl Tables {
         Err(PyRuntimeError::new_err(text))
     }
 
-    /// What `work` writes, as arrays. Other Python threads go on meanwhile.
+    /// Works on the tables while other Python threads go on.
+    fn run<T: Send>(
+        &self,
+        py: Python<'_>,
+        mut tables: MutexGuard<'_, Box<dyn AnyTables>>,
+        work: impl FnOnce(&mut dyn AnyTables) -> Result<T, BatchError> + Send,
+    ) -> PyResult<T> {
+        let working = &mut **tables;
+        let done = py.detach(move || work(working));
+        drop(tables);
+        done.map_err(|error| match error {
+            BatchError::Refused(refusal) => {
+                Self::illegal(py, &refusal).unwrap_or_else(|error| error)
+            }
+            BatchError::Broken => PyRuntimeError::new_err(BROKEN),
+            error => PyRuntimeError::new_err(error.to_string()),
+        })
+    }
+
+    /// What `work` writes, as arrays.
     fn rows<'py>(
         &self,
         py: Python<'py>,
@@ -199,10 +229,7 @@ impl Tables {
             Err(full) => return Err(self.full(py, full)?),
         };
         let mut memory: Vec<_> = lent.iter_mut().map(|lent| &mut lent.memory).collect();
-        let working = &mut **tables;
-        let done = py.detach(move || work(working, &mut memory));
-        drop(tables);
-        done.map_err(|error| self.failed(py, error))?;
+        self.run(py, tables, |tables| work(tables, &mut memory))?;
         let step = self.arrays(py, lent);
         self.lost.store(step.is_err(), Relaxed);
         step
@@ -253,16 +280,6 @@ impl Tables {
         Ok(PyErr::from_value(class.call1((text,))?))
     }
 
-    fn failed(&self, py: Python<'_>, error: BatchError) -> PyErr {
-        match error {
-            BatchError::Refused(refusal) => {
-                self.illegal(py, &refusal).unwrap_or_else(|error| error)
-            }
-            BatchError::Broken => PyRuntimeError::new_err(BROKEN),
-            error => PyRuntimeError::new_err(error.to_string()),
-        }
-    }
-
     fn arrays<'py>(&self, py: Python<'py>, memory: Vec<Lent>) -> PyResult<Bound<'py, PyDict>> {
         let step = PyDict::new(py);
         for (array, memory) in self.arrays.iter().zip(memory) {
@@ -300,16 +317,13 @@ impl Tables {
         PyBuffer::<i64>::get(&actions)?.to_vec(py)
     }
 
-    fn illegal(&self, py: Python<'_>, refusal: &Refusal) -> PyResult<PyErr> {
-        let legal = refusal.legal.iter().zip(&refusal.numbers);
-        let legal = legal.into_py_dict(py)?;
-        let name = usize::try_from(refusal.action).ok();
-        let name = name.and_then(|action| self.actions.get(action));
+    fn illegal(py: Python<'_>, refusal: &Refusal) -> PyResult<PyErr> {
+        let legal = words(py, &refusal.legal)?;
         let (row, seat) = (refusal.table, refusal.seat.index());
         let class = py
             .import("cardshark.errors")?
             .getattr("IllegalActionError")?;
-        let error = class.call1((row, row, seat, refusal.action, name, legal))?;
+        let error = class.call1((row, row, seat, refusal.action, &refusal.name, legal))?;
         Ok(PyErr::from_value(error))
     }
 }
@@ -323,8 +337,17 @@ fn megabytes(bytes: usize) -> usize {
     (bytes + 500_000) / 1_000_000
 }
 
+/// The number of each action by its word.
+fn words<'py>(py: Python<'py>, legal: &[LegalAction]) -> PyResult<Bound<'py, PyDict>> {
+    let legal = legal.iter().map(|action| (&action.name, action.number));
+    legal.into_py_dict(py)
+}
+
 #[pymodule]
 mod _native {
+    #[pymodule_export]
+    use super::spec::{describe, games};
+
     #[pymodule_export]
     use super::Tables;
 

@@ -27,7 +27,7 @@ TYPES = {
 
 
 def leduc(tables=8, seeds=(7,), first_env=0, first_game=0):
-    return Tables("leduc", tables, list(seeds), "training", first_env, first_game)
+    return Tables("leduc", {}, tables, list(seeds), "training", first_env, first_game)
 
 
 def same(one, two, rows=slice(None), other_rows=slice(None)):
@@ -41,7 +41,7 @@ def same(one, two, rows=slice(None), other_rows=slice(None)):
     ("leduc", "evaluation", 0xEA8C9C21),
 ])
 def test_every_byte_is_the_engines(game, origin, expected):
-    tables, checksum = Tables(game, 8, [7], origin, 3, 5), 0
+    tables, checksum = Tables(game, {}, 8, [7], origin, 3, 5), 0
     for number in range(200):
         if number == 0:
             step = tables.observe()
@@ -73,6 +73,29 @@ def test_a_table_plays_the_same_games_alone():
         actions = many.random_actions(), seeds.random_actions()
         assert same(many.step(actions[0]), one_of_many.step(actions[0][3:4]), slice(3, 4))
         assert same(seeds.step(actions[1]), one_seed.step(actions[1][2:]), slice(2, 3))
+
+
+def test_key_and_legal_actions_are_those_of_the_deciding_seat():
+    tables, one_of_many = leduc(), leduc(1, first_env=3)
+    words = ["fold", "check", "call", "bet", "raise"]
+    seen, step = set(), tables.observe()
+    one_of_many.observe()
+    for _ in range(50):
+        keys, legal = tables.info_state_key(), tables.legal_actions()
+        assert [type(key) for key in keys] == [bytes] * 8
+        # The first byte is the version of the format, the second the seat plus 1.
+        assert [list(key[:2]) for key in keys] == [[1, player + 1] for player in step["current_player"]]
+        for row, mask in zip(legal, step["action_mask"]):
+            assert list(row.items()) == [(words[i], i) for i in np.flatnonzero(mask)]
+            seen.update(row)
+        assert (one_of_many.info_state_key(), one_of_many.legal_actions()) == (keys[3:4], legal[3:4])
+        actions = tables.random_actions()
+        step = tables.step(actions)
+        one_of_many.step(actions[3:4])
+    assert seen == set(words)
+    # One key in full. The zeros at its end belong to it.
+    whole = "0101000000000000020000000001000000000100050000000002000001000000"
+    assert leduc(1).info_state_key() == [bytes.fromhex(whole)]
 
 
 def test_nothing_but_the_step_holds_its_memory():
@@ -159,13 +182,14 @@ def test_after_a_stop_halfway_every_call_says_so():
     with pytest.raises(RuntimeError, match="game number 281474976710656 is too large"):
         for _ in range(50):
             tables.step(tables.random_actions())
-    for call in (tables.observe, tables.deal_again, tables.random_actions, lambda: tables.step([1] * 8)):
+    readers = (tables.observe, tables.random_actions, tables.info_state_key, tables.legal_actions)
+    for call in (*readers, tables.deal_again, lambda: tables.step([1] * 8)):
         with pytest.raises(RuntimeError, match="an earlier call stopped halfway.* Make a new environment"):
             call()
 
 
 def test_what_cannot_be_set_up_is_refused():
     with pytest.raises(ValueError, match='there is no game "Leduc"; there are: kuhn, leduc'):
-        Tables("Leduc", 1, [7], "training", 0, 0)
+        Tables("Leduc", {}, 1, [7], "training", 0, 0)
     with pytest.raises(MemoryError, match=r"4294967295 tables of leduc need at least \d{4,} GB, which the system"):
         leduc(2**32 - 1)

@@ -21,6 +21,8 @@ fn every_call_is_refused(batch: &mut Batch<Tiny, KeyBytes>, rows: &mut Rows) {
     assert_eq!(batch.random_actions(&mut [0, 0]), broken);
     assert_eq!(batch.reset(0, None), broken);
     assert!(batch.agent_draws(0).is_err());
+    assert!(batch.info_state_key(0).is_err());
+    assert!(batch.legal_actions(0).is_err());
     assert_eq!(*rows, before);
 }
 
