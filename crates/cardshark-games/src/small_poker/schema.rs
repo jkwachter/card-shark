@@ -47,8 +47,8 @@ pub fn kuhn() -> &'static Schema {
             (list(&[1]), kuhn_at(rules)),
         ];
         let mut options = options(defaults);
-        for (option, most) in options.iter_mut().zip([3, 4]) {
-            option.allowed = Allowed::Number(2..=most);
+        for (option, allowed) in options.iter_mut().zip([2..=3, 3..=4]) {
+            option.allowed = Allowed::Number(allowed);
             option.only_default_yet = false;
         }
         checked(Definition {
@@ -255,26 +255,20 @@ fn options(defaults: [(Value, Citation); 6]) -> Vec<OptionDefinition> {
         .collect()
 }
 
-/// The names stand as a user writes them, since this is what to change.
+/// The options stand as a user writes them, since this is what to change.
 fn kuhn_misfits(variant: &Variant) -> Vec<String> {
-    let [players, ranks, suits] = ["players", "ranks", "suits"].map(|name| number(variant, name));
-    let cards = ranks * suits;
-    if cards <= players {
-        let needed = players / suits + 1;
-        return vec![format!(
-            "{players} players need at least {} cards, so that one stays unseen, but there \
-             are only {cards} (\"ranks\" is {ranks}); add \"ranks\": {needed}",
-            players + 1
-        )];
-    }
-    if (players, ranks) == (2, 4) {
-        return vec![
-            "2 players with \"ranks\": 4 are not supported yet; leave \"ranks\" at 3 or add \
-             \"players\": 3"
-                .to_owned(),
-        ];
-    }
-    vec![]
+    let problem = match ["players", "ranks"].map(|name| number(variant, name)) {
+        [3, 3] => {
+            "3 players need at least 4 cards, so that one stays unseen, but \"ranks\": 3 (the \
+             default) gives only 3; set \"ranks\": 4"
+        }
+        [2, 4] => {
+            "\"ranks\": 4 is supported only with \"players\": 3 so far, but \"players\" is 2 (the \
+             default); set \"players\": 3, or \"ranks\": 3"
+        }
+        _ => return vec![],
+    };
+    vec![problem.to_owned()]
 }
 
 fn checked(definition: Definition) -> Schema {
