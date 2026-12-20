@@ -26,6 +26,8 @@ enum Fault {
     ErrorNamesSeat0,
     /// Whoever says perhaps moves the card to seat 1, and no event reports it.
     CardMovesUnseen,
+    /// One more event after the last move, the same for everybody.
+    EndsWith(EventHead),
 }
 use Fault::*;
 
@@ -158,6 +160,9 @@ impl Game for YesOrNo {
             };
             out.event(head, [], 0);
         }
+        if let (EndsWith(head), 4) = (self.fault, state.moves) {
+            out.event(head, [], 0);
+        }
     }
     fn mask(&self, _: &SeatView, out: &mut Mask) {
         (0..3).for_each(|action| out.insert(Action::new(action)));
@@ -206,6 +211,31 @@ fn both_moments_after_this_one_are_compared_with_it() {
             text.contains("no event reports: hand 0"),
             "{unseen}: {text}"
         );
+    }
+}
+
+#[test]
+fn events_that_nobody_can_name_are_found() {
+    let check = |head| check::all(&YesOrNo::new(EndsWith(head)), &[7], 1, &mut |n| n - 1);
+    let head = |kind, place, seat, action| EventHead {
+        kind,
+        from: Some(Place::new(place)),
+        to: Some(Place::new(place)),
+        decided_by: Some(Seat::new(seat)),
+        action: Some(Action::new(action)),
+    };
+    let last = head(EventKind::Named(0), 2, 1, 2);
+    assert_eq!(check(last), Ok(()));
+    let (from, to) = (Some(Place::new(3)), Some(Place::new(3)));
+    for (head, message) in [
+        (head(EventKind::Named(1), 2, 1, 2), "only 1 kinds of event"),
+        (EventHead { from, ..last }, "only 3 places"),
+        (EventHead { to, ..last }, "only 3 places"),
+        (head(EventKind::Named(0), 2, 2, 2), "only 2 seats"),
+        (head(EventKind::Named(0), 2, 1, 3), "only 3 actions"),
+    ] {
+        let text = check(head).expect_err("a fault").to_string();
+        assert!(text.contains(message), "{head:?}: {text}");
     }
 }
 
