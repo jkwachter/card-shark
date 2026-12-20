@@ -1,10 +1,14 @@
-//! What Python gets, compared with what the engine writes. The file under test
-//! belongs to the binding. It is included here because `cargo test` cannot load
-//! the binding itself, and because no game with several units per point exists yet.
+//! What Python gets, compared with what the engine writes, and where its memory
+//! is. The files under test belong to the binding. They are included here because
+//! `cargo test` cannot load the binding itself, and because no game with several
+//! units per point exists yet.
 
 #[path = "../../../cardshark-py/src/columns.rs"]
 #[expect(dead_code, reason = "some of it is only for Python")]
 mod columns;
+#[path = "../../../cardshark-py/src/pool.rs"]
+#[expect(dead_code, reason = "some of it is only for Python")]
+mod pool;
 
 use cardshark_batch::{Batch, Rows};
 use cardshark_core::game::{Game, GameVisitor};
@@ -164,5 +168,46 @@ fn python_gets_what_the_engine_writes() {
             found, expected,
             "{id} for {origin:?} with {units_per_point} units per point: {found:#x}"
         );
+    }
+}
+
+/// Memory that is let go is counted as free at once, and no more than four steps
+/// of it stay. With a limit, held and free memory never pass it together, also
+/// when somebody keeps one column and then another. Addresses cannot show this,
+/// because the system may give back the same one.
+#[test]
+fn memory_is_counted_where_it_is() {
+    const SIZES: [usize; 2] = [1000, 10];
+    const LIMIT: usize = 8000;
+    let pool = pool::Pool::new(SIZES.to_vec(), Some(LIMIT));
+    let take = || pool.take().ok().expect("below the limit");
+    let first = take();
+    assert_eq!(pool.counts(), (vec![0, 0], vec![1, 1]));
+    let second = take();
+    drop(first);
+    assert_eq!(pool.counts(), (vec![1, 1], vec![1, 1]));
+    let third = take();
+    assert_eq!(pool.counts(), (vec![0, 0], vec![2, 2]));
+    drop((second, third));
+    assert_eq!(pool.counts(), (vec![2, 2], vec![0, 0]));
+    let many: Vec<_> = (0..7).map(|_| take()).collect();
+    drop(many);
+    assert_eq!(pool.counts(), (vec![4, 4], vec![0, 0]));
+    let within = || {
+        let (free, held) = pool.counts();
+        let pieces = free.iter().zip(held).map(|(free, held)| free + held);
+        let bytes: usize = pieces.zip(SIZES).map(|(count, size)| count * size).sum();
+        assert!(bytes <= LIMIT, "{bytes} bytes");
+    };
+    // A step needs one piece of every column, so the kept ones may fill only the rest.
+    for (column, other, kept) in [(0, 1, 7), (1, 0, 700)] {
+        let mut held = Vec::new();
+        while let Ok(mut step) = pool.take() {
+            held.push(step.swap_remove(column));
+            drop(step);
+            within();
+        }
+        assert_eq!(held.len(), kept);
+        assert_eq!(kept, (LIMIT - SIZES[other]) / SIZES[column]);
     }
 }

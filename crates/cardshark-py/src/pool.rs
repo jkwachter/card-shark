@@ -136,6 +136,20 @@ impl Pool {
         }
     }
 
+    /// How many pieces of each column are free, and how many are held.
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "for the test in cardshark-batch, not for the binding's own"
+    )]
+    pub fn counts(&self) -> (Vec<usize>, Vec<usize>) {
+        let shelves = self.shelves();
+        (
+            shelves.free.iter().map(Vec::len).collect(),
+            shelves.held.clone(),
+        )
+    }
+
     /// What is held, if that is much or long.
     pub fn much(&self) -> Option<Held> {
         let held = self.count(&self.shelves());
@@ -146,9 +160,13 @@ impl Pool {
 impl Drop for Lent {
     fn drop(&mut self) {
         if let Some(home) = self.home.upgrade() {
+            // Beyond a few steps it goes back to the system, after the lock.
+            let memory = std::mem::take(&mut self.memory);
             let mut shelves = home.shelves();
             shelves.held[self.column] -= 1;
-            shelves.free[self.column].push(std::mem::take(&mut self.memory));
+            if shelves.free[self.column].len() < LEAST_STEPS {
+                shelves.free[self.column].push(memory);
+            }
         }
     }
 }

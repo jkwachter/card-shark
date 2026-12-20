@@ -78,10 +78,12 @@ def test_whatever_holds_an_array_keeps_it_as_it_is():
             start = 2 * (len(before) // 8) if what.startswith("slice") else 0
             assert np.asarray(held).tobytes() == before[start:], what
     del held, kept, step
-    used, steps = set(), [move(tables) for _ in range(len(HOLDERS) + 2)]
+    # Four steps of it stay for use again, the rest goes back to the system. The Rust
+    # test of the pool counts that; addresses cannot, because they come back too.
+    used, steps = set(), [move(tables) for _ in range(4)]
     for step in steps:
         used |= {address(step[name]) for name in COLUMNS}
-    assert places <= used
+    assert len(used & places) >= len(COLUMNS)
 
 
 def test_what_a_user_wrote_never_comes_back():
