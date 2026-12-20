@@ -90,8 +90,9 @@ def test_keys_and_words_can_be_read_until_the_tables_move():
     assert pickle.loads(pickle.dumps(read)).info_state_key == keys
 
 
-def test_after_an_interruption_an_old_step_gives_no_other_keys():
-    env = make_vec("leduc", 4, seed=7)
+@pytest.mark.parametrize("call, actions", [(make, 1), (lambda *given, **named: make_vec(*given, 4, **named), [1] * 4)])
+def test_after_an_interruption_nothing_goes_on_without_reset(call, actions):
+    env = call("leduc", seed=7)
     step, tables = env.reset(), env._tables
 
     class Interrupted:
@@ -101,6 +102,33 @@ def test_after_an_interruption_an_old_step_gives_no_other_keys():
 
     env._tables = Interrupted()
     with pytest.raises(KeyboardInterrupt):
-        env.step([1] * 4)
-    with pytest.raises(StaleStepError):
-        step.info_state_key
+        env.step(actions)
+    env._tables = tables
+    with pytest.raises(RuntimeError, match=r"an earlier call was interrupted or still runs, .* Call reset\(\) to go on"):
+        env.step(actions)
+    if call is not make:
+        with pytest.raises(StaleStepError):
+            step.info_state_key
+    assert (np.asarray(env.reset().game_number) == 1).all() and env.step(actions)
+
+
+def test_a_seat_also_wins_through_the_steps_of_others():
+    env, rng = make_vec("leduc", 64, seed=7), np.random.default_rng(1)
+    step, running, others = env.reset(), np.zeros((64, 2), np.int64), 0
+    for _ in range(200):
+        decided = step.current_player
+        step = env.step(choose(rng, step))
+        running += step.reward_units
+        ended = step.terminated
+        others += np.count_nonzero(step.reward_units[ended, 1 - decided[ended]])
+        assert not running[ended].sum(axis=1).any()
+        running[ended] = 0
+    assert others > 500  # every finished game: what one seat wins, the other loses
+
+
+def test_options_are_copied_when_the_tables_are_set_up():
+    options = {"players": 3, "ranks": 4}
+    env, twin = make_vec("kuhn", 2, options, seed=7), make_vec("kuhn", 2, dict(options), seed=7)
+    options["players"] = 2
+    assert env.reset(seed=7).reward_units.shape == (2, 3)
+    assert env.reset(seed=7).info_state_key == twin.reset().info_state_key

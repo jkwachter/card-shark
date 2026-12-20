@@ -6,6 +6,8 @@ from cardshark.errors import IllegalActionError
 
 NOT_DEALT = "no game has been dealt yet. Call reset() first"
 OVER = "the game is over. Call reset() to deal the next one"
+INTERRUPTED = ("an earlier call was interrupted or still runs, so the tables may show something you "
+               "have not seen. Call reset() to go on with new games")
 
 
 class _Environment:
@@ -26,9 +28,18 @@ class _Environment:
                                  "or make a new environment")
             self.seed, self._tables = self._start(seed)
             self._waiting = NOT_DEALT
-        columns = self._tables.observe() if self._waiting else self._tables.deal_again()
-        self._waiting = None
-        return columns
+        unseen = self._waiting in (NOT_DEALT, OVER)
+        return self._moving(self._tables.observe if unseen else self._tables.deal_again)
+
+    def _moving(self, call, *arguments):
+        """Runs a call that moves the tables. Until its step is made, a step is refused, because
+        after Ctrl-C the caller would act in a state that nobody has seen."""
+        waiting, self._waiting = self._waiting, INTERRUPTED
+        try:
+            return call(*arguments)
+        except Exception:  # Nothing moved, or the tables say themselves that they are broken.
+            self._waiting = waiting
+            raise
 
 
 class Env(_Environment):
@@ -50,7 +61,7 @@ class Env(_Environment):
         """Carry out the action of the seat that decides, and return what follows.
 
         After the end of a game, call `reset()`. An illegal action raises an `IllegalActionError`,
-        and the game does not move. After Ctrl-C in here, call `reset()`: it may have moved.
+        and the game does not move. After Ctrl-C in here, call `reset()`.
         """
         if self._waiting:
             raise RuntimeError(self._waiting)
@@ -58,7 +69,7 @@ class Env(_Environment):
         if number is None:
             raise ValueError(f"action is {action!r}, but must be a whole number")
         try:
-            columns = self._tables.step([number])
+            columns = self._moving(self._tables.step, [number])
         except IllegalActionError as e:
             raise IllegalActionError(None, None, e.seat, e.action, e.name, e.legal_actions) from None
         return self._step(columns)
@@ -66,15 +77,16 @@ class Env(_Environment):
     def _step(self, columns):
         del columns["env_id"]
         row = {name: column[0] if column.ndim > 1 else column.item() for name, column in columns.items()}
-        if row["terminated"] or row["truncated"]:
-            # The table already shows the next game. It is hidden until reset().
-            self._waiting = OVER
+        over = row["terminated"] or row["truncated"]
+        if over:  # The table already shows the next game. It is hidden until reset().
             row["observation"][...], row["action_mask"][...] = 0, False
             row |= {"current_player": None, "game_number": None}
             key, legal = None, {}
         else:
             (key,), (legal,) = self._tables.info_state_key(), self._tables.legal_actions()
-        return Step(**row, info_state_key=key, info={"legal_actions": legal})
+        step = Step(**row, info_state_key=key, info={"legal_actions": legal})
+        self._waiting = OVER if over else None
+        return step
 
 
 class VecEnv(_Environment):
@@ -101,21 +113,22 @@ class VecEnv(_Environment):
 
         Where a game ends, the next one is dealt at once. `actions` are whole numbers: an array, a
         list, or a PyTorch tensor in main memory. If one of them is illegal, an `IllegalActionError`
-        names it, and no table moves. After Ctrl-C in here, call `reset()`: they may have moved.
+        names it, and no table moves. After Ctrl-C in here, call `reset()`.
         """
         if self._waiting:
             raise RuntimeError(self._waiting)
-        return self._move(self._tables.step, actions)
+        return self._move(self._moving, self._tables.step, actions)
 
-    def _move(self, call, argument):
+    def _move(self, call, *arguments):
         # The last step loses the tables before they move. After Ctrl-C during the call, it would
         # otherwise give keys of other games without an error.
         tables = self._now.copy()
         self._now.clear()
         try:
-            step = VecStep(**call(argument))
-        except Exception:  # Nothing moved, or the tables say themselves that they are broken.
+            columns = call(*arguments)
+        except Exception:
             self._now += tables
             raise
+        step, self._waiting = VecStep(**columns), None
         step._now = self._now = [self._tables]
         return step
