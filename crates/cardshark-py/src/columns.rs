@@ -252,7 +252,7 @@ impl GameVisitor for SetUp {
     }
 }
 
-fn facts<G: Game, E: Encoder<G>>(game: &G, encoder: &E) -> Facts {
+pub fn facts<G: Game, E: Encoder<G>>(game: &G, encoder: &E) -> Facts {
     let actions = (0..game.action_count()).map(|index| {
         let mut name = String::new();
         game.action_name(Actor::Seat(Seat::new(0)), Action::new(index), &mut name);

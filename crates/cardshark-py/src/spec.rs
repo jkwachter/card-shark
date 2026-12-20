@@ -1,0 +1,160 @@
+//! What Python is told about a game before it is played. All of it comes from
+//! the registry, so a new game needs no line here.
+
+use cardshark_core::game::{Game, GameVisitor};
+use cardshark_core::variant::{Payoff, Value, Variant, VariantError};
+use cardshark_core::view::{Encoder, Field, KEY_VERSION};
+use cardshark_games::{find, registry, visit_game, RegisteredGame};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
+
+use crate::columns::{facts, Facts};
+
+/// The id of every game, with all its options and their defaults.
+#[pyfunction]
+pub fn games(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
+    let games = PyDict::new(py);
+    for game in registry() {
+        games.set_item(game.id(), values(py, &game.schema().default_variant())?)?;
+    }
+    Ok(games)
+}
+
+/// What is played with these options. The names and the nesting are those of
+/// `GameSpec.to_dict()`, and all of it is plain data.
+#[pyfunction]
+pub fn describe<'py>(
+    py: Python<'py>,
+    game_id: &str,
+    options: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let (game, variant) = choose(game_id, options)?;
+    let (metadata, shown) = (game.metadata(&variant), visit_game(&variant, Show));
+    let bounds = metadata.return_bounds.iter();
+    let bounds = bounds.map(|range| (*range.start(), *range.end()));
+
+    let mut fields = Vec::new();
+    for field in &shown.fields {
+        let about = PyDict::new(py);
+        about.set_item("name", &field.name)?;
+        about.set_item("shape", PyTuple::new(py, &field.shape)?)?;
+        about.set_item("about", &field.about)?;
+        fields.push(about);
+    }
+    let observation = PyDict::new(py);
+    observation.set_item("shape", PyTuple::new(py, &shown.shape)?)?;
+    observation.set_item("version", shown.encoder_version)?;
+    observation.set_item("fields", PyTuple::new(py, fields)?)?;
+
+    let action = PyDict::new(py);
+    action.set_item("num_actions", shown.facts.actions.len())?;
+    action.set_item("version", metadata.action_version)?;
+    action.set_item("names", PyTuple::new(py, &shown.facts.actions)?)?;
+
+    let spec = PyDict::new(py);
+    spec.set_item("game_id", game.id())?;
+    spec.set_item("variant", values(py, &variant)?)?;
+    spec.set_item("deck", metadata.deck)?;
+    spec.set_item("num_seats", metadata.seats)?;
+    spec.set_item("units_per_point", metadata.return_scale)?;
+    spec.set_item(
+        "return_bounds_units",
+        PyTuple::new(py, bounds.collect::<Vec<_>>())?,
+    )?;
+    spec.set_item(
+        "payoff",
+        match metadata.payoff {
+            Payoff::ZeroSum => "zero-sum",
+            _ => unreachable!("every kind of payoff has a word here"),
+        },
+    )?;
+    spec.set_item("observation_spec", observation)?;
+    spec.set_item("action_spec", action)?;
+    spec.set_item("info_state_key_version", KEY_VERSION)?;
+    Ok(spec)
+}
+
+/// The game with this id, and its defaults with these options. All problems are
+/// reported at once, in the words of the game.
+pub fn choose(
+    game_id: &str,
+    options: &Bound<'_, PyDict>,
+) -> PyResult<(&'static RegisteredGame, Variant)> {
+    let game = find(game_id).map_err(|error| PyValueError::new_err(error.to_string()))?;
+    let (mut problems, mut given) = (Vec::new(), Vec::new());
+    for (name, value) in options {
+        let name = name.str()?.to_string();
+        let mut known = game.schema().definition().options.iter();
+        let known = known.find(|option| option.name == name);
+        match (read(&value), known) {
+            (None, Some(option)) => problems.push(format!(
+                "option {name:?} is {}, but must be {}",
+                value.repr()?,
+                option.allowed
+            )),
+            // For an unknown name, the value does not matter.
+            (value, _) => given.push((name, value.unwrap_or(Value::Number(0)))),
+        }
+    }
+    let given: Vec<_> = given.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+    match game.schema().variant(&given) {
+        Ok(variant) if problems.is_empty() => return Ok((game, variant)),
+        Ok(_) => {}
+        Err(error) => problems.extend(error.problems),
+    }
+    let game = game.id();
+    let error = VariantError { game, problems };
+    Err(PyValueError::new_err(error.to_string()))
+}
+
+/// A whole number, or a list or tuple of them. True and False are none.
+fn read(value: &Bound<'_, PyAny>) -> Option<Value> {
+    let number = |value: &Bound<'_, PyAny>| {
+        let is_truth = value.is_instance_of::<PyBool>();
+        value.extract::<i64>().ok().filter(|_| !is_truth)
+    };
+    if let Some(number) = number(value) {
+        return Some(Value::Number(number));
+    }
+    if !(value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>()) {
+        return None;
+    }
+    let numbers = value.try_iter().ok()?.map(|item| number(&item.ok()?));
+    numbers.collect::<Option<_>>().map(Value::Numbers)
+}
+
+fn values<'py>(py: Python<'py>, variant: &Variant) -> PyResult<Bound<'py, PyDict>> {
+    let options = PyDict::new(py);
+    for (name, value) in variant.values() {
+        match value {
+            Value::Number(number) => options.set_item(name, number)?,
+            Value::Numbers(list) => options.set_item(name, PyTuple::new(py, list)?)?,
+            _ => unreachable!("every kind of value has a form in Python"),
+        }
+    }
+    Ok(options)
+}
+
+/// What only the rules and the encoder know.
+struct Shown {
+    facts: Facts,
+    shape: Vec<usize>,
+    fields: Vec<Field>,
+    encoder_version: u32,
+}
+
+struct Show;
+
+impl GameVisitor for Show {
+    type Out = Shown;
+
+    fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Shown {
+        Shown {
+            facts: facts(&game, &encoder),
+            shape: encoder.shape().to_vec(),
+            fields: encoder.fields().to_vec(),
+            encoder_version: encoder.version(),
+        }
+    }
+}
