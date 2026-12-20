@@ -1,11 +1,11 @@
 """Setting up environments. Everything but the options of a game is checked here."""
 
 import secrets
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from cardshark._native import Tables
-from cardshark.env.env import Env
-from cardshark.env.whole import checked
+from cardshark.env.env import Env, VecEnv
+from cardshark.env.whole import checked, whole
 
 ORIGINS = ("training", "evaluation")
 
@@ -27,6 +27,23 @@ def make(game_id, variant=None, seed=None, *, origin="training", first_env=0, fi
     return Env(*_set_up(game_id, 1, variant, seed, origin, first_env, first_game))
 
 
+def make_vec(game_id, num_envs, variant=None, seed=None, *, origin="training", first_env=0,
+             first_game=0) -> VecEnv:
+    """Set up `num_envs` tables that play the same game side by side.
+
+    Unlike Gymnasium, a step is one object and not a tuple, and a finished table shows its next game
+    at once. With twice the tables and equally long rollouts, a learner updates half as often for the
+    same number of games. For an evaluation, pass origin="evaluation". The arguments are those of
+    `make`, but for two:
+
+    seed         One number: table i plays the games of `make(..., seed=seed, first_env=first_env + i)`.
+                 Or a sequence of different ones: table i plays those of `make(..., seed=seed[i])`.
+    first_env    The number of the first table.
+    """
+    num_envs = checked("num_envs", num_envs, 1, 2**32 - 1)
+    return VecEnv(*_set_up(game_id, num_envs, variant, seed, origin, first_env, first_game), num_envs)
+
+
 def _set_up(game_id, tables, variant, seed, origin, first_env, first_game):
     if not isinstance(variant, Mapping | None):
         raise ValueError(f"variant is {variant!r}, but must be a mapping such as "
@@ -34,11 +51,33 @@ def _set_up(game_id, tables, variant, seed, origin, first_env, first_game):
     options = dict(variant or {})
     if origin not in ORIGINS:
         raise ValueError(f'origin is {origin!r}, but must be "training" or "evaluation"')
-    first_env = checked("first_env", first_env, 0, 2**32 - tables)
+    why = f", so that {tables} tables fit" if tables > 1 else ""
+    first_env = checked("first_env", first_env, 0, 2**32 - tables, why)
     first_game = checked("first_game", first_game, 0, 2**48 - 1)
 
     def start(seed):
-        seed = secrets.randbits(64) if seed is None else checked("seed", seed, 0, 2**64 - 1)
-        return seed, Tables(str(game_id), options, tables, [seed], origin, first_env, first_game)
+        seed = secrets.randbits(64) if seed is None else _seed(seed, tables, first_env)
+        seeds = [seed] if isinstance(seed, int) else seed
+        return seed, Tables(str(game_id), options, tables, seeds, origin, first_env, first_game)
 
     return start, seed, origin, first_env, first_game
+
+
+def _seed(seed, tables, first_env):
+    """One number, or a tuple of one for each table."""
+    if whole(seed) is not None or not isinstance(seed, Iterable):
+        return checked("seed", seed, 0, 2**64 - 1)
+    seeds = [checked(f"seed[{i}]", value, 0, 2**64 - 1) for i, value in enumerate(seed)]
+    if len(seeds) == 1:
+        return seeds[0]
+    if len(seeds) != tables:
+        raise ValueError(f"seed has {len(seeds)} numbers, but must have one number, or one for each of "
+                         f"the {tables} tables")
+    if first_env:
+        raise ValueError(f"first_env is {first_env}, but must be 0 if each table has its own seed")
+    first = {}
+    for i, value in enumerate(seeds):
+        if first.setdefault(value, i) != i:
+            raise ValueError(f"seed[{i}] is {value}, but must differ from seed[{first[value]}], or both "
+                             "tables play the same games")
+    return tuple(seeds)

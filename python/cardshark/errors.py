@@ -22,3 +22,7 @@ class IllegalActionError(ValueError):
         legal = f"{', '.join(most)} or {last}" if most else last
         return (f"{which} is {self.action} ({self.name or 'no such action'}), "
                 f"but seat {self.seat} may only choose {legal} now. {rest}")
+
+
+class StaleStepError(RuntimeError):
+    """A key or the words of a step were first read after its tables had moved on."""

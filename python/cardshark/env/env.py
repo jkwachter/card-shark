@@ -1,6 +1,6 @@
 """The environments. The engine plays; nothing here knows a game or a rule."""
 
-from cardshark.env.step import Step
+from cardshark.env.step import Step, VecStep
 from cardshark.env.whole import whole
 from cardshark.errors import IllegalActionError
 
@@ -34,10 +34,8 @@ class _Environment:
 class Env(_Environment):
     """One table. `make` sets it up.
 
-    seed        The seed in use, also if cardshark chose it. Changes with `reset(seed=...)`.
-    origin, first_env, first_game
-                What was given to `make`. With `seed`, they say which games are dealt, so write
-                them down with a result.
+    `seed` is the seed in use, also if cardshark chose it. With `origin`, `first_env` and
+    `first_game`, as given to `make`, it says which games are dealt: write them down with a result.
     """
 
     def reset(self, seed=None) -> Step:
@@ -76,3 +74,47 @@ class Env(_Environment):
         else:
             (key,), (legal,) = self._tables.info_state_key(), self._tables.legal_actions()
         return Step(**row, info_state_key=key, info={"legal_actions": legal})
+
+
+class VecEnv(_Environment):
+    """Tables that play the same game side by side. `make_vec` sets them up.
+
+    `num_envs` is their number. The other fields are those of `Env`.
+    """
+
+    def __init__(self, start, seed, origin, first_env, first_game, num_envs):
+        super().__init__(start, seed, origin, first_env, first_game)
+        self.num_envs = num_envs
+        self._now = []
+
+    def reset(self, seed=None) -> VecStep:
+        """Deal a new game at every table and return the first step.
+
+        Games still running are dropped and never reported, which favours short games in an average.
+        With a seed: start again at game 0 of that seed. This is refused if `first_game` is not 0.
+        """
+        return self._move(self._deal, seed)
+
+    def step(self, actions) -> VecStep:
+        """Carry out one action for each row of the last step, and return what follows.
+
+        Where a game ends, the next one is dealt at once. `actions` are whole numbers: an array, a
+        list, or a PyTorch tensor in main memory. If one of them is illegal, an `IllegalActionError`
+        names it, and no table moves.
+        """
+        if self._waiting:
+            raise RuntimeError(self._waiting)
+        return self._move(self._tables.step, actions)
+
+    def _move(self, call, argument):
+        # The last step loses the tables before they move. After Ctrl-C during the call, it would
+        # otherwise give keys of other games without an error.
+        tables = self._now.copy()
+        self._now.clear()
+        try:
+            step = VecStep(**call(argument))
+        except Exception:  # Nothing moved, or the tables say themselves that they are broken.
+            self._now += tables
+            raise
+        step._now = self._now = [self._tables]
+        return step
