@@ -190,7 +190,7 @@ fn late_draws_follow_the_text() {
 
 #[test]
 fn the_worked_example_in_the_text_is_right() {
-    let text = include_str!("../src/rng/CONTRACT.md");
+    let text = include_str!("../../src/rng/CONTRACT.md");
     let key = by_the_text::shuffle_key((1 << 32) + 7, 1, 3, 21, 1);
     let words = key.map(|word| format!("{word:08x}"));
     let lines = format!(

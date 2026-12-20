@@ -3,7 +3,7 @@
 use cardshark_core::cards::{Deck, Label};
 use cardshark_games::decks::french_52;
 
-use crate::checks::{check_deck, Expected};
+use super::checks::{check_deck, Expected};
 
 /// The French deck, taken over card by card, and two jokers with one picture.
 #[test]

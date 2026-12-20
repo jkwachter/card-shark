@@ -5,9 +5,9 @@ use cardshark_core::game::{legal_actions, Game, Mask, Place, Seat};
 use cardshark_core::view::{CardsSeen, EventKind, SeatView, Viewer};
 use serde_json::Value;
 
-use crate::bridge::{self, Bridge};
-use crate::hearts::{self, Hearts};
-use crate::{act, deal, view_of};
+use super::bridge::{self, Bridge};
+use super::hearts::{self, Hearts};
+use super::{act, deal, view_of};
 
 /// What the comparison of two situations looks at.
 #[derive(Debug, PartialEq)]

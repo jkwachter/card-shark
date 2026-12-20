@@ -10,8 +10,8 @@ use cardshark_core::cards::CardType;
 use cardshark_core::game::{legal_actions, Action, Actor, Game, Mask, Node, Place, Seat};
 use cardshark_core::view::{CardsSeen, EventKind, SeatView, Viewer};
 
-use crate::fools_tricks::{FoolsTricks, Mistake, State, PASS, PLAY};
-use crate::view_of;
+use super::fools_tricks::{FoolsTricks, Mistake, State, PASS, PLAY};
+use super::view_of;
 
 struct Scene {
     shows: &'static str,

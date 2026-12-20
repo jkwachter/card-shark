@@ -16,6 +16,11 @@ rust-version = "1.100.1"
 # Users install cardshark with pip. The crates are not published on crates.io.
 publish = false
 
+[profile.test]
+# Debug tests walk through whole games, and without any optimization that takes
+# most of their time. Overflow checks and debug assertions stay on.
+opt-level = 1
+
 [profile.release]
 # A sum that does not fit must stop the program in both builds. Without this,
 # the release build would go on with a wrong number.

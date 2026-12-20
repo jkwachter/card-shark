@@ -11,11 +11,11 @@ use cardshark_core::game::{
 };
 use cardshark_core::view::{SeatView, Viewer};
 
-use crate::bridge::{Bridge, BID, PASS};
-use crate::expected::{case, data, hearts, Parts};
-use crate::fools_tricks::FoolsTricks;
-use crate::hearts::Hearts;
-use crate::{act, numbers, view_of};
+use super::bridge::{Bridge, BID, PASS};
+use super::expected::{case, data, hearts, Parts};
+use super::fools_tricks::FoolsTricks;
+use super::hearts::Hearts;
+use super::{act, numbers, view_of};
 
 thread_local!(static ALLOCATIONS: Cell<usize> = const { Cell::new(0) });
 
@@ -141,7 +141,7 @@ fn a_finished_game_can_be_played_again_from_its_moves() {
 fn each_outcome_is_drawn_as_often_as_its_weight_says() {
     let game = FoolsTricks::new(None);
     let mut state = game.start(&[]).unwrap();
-    crate::deal(&game, &mut state, [0, 1, 5]);
+    super::deal(&game, &mut state, [0, 1, 5]);
     let mut weights = Vec::new();
     game.outcomes(&state, |card, weight| weights.push((card, weight)));
     assert!(weights.iter().any(|entry| entry.1 != weights[0].1));

@@ -5,7 +5,7 @@
 
 mod checks;
 mod foreign;
-mod invented;
+pub mod invented;
 mod look_alikes;
 mod shipped;
 mod versions;

@@ -6,10 +6,10 @@ use cardshark_core::game::{apply_checked, Action, Actor, Game, Place, Seat};
 use cardshark_core::view::{SeatView, Viewer};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use crate::bridge::Bridge;
-use crate::fools_tricks::{FoolsTricks, Mistake};
-use crate::hearts::Hearts;
-use crate::{deal, numbers, view_of};
+use super::bridge::Bridge;
+use super::fools_tricks::{FoolsTricks, Mistake};
+use super::hearts::Hearts;
+use super::{deal, numbers, view_of};
 
 #[test]
 fn sound_games_pass_every_check() {

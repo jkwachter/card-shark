@@ -35,6 +35,12 @@ STEPS = [
     ("tests, debug", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast"]),
     ("tests, release", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--release"]),
 ]
+# These tests show that a wrong number stops the build. Without its checks a
+# debug build would leave the second one out, and Cargo would not say so.
+SAFE_BUILD = {
+    "tests, debug": ["a_sum_that_does_not_fit_stops_every_build", "debug_assertions_stop_the_debug_build"],
+    "tests, release": ["a_sum_that_does_not_fit_stops_every_build"],
+}
 HINTS = {
     "format": "Run: cargo fmt --all",
     "tests, release": "The debug tests passed, so the two builds behave differently.",
@@ -98,6 +104,8 @@ def check_here(place: str) -> int:
                     badly_formatted = name == "format" and not re.search(r"^error", done.stdout, re.M)
                     cause = HINTS["format"] if badly_formatted else first_complaint(done.stdout)
                 return failed(name, cause, done.stdout)
+            if missing := [test for test in SAFE_BUILD.get(name, []) if f"safe_build::{test} - should panic ... ok" not in done.stdout]:
+                return failed(name, f"{', '.join(missing)} did not run. Either the build has no overflow checks or debug assertions, or the test is gone.")
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"

@@ -16,7 +16,8 @@ GAMES = 'cardshark-games = { path = "../cardshark-games" }'
 CHECKED = "[profile.release]\noverflow-checks = true\n"
 
 
-def check(crates: dict[str, str], lock: str = "", workspace: str = "", profile: str = CHECKED, config: str = "") -> list[str]:
+def check(crates: dict[str, str], lock: str = "", workspace: str = "", profile: str = CHECKED, config: str = "",
+          files: dict[str, str] | None = None) -> list[str]:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         (root / "Cargo.toml").write_text(f'[workspace]\nmembers = ["crates/*"]\n{workspace}\n{profile}')
@@ -27,6 +28,9 @@ def check(crates: dict[str, str], lock: str = "", workspace: str = "", profile: 
         for name, tables in crates.items():
             (root / "crates" / name).mkdir(parents=True)
             (root / "crates" / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\n{tables}')
+        for name, text in (files or {}).items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
         return problems(root)
 
 
@@ -93,13 +97,35 @@ class CrateRules(unittest.TestCase):
         self.refused("[dev_dependencies]", crates={"cardshark-core": f"[dev_dependencies]\n{GAMES}"})
         self.refused("[build_dependencies]", crates={"cardshark-batch": f"[target.'cfg(windows)'.build_dependencies]\n{GAMES}"})
 
-    def test_overflow_checks_cannot_be_switched_off(self):
+    def test_the_checks_of_a_build_cannot_be_switched_off(self):
         self.refused("must set overflow-checks", crates={}, profile="")
         self.refused("must set overflow-checks", crates={}, profile="[profile.release]\noverflow-checks = false")
         for place in ("profile.release.package.cardshark-core", 'profile.release.package."*"', "profile.release.build-override", "profile.dev", "profile.bench"):
             with self.subTest(place):
                 self.refused("switches overflow-checks off", crates={}, profile=f"{CHECKED}[{place}]\noverflow-checks = false")
+        for place in ("profile.dev", "profile.test", "profile.test.package.cardshark-core"):
+            with self.subTest(place):
+                self.refused("switches debug-assertions off", crates={}, profile=f"{CHECKED}[{place}]\ndebug-assertions = false")
         self.refused(".cargo/config.toml", crates={}, config='[build]\nrustflags = ["-C", "overflow-checks=off"]')
+
+    def test_a_file_that_nobody_builds(self):
+        files = {
+            "crates/cardshark-core/src/lib.rs": "mod game;\n// mod old;\n",
+            "crates/cardshark-core/src/game.rs": "#[cfg(test)]\nmod tests;\n",
+            "crates/cardshark-core/src/game/tests.rs": "",
+            "crates/cardshark-core/tests/alone.rs": "",
+            "crates/cardshark-core/tests/all/main.rs": 'mod cards;\n#[path = "../decks/mod.rs"]\npub mod decks;\n',
+            "crates/cardshark-core/tests/all/cards.rs": "",
+            "crates/cardshark-core/tests/decks/mod.rs": "mod foreign;\n",
+            "crates/cardshark-core/tests/decks/foreign.rs": "",
+            "tests/profile/main.rs": "mod plan;\n",
+            "tests/profile/plan.rs": "",
+        }
+        crate = {"cardshark-core": '[[test]]\nname = "profile"\npath = "../../tests/profile/main.rs"\n'}
+        self.assertEqual([], check(crate, files=files))
+        for place in ("crates/cardshark-core/src/old.rs", "crates/cardshark-core/tests/all/new.rs", "crates/cardshark-core/tests/decks/new.rs", "tests/new.rs"):
+            with self.subTest(place):
+                self.refused(place, "belongs to no program", crates=crate, files={**files, place: ""})
 
     def test_an_invalid_manifest_is_named(self):
         self.refused("cardshark-core", "Cargo.toml", "not valid", crates={"cardshark-core": "[dependencies"})

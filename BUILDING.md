@@ -15,16 +15,16 @@ Run all commands in the top folder of the repository.
 python ci/check.py
 ```
 
-This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, and the tests in the debug and the release build. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
 
 `PASSED` means no more than this list says. These things stay green:
 
 - **Code for the other system.** The container does not compile Windows-only code, and Windows does not compile Linux-only code. This is why a review needs `--both`.
 - **Code behind a Cargo feature,** even if it does not compile. There is no feature yet.
-- **A `.rs` file that no `mod` line names,** with its tests.
+- **A file whose `mod` line is switched off** by `cfg` or stands in a block comment, with its tests.
 - **An example that panics** when somebody runs it. Examples are only compiled.
 - **A cast in code that exists only in release builds.** Lint looks at the debug build.
-- **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its file.
+- **An ignored test,** which is counted in the output, and a test that calls `exit(0)`, which silently ends all tests of its program.
 - **A doctest whose own code behaves differently in release.** It is always built with debug assertions.
 - **A broken link in the documentation.**
 - **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
@@ -34,6 +34,16 @@ This runs every check in the official container and stops at the first failure, 
 An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
 
 `--native` needs Python 3.11 or newer and exactly the Rust version of the container.
+
+## Where does a test go?
+
+In `tests/all/main.rs` of its crate, with a `mod` line for its file; for `cardshark-batch`, in `tests/engine/main.rs`. Cargo would also accept a new program beside it, but the release build optimizes every program as a whole, which takes each check several seconds. The check is red if a file has no `mod` line. A program has only one allocator: a test that replaces it does so for all others in its program, and must count for each thread.
+
+```
+cargo test -p cardshark-games --test all decks::
+```
+
+Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
 
 ## How fast is it?
 

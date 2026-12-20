@@ -91,7 +91,7 @@ fn check_attributes(deck: &Deck, expected: &Expected) {
     assert_eq!(deck.attribute_named("no such attribute"), None);
 }
 
-/// Shown by `cargo test -p cardshark-games --test decks -- --nocapture`.
+/// Shown by `cargo test -p cardshark-games --test all decks:: -- --nocapture`.
 fn print_faces(deck: &Deck) {
     let mut lines = format!("{}, version {}\n", deck.id(), deck.version());
     for card in deck.card_types() {

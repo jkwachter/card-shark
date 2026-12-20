@@ -1,4 +1,4 @@
-"""Rules for the manifests: which crates may depend on what, and no build without overflow checks.
+"""Rules for the crates: which may depend on what, no build without its checks, and no file that nobody builds.
 
 Cargo accepts any dependency. Without this check, a wrong one would surface
 only when somebody wants the engine without Python, or a tenth game. Nothing is
@@ -56,8 +56,8 @@ def read(file: Path) -> dict:
         raise ValueError(f"{file} is not valid: {error}") from error
 
 
-def overflow_unchecked(root: Path, manifest: dict) -> list[str]:
-    """Every place that lets a build go on with a number that does not fit.
+def unchecked(root: Path, manifest: dict) -> list[str]:
+    """Every place that lets a build go on with a number that does not fit, or a debug build without its assertions.
 
     Read here and not tested in Rust, because a profile can exempt one crate and
     a test in another crate would not notice.
@@ -70,14 +70,42 @@ def overflow_unchecked(root: Path, manifest: dict) -> list[str]:
         for key, value in table.items():
             if isinstance(value, dict):
                 walk(value, f"{path}.{key}")
-            elif key == "overflow-checks" and value is not True and path != "profile.release":
-                found.append(f"Cargo.toml switches overflow-checks off in [{path}]. They must stay on in every build.")
+            elif key in ("overflow-checks", "debug-assertions") and value is not True and path != "profile.release":
+                found.append(f"Cargo.toml switches {key} off in [{path}]. They must stay on.")
 
     walk(manifest.get("profile", {}), "profile")
     for file in (root / ".cargo/config.toml", root / ".cargo/config"):
-        if file.exists() and "overflow-checks" in file.read_text(encoding="utf-8"):
-            found.append(f".cargo/{file.name} mentions overflow-checks. Only Cargo.toml may set them.")
+        for key in ("overflow-checks", "debug-assertions"):
+            if file.exists() and key in file.read_text(encoding="utf-8"):
+                found.append(f".cargo/{file.name} mentions {key}. Only Cargo.toml may set them.")
     return found
+
+
+def left_out(root: Path, folders: list[Path], manifests: list[dict]) -> list[str]:
+    """Rust files that belong to no program or library. Cargo ignores them quietly, with the tests in them.
+
+    It reads the `mod` lines as text. So it also accepts one that `cfg` switches
+    off or that stands in a block comment.
+    """
+    files = {file.resolve() for folder in [*folders, root / "tests"] for file in folder.rglob("*.rs")}
+    todo = []
+    for folder, manifest in zip(folders, manifests):
+        starts = ["build.rs", "src/lib.rs", "src/main.rs", *(f"{kind}/{name}" for kind in ("src/bin", "tests", "examples", "benches") for name in ("*.rs", "*/main.rs"))]
+        todo += [file for start in starts for file in folder.glob(start)]
+        todo += [folder / target["path"] for kind in ("test", "example", "bench", "bin") for target in manifest.get(kind, []) if "path" in target]
+        todo += [folder / manifest["lib"]["path"]] if "path" in manifest.get("lib", {}) else []
+    todo = [(file.resolve(), file.parent.resolve()) for file in todo]
+    while todo:
+        file, below = todo.pop()  # `mod x;` in this file means x.rs or x/mod.rs in the folder `below`
+        if file not in files:
+            continue
+        files.remove(file)
+        for path, name in re.findall(r'^[ \t]*(?:#\[path = "(.+?)"\]\s*)?(?:#\[.*\]\s*)*(?:pub(?:\(.+?\))? )?mod (\w+);', file.read_text(encoding="utf-8"), re.M):
+            if path:
+                todo.append(((file.parent / path).resolve(), (file.parent / path).resolve().parent))
+            else:
+                todo += [(below / f"{name}.rs", below / name), (below / name / "mod.rs", below / name)]
+    return [f"{file.relative_to(root.resolve()).as_posix()} belongs to no program, so nothing in it runs. Add its `mod` line, for a test in main.rs of the tests." for file in sorted(files)]
 
 
 def problems(root: Path) -> list[str]:
@@ -96,11 +124,11 @@ def _problems(root: Path) -> list[str]:
     for package in lock.get("package", []):
         edges.setdefault(package["name"], set()).update(d.split()[0] for d in package.get("dependencies", []))
 
-    found = overflow_unchecked(root, top)
+    found = unchecked(root, top)
     # A package without a source is code in this repository, even if no list names its folder.
     ours = {package["name"] for package in lock.get("package", []) if "source" not in package}
-    for manifest_path in sorted(p for member in workspace["members"] for p in root.glob(f"{member}/Cargo.toml")):
-        manifest = read(manifest_path)
+    manifests = {path: read(path) for path in sorted(p for member in workspace["members"] for p in root.glob(f"{member}/Cargo.toml"))}
+    for manifest_path, manifest in manifests.items():
         crate = manifest.get("package", {}).get("name")
         if crate is None:
             raise ValueError(f"{manifest_path} has no name in [package].")
@@ -123,5 +151,6 @@ def _problems(root: Path) -> list[str]:
             path = path_to_python(crate, edges)
             if path:
                 found.append(f"{' -> '.join(path)}: the engine must build without Python. Only cardshark-py may use it.")
+    found += left_out(root, [path.parent for path in manifests], list(manifests.values()))
     found += [f"{crate} is new. Add it to ALLOWED in ci/crate_rules.py, with what it may depend on." for crate in sorted(ours - ALLOWED.keys())]
     return found

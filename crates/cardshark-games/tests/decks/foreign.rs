@@ -6,7 +6,7 @@
 
 use cardshark_core::cards::{Deck, Label, Value};
 
-use crate::checks::{check_deck, Expected};
+use super::checks::{check_deck, Expected};
 
 type Texts<'a> = [(&'a str, &'a str, &'a str)];
 

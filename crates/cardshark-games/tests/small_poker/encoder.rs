@@ -7,7 +7,7 @@ use cardshark_core::variant::Schema;
 use cardshark_core::view::{Encoder, Field, Knowledge, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, SmallPoker, SmallPokerEncoder};
 
-use crate::{game, numbers, play, view, walk, Step};
+use super::{game, numbers, play, view, walk, Step};
 
 const VIEWERS: usize = 3;
 
