@@ -118,7 +118,8 @@ impl Knowledge {
         })
     }
 
-    /// Public numbers that follow from the events, for convenience.
+    /// The numbers that the game computed from everything else here, see
+    /// [`Game::facts`]. Empty while it computes them.
     pub fn facts(&self) -> &[i64] {
         &self.facts
     }

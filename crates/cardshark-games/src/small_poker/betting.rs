@@ -33,6 +33,17 @@ impl Move {
             Move::Raise => "raise",
         }
     }
+
+    /// Whether the rules allow it: is there something to call, and may the bet
+    /// still rise in this round?
+    pub fn allowed(self, to_call: bool, may_raise: bool) -> bool {
+        match self {
+            Move::Fold | Move::Call => to_call,
+            Move::Check => !to_call,
+            Move::Bet => !to_call && may_raise,
+            Move::Raise => to_call && may_raise,
+        }
+    }
 }
 
 /// What the moves so far add up to. Everybody at the table knows it, so the
@@ -67,17 +78,19 @@ impl Betting {
         }
     }
 
+    /// How many bets and raises are still allowed in this round. 0 once the
+    /// betting is over.
+    pub fn raises_left(&self, stakes: &Stakes) -> i64 {
+        if self.over {
+            return 0;
+        }
+        stakes.rounds[self.round].cap - self.raises
+    }
+
     /// Whether this move is legal for the seat to act.
     pub fn allows(&self, made: Move, stakes: &Stakes) -> bool {
         let to_call = self.paid[0] != self.paid[1];
-        let may_raise = self.raises < stakes.rounds[self.round].cap;
-        !self.over
-            && match made {
-                Move::Fold | Move::Call => to_call,
-                Move::Check => !to_call,
-                Move::Bet => !to_call && may_raise,
-                Move::Raise => to_call && may_raise,
-            }
+        !self.over && made.allowed(to_call, self.raises_left(stakes) > 0)
     }
 
     /// Carries out a legal move.

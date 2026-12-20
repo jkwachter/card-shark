@@ -19,7 +19,7 @@
 
 use cardshark_core::cards::{Attribute, CardType, Deck, Value};
 use cardshark_core::game::*;
-use cardshark_core::view::{EventHead, EventKind, SeatView, ViewWriter, Viewer};
+use cardshark_core::view::{Event, EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 
 use crate::invented::invented_deck;
 
@@ -46,8 +46,8 @@ pub enum Mistake {
     // Slips that can happen in any game.
     /// Tells the view that the cards of a hand came one after the other.
     WaveForEachCard,
-    /// Shows the first card that was dealt as a public number.
-    FirstCardInFact,
+    /// Names the first card that was dealt as the action of an event.
+    FirstCardInAction,
     /// Shows only one of two equal cards to their owner.
     HandShownAsSet,
     StockNeverShrinks,
@@ -396,11 +396,11 @@ impl Game for FoolsTricks {
             };
             out.event(head, [card], 0);
         }
-        let mut facts = state.tricks;
-        if let (true, Some(first)) = (self.has(Mistake::FirstCardInFact), dealt.first()) {
-            facts[0] = i64::try_from(first.index()).unwrap();
+        if self.has(Mistake::FirstCardInAction) {
+            let action = dealt.first().copied().map(Action::card);
+            let head = EventHead::new(PLAY);
+            out.event(EventHead { action, ..head }, [], 0);
         }
-        facts.into_iter().for_each(|tricks| out.fact(tricks));
         if let (Viewer::Seat(seat), Node::Decision(_), true) =
             (viewer, self.node(state), state.passing())
         {
@@ -410,6 +410,18 @@ impl Game for FoolsTricks {
                 to_choose => out.picks(picks, to_choose),
             }
         }
+    }
+
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
+        let plays = known.events().filter(|event| event.head.kind == PLAY);
+        let play = |event: Event<'_>| Some((event.head.decided_by?, *event.cards.shown.first()?));
+        let plays: Vec<_> = plays.filter_map(play).collect();
+        let mut tricks = [0; SEATS];
+        for trick in plays.as_chunks::<SEATS>().0 {
+            let turned = known.place(Place::new(TURNED)).shown[0];
+            tricks[self.winner(trick, turned).index()] += 1;
+        }
+        out.extend(tricks);
     }
 
     fn mask(&self, view: &SeatView, out: &mut Mask) {

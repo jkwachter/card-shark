@@ -6,11 +6,12 @@ use std::collections::HashMap;
 use cardshark_core::cards::Deck;
 use cardshark_core::game::*;
 use cardshark_core::variant::Schema;
-use cardshark_core::view::{CardsSeen, Event, EventKind, SeatView, ViewWriter, Viewer};
+use cardshark_core::view::{CardsSeen, Event, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, SmallPoker, State};
 
 use crate::{game, numbers, play, view, walk, Step};
 
+const STOCK: usize = 2;
 const BOARD: usize = 3;
 
 /// All that happened, as the viewer may know it, worked out from the actions
@@ -131,20 +132,21 @@ fn every_viewer_sees_what_it_should() {
         let expected = [
             format!("{hands}|? ? ?|Qs"),
             format!("{dealt}|{moves}"),
-            "[7, 3]".into(),
+            "[7, 3, 1]".into(),
         ];
         assert_eq!(in_words(&game, late, viewer), expected);
 
         // A folded hand stays hidden.
         let mut folded = expected.clone();
         folded[1] += "|1 fold";
+        folded[2] = "[7, 3, 0]".into();
         assert_eq!(in_words(&game, &format!("{late} fold"), viewer), folded);
 
         // At the showdown, everybody sees both hands.
         let shown = [
             "Kh|Js|? ? ?|Qs".into(),
             expected[1].clone() + "|1 call|0=Kh|1=Js",
-            "[7, 7]".into(),
+            "[7, 7, 0]".into(),
         ];
         assert_eq!(in_words(&game, &format!("{late} call"), viewer), shown);
     }
@@ -165,7 +167,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[0],
             "Q|?|?",
             "0=Q|1=?|0 check|1 bet",
-            "[1, 2]",
+            "[1, 2, 0]",
         ),
         (
             &kuhn,
@@ -173,7 +175,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[1],
             "?|K|?",
             "0=?|1=K|0 check|1 bet",
-            "[1, 2]",
+            "[1, 2, 0]",
         ),
         (
             &kuhn,
@@ -181,7 +183,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             public,
             "?|?|?",
             "0=?|1=?|0 check|1 bet",
-            "[1, 2]",
+            "[1, 2, 0]",
         ),
         // A call pays as much as the other seat, and both show their cards.
         (
@@ -190,7 +192,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[0],
             "Q|K|?",
             "0=Q|1=?|0 check|1 bet|0 call|0=Q|1=K",
-            "[2, 2]",
+            "[2, 2, 0]",
         ),
         (
             &kuhn,
@@ -198,7 +200,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[1],
             "Q|K|?",
             "0=?|1=K|0 check|1 bet|0 call|0=Q|1=K",
-            "[2, 2]",
+            "[2, 2, 0]",
         ),
         (
             &kuhn,
@@ -206,7 +208,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             public,
             "Q|K|?",
             "0=?|1=?|0 check|1 bet|0 call|0=Q|1=K",
-            "[2, 2]",
+            "[2, 2, 0]",
         ),
         // Leduc, first round: the ante is 1, and the bet of seat 0 adds 2. No
         // card lies open yet.
@@ -216,7 +218,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[0],
             "Qh|?|? ? ? ?|",
             "0=Qh|1=?|0 bet",
-            "[3, 1]",
+            "[3, 1, 1]",
         ),
         (
             &leduc,
@@ -224,7 +226,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             seats[1],
             "?|Ks|? ? ? ?|",
             "0=?|1=Ks|0 bet",
-            "[3, 1]",
+            "[3, 1, 1]",
         ),
         (
             &leduc,
@@ -232,7 +234,7 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
             public,
             "?|?|? ? ? ?|",
             "0=?|1=?|0 bet",
-            "[3, 1]",
+            "[3, 1, 1]",
         ),
     ] {
         let expected = [places, events, paid];
@@ -242,8 +244,8 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
 
 enum Fault {
     None,
-    /// Adds a public number that is made from the state.
-    Leak(fn(&SmallPoker, &State) -> i64),
+    /// Adds a number that is made from the state to the size of the stock.
+    Leak(fn(&SmallPoker, &State) -> usize),
     /// The open card lies on the table, but no event reports it.
     BoardNotReported,
 }
@@ -251,18 +253,13 @@ enum Fault {
 /// The real game with a fault in its view. It copies the view of the real one.
 struct Spoiled {
     real: SmallPoker,
-    names: Names,
     fault: Fault,
 }
 
 impl Spoiled {
     fn new(schema: &Schema, fault: Fault) -> Spoiled {
         let real = game(schema);
-        let mut names = real.names().clone();
-        if matches!(fault, Fault::Leak(_)) {
-            names.facts.push("leak".into());
-        }
-        Spoiled { real, names, fault }
+        Spoiled { real, fault }
     }
 }
 
@@ -280,7 +277,7 @@ impl Game for Spoiled {
         self.real.action_count()
     }
     fn names(&self) -> &Names {
-        &self.names
+        self.real.names()
     }
     fn start(&self, carried: &[i64]) -> Result<State, CarriedInError> {
         self.real.start(carried)
@@ -300,6 +297,9 @@ impl Game for Spoiled {
     fn returns(&self, state: &State, out: &mut [i64]) {
         self.real.returns(state, out);
     }
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
+        self.real.facts(known, out);
+    }
     fn mask(&self, view: &SeatView, out: &mut Mask) {
         self.real.mask(view, out);
     }
@@ -311,7 +311,12 @@ impl Game for Spoiled {
         let real = view(&self.real, state, viewer);
         let known = real.knowledge();
         for (i, cards) in known.places().enumerate() {
-            out.place(Place::new(i), cards.shown.iter().copied(), cards.hidden);
+            let more = match self.fault {
+                Fault::Leak(leak) if i == STOCK => leak(&self.real, state),
+                _ => 0,
+            };
+            let shown = cards.shown.iter().copied();
+            out.place(Place::new(i), shown, cards.hidden + more);
         }
         for event in known.events() {
             let (shown, hidden) = (event.cards.shown.iter().copied(), event.cards.hidden);
@@ -324,10 +329,6 @@ impl Game for Spoiled {
                 }
                 _ => out.event(event.head, shown, hidden),
             }
-        }
-        known.facts().iter().for_each(|&fact| out.fact(fact));
-        if let Fault::Leak(leak) = self.fault {
-            out.fact(leak(&self.real, state));
         }
     }
 }
@@ -342,11 +343,11 @@ fn rank(game: &SmallPoker, state: &State, place: usize) -> Option<usize> {
 
 #[test]
 fn a_planted_leak_is_found() {
-    let hand: fn(&SmallPoker, &State) -> i64 =
-        |game, state| rank(game, state, 1).map_or(-1, |rank| i64::try_from(rank).unwrap());
-    let pair: fn(&SmallPoker, &State) -> i64 = |game, state| {
+    let hand: fn(&SmallPoker, &State) -> usize =
+        |game, state| rank(game, state, 1).map_or(0, |rank| rank + 1);
+    let pair: fn(&SmallPoker, &State) -> usize = |game, state| {
         let board = rank(game, state, BOARD);
-        i64::from(board.is_some() && board == rank(game, state, 1))
+        usize::from(board.is_some() && board == rank(game, state, 1))
     };
     for (schema, leak) in [(kuhn(), hand), (leduc(), hand), (leduc(), pair)] {
         // Without a fault, the copy is as good as the real game.

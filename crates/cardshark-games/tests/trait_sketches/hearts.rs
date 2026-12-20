@@ -2,7 +2,7 @@
 
 use cardshark_core::cards::{CardType, Deck};
 use cardshark_core::game::*;
-use cardshark_core::view::{EventHead, EventKind, SeatView, ViewWriter, Viewer};
+use cardshark_core::view::{EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 use cardshark_games::decks::french_52;
 
 use crate::bits;
@@ -289,7 +289,6 @@ impl Game for Hearts {
             };
             out.event(head, [self.cards[usize::from(card)]], 0);
         }
-        out.fact(i64::from(state.plays().iter().any(|play| play.1 % 4 == 2)));
         if let (true, Viewer::Seat(seat)) = (state.passing, viewer) {
             let picked = state.picked[seat.index()];
             match count(picked) {
@@ -298,6 +297,11 @@ impl Game for Hearts {
                 _ => {}
             }
         }
+    }
+
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
+        let mut played = known.place(Place::new(PLAYED)).shown.iter();
+        out.push(i64::from(played.any(|card| card.index() % 4 == 2)));
     }
 
     fn mask(&self, view: &SeatView, out: &mut Mask) {
