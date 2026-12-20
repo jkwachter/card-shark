@@ -21,6 +21,13 @@ TABLES, SEED = 250, 7
 RANGE = (-0.096, -0.060)  # for the first player's average, calculated before the first run
 
 
+def result(chips):
+    """What a seat won or lost, in words."""
+    if chips == 0:
+        return "gets its chips back"
+    return f"{'wins' if chips > 0 else 'loses'} {abs(chips):g} chip{'s' * (abs(chips) != 1)}"
+
+
 def choose(rng, mask):
     """One legal action for each row, each equally likely."""
     pick = (rng.random(len(mask)) * mask.sum(axis=1)).astype(np.int64)
@@ -54,7 +61,7 @@ def in_words(env, rng):
         step = env.step(action)
     for seat in range(spec.num_seats):
         print(f"  seat {seat} had {cards(spec, step.final_observation[seat], 'own card')} "
-              f"and wins {step.rewards[seat]:+g} chips")
+              f"and {result(step.rewards[seat])}")
 
 
 def illegal():

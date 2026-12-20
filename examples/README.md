@@ -2,7 +2,7 @@
 
 `demo.py` shows what cardshark can do so far, on Windows: Kuhn and Leduc poker, played from Python at many tables at once. There is no release yet, so you build the install file yourself.
 
-You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3.11, uv and maturin. Run every command in PowerShell or the Command Prompt, in the top folder of the repository.
+You need what [BUILDING.md](../BUILDING.md#what-you-need) lists under "What you need" for the Windows file: Python 3.11, Rust, maturin and uv. Run every command in PowerShell or the Command Prompt, in the top folder of the repository.
 
 1. **Make the install file.** This takes a few minutes:
 
@@ -10,7 +10,7 @@ You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3
    python ci/wheel.py --native
    ```
 
-   The last line names the file, such as `dist/cardshark-0.1.0-cp311-abi3-win_amd64.whl`.
+   The last line names the file, such as `dist/cardshark-0.1.0-cp311-abi3-win_amd64.whl`. One test is skipped on Windows, because it needs Linux.
 
 2. **Install it into an empty environment:**
 
@@ -29,7 +29,11 @@ You need what [BUILDING.md](../BUILDING.md) lists under "Windows", with Python 3
 
 ## What you should see
 
-- **Three hands in words:** two of Leduc and one of Kuhn with three players. Each line names the seat, its card and its move; the end names each seat's card and what it won.
+- **Three hands in words:** two of Leduc and one of Kuhn with three players. Each line names the seat, its card and its move; the end names each seat's card and its result. To check them:
+  - every player pays 1 chip before the cards are dealt, and the result counts only what the others put in;
+  - Leduc has six cards, J, Q and K twice each. A bet or raise is 2 chips in the first round and 4 in the second, at most two per round. Then one open card is shown. A card that pairs it wins, otherwise the higher card; equal ranks share the chips, so both get theirs back;
+  - Kuhn with three players has the cards J, Q, K and A, and one bet of 1 chip. The highest card still in wins.
+  - Whoever folds loses what it put in.
 - **An illegal move refused:** `action is 0 (fold), but seat 0 may only choose 1 (check) or 3 (bet) now. The game has not moved`. Then the hand goes on.
 - **An array kept while 500,000 more rows were played: unchanged.** Cardshark never changes an array you hold.
 - **A million hands of Leduc,** at 250 tables with 4,000 hands each, where every seat chooses evenly among its legal moves:
