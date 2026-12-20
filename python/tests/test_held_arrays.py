@@ -15,7 +15,7 @@ import pytest
 from cardshark._native import Tables
 from cardshark.errors import BuffersExhausted, IllegalActionError
 
-COLUMNS = list(Tables("leduc", 1, [7], "training", 0, 0).observe())
+COLUMNS = list(Tables("leduc", {}, 1, [7], "training", 0, 0).observe())
 HOLDERS = {
     "array": lambda array: array,
     "slice": lambda array: array[2:],
@@ -34,7 +34,7 @@ def without_copy(array):
 
 
 def leduc(tables=8):
-    return Tables("leduc", tables, [7], "training", 0, 0)
+    return Tables("leduc", {}, tables, [7], "training", 0, 0)
 
 
 def move(tables):
@@ -264,8 +264,8 @@ def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
     with pytest.warns(UserWarning) as warned:
         held += [tables.observe() for _ in range(3)]
     assert [str(one.message) for one in warned] == [
-        "you still hold arrays of 4 earlier steps. They stay valid but use 129 MB, and with 7 whole steps "
-        "the memory is full. To save memory, keep only the fields you need, not the whole step"
+        "you still hold arrays of 4 earlier steps. They stay valid but use 129 MB. To save memory, "
+        "keep only the fields you need, not the whole step"
     ]
     actions = tables.random_actions()
     for call in (tables.observe, tables.deal_again, lambda: tables.step(actions)):

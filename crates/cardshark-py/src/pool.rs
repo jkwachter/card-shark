@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use super::columns::{system_gives, Memory, LEAST_STEPS};
+use super::columns::{Memory, LEAST_STEPS};
 
 /// So much may be held and free together, or the arrays of a few steps if those
 /// are more.
@@ -17,7 +17,8 @@ const USUAL_LIMIT: usize = 256_000_000;
 pub struct Pool {
     /// Bytes of each column.
     sizes: Vec<usize>,
-    limit: usize,
+    /// So many bytes may be held and free together.
+    pub limit: usize,
     shelves: Mutex<Shelves>,
 }
 
@@ -34,10 +35,6 @@ pub struct Held {
     pub bytes: usize,
     /// The column that uses the most memory.
     pub largest: usize,
-    /// So many bytes may be held.
-    pub limit: usize,
-    /// So many steps may be held with all their columns.
-    pub whole_steps: usize,
 }
 
 /// Why there is no memory for another step.
@@ -94,12 +91,9 @@ impl Pool {
                     return Err(Full::Limit(held));
                 }
             }
-            if !system_gives(new as u128) {
-                return Err(Full::System(new));
-            }
             for (&size, free) in self.sizes.iter().zip(&mut shelves.free) {
                 if free.is_empty() {
-                    free.push(Memory::new(size).ok_or(Full::System(size))?);
+                    free.push(Memory::new(size).ok_or(Full::System(new))?);
                 }
             }
         }
@@ -119,8 +113,6 @@ impl Pool {
             steps: shelves.held.iter().copied().max().unwrap_or(0),
             largest: (0..bytes.len()).max_by_key(|&at| bytes[at]).unwrap_or(0),
             bytes: bytes.iter().sum(),
-            limit: self.limit,
-            whole_steps: self.limit / self.sizes.iter().sum::<usize>(),
         }
     }
 

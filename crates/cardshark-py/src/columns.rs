@@ -210,34 +210,14 @@ fn whole(number: impl TryInto<i64>) -> i64 {
     number.expect("tables and games are numbered far below 2^63")
 }
 
-/// Whether the system has so many bytes. Linux may promise more than there are and
-/// then end the program, so the promise alone does not count there.
-pub fn system_gives(bytes: u128) -> bool {
-    let free = [linux_has_free(), container_has_free()];
-    free.into_iter().flatten().all(|free| bytes < free)
-        && usize::try_from(bytes)
-            .is_ok_and(|bytes| Vec::<u8>::new().try_reserve_exact(bytes).is_ok())
-}
-
+/// How many bytes are free on Linux, which may promise more than it has and then
+/// end the program. The limit of a container is not in this number.
 fn linux_has_free() -> Option<u128> {
-    let kilobytes = entry("/proc/meminfo", "MemAvailable:")?;
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let mut lines = text.lines();
+    let free = lines.find_map(|line| line.strip_prefix("MemAvailable:"))?;
+    let kilobytes: u128 = free.trim().strip_suffix(" kB")?.parse().ok()?;
     Some(kilobytes * 1024)
-}
-
-/// In a Linux container that has a limit. Files that were read count as used, but
-/// the system takes their memory back when it is needed.
-fn container_has_free() -> Option<u128> {
-    let limit = entry("/sys/fs/cgroup/memory.max", "")?;
-    let used = entry("/sys/fs/cgroup/memory.current", "")?;
-    let files = entry("/sys/fs/cgroup/memory.stat", "inactive_file ")?;
-    Some(limit.saturating_sub(used.saturating_sub(files)))
-}
-
-/// The number after this name in a file of the system.
-fn entry(file: &str, name: &str) -> Option<u128> {
-    let text = std::fs::read_to_string(file).ok()?;
-    let rest = text.lines().find_map(|line| line.strip_prefix(name))?;
-    rest.trim().trim_end_matches(" kB").parse().ok()
 }
 
 /// Sets up tables for the game that it is shown.
@@ -266,7 +246,10 @@ impl GameVisitor for SetUp {
         // Without memory, Rust or Linux ends the whole program, so ask first.
         let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
         let needed = u128::from(self.tables) * (LEAST_STEPS * row + size_of::<G::State>()) as u128;
-        if !system_gives(needed) {
+        let available = linux_has_free().is_none_or(|free| needed < free)
+            && usize::try_from(needed)
+                .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
+        if !available {
             return Err(SetUpError::Memory(needed));
         }
         let counter = |table: u32| {

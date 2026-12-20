@@ -231,7 +231,9 @@ impl Tables {
         let mut memory: Vec<_> = lent.iter_mut().map(|lent| &mut lent.memory).collect();
         self.run(py, tables, |tables| work(tables, &mut memory))?;
         let step = self.arrays(py, lent);
-        self.lost.store(step.is_err(), Relaxed);
+        if step.is_err() {
+            self.lost.store(true, Relaxed);
+        }
         step
     }
 
@@ -246,12 +248,10 @@ impl Tables {
         };
         self.warned.store(true, Relaxed);
         let text = format!(
-            "you still hold arrays of {} earlier steps. They stay valid but use {} MB, and with {} \
-             whole steps the memory is full. To save memory, keep only the fields you need, not the \
-             whole step",
+            "you still hold arrays of {} earlier steps. They stay valid but use {} MB. To save \
+             memory, keep only the fields you need, not the whole step",
             held.steps,
-            megabytes(held.bytes),
-            held.whole_steps
+            megabytes(held.bytes)
         );
         // Level 2 is whoever called the method of the package that calls this.
         let class = py.get_type::<PyUserWarning>();
@@ -274,7 +274,7 @@ impl Tables {
             held.steps,
             megabytes(held.bytes),
             self.arrays[held.largest].name.bind(py),
-            megabytes(held.limit)
+            megabytes(self.pool.limit)
         );
         let class = py.import("cardshark.errors")?.getattr("BuffersExhausted")?;
         Ok(PyErr::from_value(class.call1((text,))?))
