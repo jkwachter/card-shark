@@ -24,19 +24,31 @@ def test_a_stored_result_names_the_binding_but_not_the_user_or_the_computer(tmp_
         assert name.lower() not in stored.lower()
 
 
-def test_another_or_an_older_binding_is_refused(tmp_path):
+@pytest.fixture
+def conftest():
     spec = importlib.util.spec_from_file_location("benches_conftest", BENCHES / "conftest.py")
-    conftest = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(conftest)
-    loaded, built, source = (tmp_path / name for name in ("_native.pyd", "_native.dll", "lib.rs"))
-    for file in (loaded, built, source):
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_another_or_an_older_binding_is_refused(tmp_path, conftest):
+    loaded, built, made_from = (tmp_path / name for name in ("_native.pyd", "_native.dll", "binding-built-from"))
+    for file in (loaded, built, made_from):
         file.write_bytes(b"one build")
-    os.utime(source, (built.stat().st_mtime - 10,) * 2)
-    built.with_suffix(".d").write_text(f"{built}: {str(source).replace(' ', chr(92) + ' ')}\n", encoding="utf-8")
-    assert len(conftest.binding(loaded, built)["sha256"]) == 64
-    os.utime(source, (built.stat().st_mtime + 10,) * 2)
-    with pytest.raises(ValueError, match="older than"):
-        conftest.binding(loaded, built)
+    assert len(conftest.binding(loaded, built, "one build")["sha256"]) == 64
+    with pytest.raises(ValueError, match="not built from the present source"):
+        conftest.binding(loaded, built, "another")
     loaded.write_bytes(b"another")
     with pytest.raises(ValueError, match="is not the one"):
-        conftest.binding(loaded, built)
+        conftest.binding(loaded, built, "one build")
+
+
+@pytest.mark.parametrize("name", ["Cargo.toml", "Cargo.lock", "crates/one/Cargo.toml", "crates/one/src/deep/new.rs"])
+def test_every_source_and_setting_counts(tmp_path, conftest, name):
+    before = conftest.built_from(tmp_path)
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).write_text("one")
+    one = conftest.built_from(tmp_path)
+    (tmp_path / name).write_text("two")
+    assert len({before, one, conftest.built_from(tmp_path)}) == 3

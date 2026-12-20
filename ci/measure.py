@@ -29,13 +29,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from machine_lock import FOLDER, NOT_RUN, PATIENCE, Busy, machine  # noqa: E402
 
+ROOT = Path(__file__).resolve().parent.parent
 MAX_LOAD = 3.0  # processors that other programs may keep busy
 MAX_NEIGHBOUR = 0.3  # how busy others may keep the other half of our core; a full one costs us about a quarter
 MAX_DRIFT = 3.0  # percent between the calibration before and the one after
+STARTING = 5.0  # seconds in which all processes of a benchmark should have begun
 BUILDERS = {"cargo.exe", "rustc.exe", "clippy-driver.exe", "link.exe", "cl.exe"}
 VOID = 4
 # What a figure looks like. Without one, criterion was started without --bench, or pytest found no benchmark.
-FIGURE = re.compile(r"bench: +[\d,]+ ns/iter|time: +\[|^-+ benchmark.*: \d+ tests|^steps/s: \d", re.M)
+FIGURE = re.compile(r"bench: +[\d,]+ ns/iter|time: +\[|^-+ benchmark.*: \d+ tests", re.M)
+BINDING = "binding: sha256"  # python/benches/conftest.py says so, once it has checked the binding
 
 
 class Refused(Exception):
@@ -90,25 +93,35 @@ class Job:
                 and self.windows.SetPriorityClass(us, subprocess.HIGH_PRIORITY_CLASS)):
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def run(self, command: list[str]) -> tuple[int, str]:
-        """Exit code and output. All that the command starts gets high priority.
+    def run(self, command: list[str]) -> tuple[int, str, bool]:
+        """Exit code, output, and whether a part of it had no high priority after the start.
 
-        Children do not inherit that, and a job may ask for it only as administrator.
-        Python in an environment is already the child of a child, so we look who
-        is there after 0.3 s, while Python still loads pytest or criterion warms up.
+        Children do not inherit a high priority, and a job may ask for it only as
+        administrator. So we look often while the benchmark starts and seldom
+        later. Python in an environment is already the child of a child.
         """
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        try:
-            output, _ = process.communicate(timeout=0.3)
-        except subprocess.TimeoutExpired:
-            ids = (ctypes.c_size_t * 65)()  # two counts of 32 bits, then the processes
-            self.windows.QueryInformationJobObject(self.handle, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
-            for one in ids[1:(ids[0] >> 32) + 1]:
-                handle = ctypes.c_void_p(self.windows.OpenProcess(0x200, False, ctypes.c_uint32(one)))
-                self.windows.SetPriorityClass(handle, subprocess.HIGH_PRIORITY_CLASS)
+        start, started, late = time.monotonic(), False, False
+        while True:
+            try:
+                output, _ = process.communicate(timeout=5 if started else 0.1)
+                return process.returncode, output.decode("utf-8", "replace").replace("\r\n", "\n"), late
+            except subprocess.TimeoutExpired:
+                started = time.monotonic() - start > STARTING
+                late = (self.raise_all() and started) or late
+
+    def raise_all(self) -> bool:
+        """Gives high priority to all that we started. Was there one without it?"""
+        ids = (ctypes.c_size_t * 65)()  # two counts of 32 bits, then the processes
+        self.windows.QueryInformationJobObject(self.handle, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
+        found = False
+        for one in ids[1:(ids[0] >> 32) + 1]:
+            if handle := ctypes.c_void_p(self.windows.OpenProcess(0x1200, False, ctypes.c_uint32(one))):
+                if self.windows.GetPriorityClass(handle) != subprocess.HIGH_PRIORITY_CLASS:
+                    found = True
+                    self.windows.SetPriorityClass(handle, subprocess.HIGH_PRIORITY_CLASS)
                 self.windows.CloseHandle(handle)
-            output, _ = process.communicate()
-        return process.returncode, output.decode("utf-8", "replace").replace("\r\n", "\n")
+        return found
 
     def clock(self) -> tuple[float, float, float]:
         """Seconds now, and processor seconds used by others: everywhere, and on the other half of our core."""
@@ -237,42 +250,31 @@ def best_before(calibration: list[float], file: Path) -> dict | None:
 # --- The program
 
 
-def describe(command: list[str]) -> dict:
-    """Which build this is: source, compiler and profile."""
-    program = Path(command[0])
-    content = program.read_bytes()
-    about = {"program": str(program), "sha256": hashlib.sha256(content).hexdigest(),
-             "commit": "unknown", "changed files": [], "compiler": "unknown", "profile": "unknown", "warnings": []}
-    top = None
-    for file in [program, *(Path(word) for word in command[1:] if Path(word).is_file())]:
-        if top := ask("git", "rev-parse", "--show-toplevel", cwd=file.resolve().parent):
-            about["commit"] = ask("git", "rev-parse", "HEAD", cwd=top)
-            about["commit taken from"] = str(file)
-            about["changed files"] = (ask("git", "status", "--porcelain", cwd=top) or "").splitlines()
-            break
-    if not top:
-        about["warnings"].append("The program lies outside a checkout, so its commit is unknown.")
+def describe(program: Path) -> dict:
+    """Which build this is: source, compiler and profile. Whether it belongs to that source, others check."""
+    content, folder = program.read_bytes(), program.resolve().parent
+    os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
+    here = ask("rustc", "--version", "--verbose") or ""
+    ours = (re.findall(r"commit-hash: (\w+)", here) or ["unknown"])[0].encode()
+    built_by = set(re.findall(rb"/rustc/([0-9a-f]{40})", content))  # Rust writes the hash of the compiler into its programs
+    return {"program": str(program), "sha256": hashlib.sha256(content).hexdigest(),
+            "commit": ask("git", "rev-parse", "HEAD", cwd=folder) or "unknown",
+            "changed files": (ask("git", "status", "--porcelain", cwd=ask("git", "rev-parse", "--show-toplevel", cwd=folder)) or "").splitlines(),
+            "compiler": here.splitlines()[0] if built_by == {ours} else "another Rust" if built_by else "unknown",
+            "profile": next((one.name for one in program.resolve().parents if one.name in ("debug", "release")), "unknown")}
 
-    # Rust writes the hash of the compiler into the programs it builds.
-    built_by = set(re.findall(rb"/rustc/([0-9a-f]{40})", content))
-    if built_by:
-        os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
-        here = ask("rustc", "--version", "--verbose", cwd=top) or ""
-        found = re.search(r"commit-hash: (\w+)", here)
-        if found and built_by == {found[1].encode()}:
-            about["compiler"] = f"{here.splitlines()[0]}, {re.search(r'host: (.*)', here)[1]}"
-        else:
-            about["compiler"] = "rustc with hash " + ", ".join(sorted(one.decode() for one in built_by))
-            about["warnings"].append("It was built by another Rust than the one installed here.")
-        about["profile"] = next((folder.name for folder in program.resolve().parents if folder.name in ("debug", "release")), "unknown")
-        if about["profile"] == "debug":
-            about["warnings"].append("This is a debug build.")
-        if top:
-            names = (ask("git", "ls-files", "-co", "--exclude-standard", "*.rs", "*.toml", "Cargo.lock", cwd=top) or "").splitlines()
-            newer = [name for name in names if (Path(top) / name).exists() and (Path(top) / name).stat().st_mtime > program.stat().st_mtime]
-            if newer:
-                about["warnings"].append(f"It is older than {newer[0]}, so it may not be what the commit says. Build again.")
-    return about
+
+def wrong_program(program: Path) -> str | None:
+    """Why this is not a benchmark of this checkout as it is now. Only Cargo knows: sources, settings and compiler all count."""
+    if program.stem.lower() in ("python", "python3"):
+        return None  # the hook in python/benches checks the binding
+    done = subprocess.run(["cargo", "bench", "--locked", "-p", "cardshark-bench", "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        return f"Cargo cannot build the benchmarks:\n{done.stderr[-1000:]}"
+    built = {Path(one["executable"]): one["fresh"] for one in map(json.loads, done.stdout.splitlines()) if one.get("executable")}
+    if program not in built:
+        return f"Only what Cargo builds from this checkout now, for release, can be measured: {', '.join(map(str, built))}"
+    return None if built[program] else "It did not belong to the present source, settings or compiler. Cargo has just built it again; start once more."
 
 
 # --- The measurement
@@ -307,10 +309,10 @@ def measure(command: list[str], job: Job) -> dict:
     if found:
         raise Refused("\n  ".join(found))
 
-    about = describe(command)
+    about = describe(Path(command[0]))
     calibration = [calibrate()]
     start = job.clock()
-    code, output = job.run(command)
+    code, output, late = job.run(command)
     load = load_between(start, job.clock())
     calibration.append(calibrate())
     after = state()
@@ -321,7 +323,10 @@ def measure(command: list[str], job: Job) -> dict:
     result = {"program": about, "conditions": {
         **before, "load of others before": round(idle[0], 2), "load of others": round(load[0], 2),
         "other half of our core": round(load[1], 2), "processor": job.processor, "calibration s": calibration}}
-    if void := why_void(before, after, started, calibration, load):
+    void = why_void(before, after, started, calibration, load)
+    if late:
+        void.append("A part of the benchmark ran without high priority.")
+    if void:
         return {**result, "void": void}  # without figures, so that nobody quotes them
     return {**result, "exit code": code, "output": output}
 
@@ -338,8 +343,6 @@ def report(result: dict) -> int:
     about, now = result["program"], result["conditions"]
     changed = f"{len(about['changed files'])} changed files" if about["changed files"] else "clean"
     print(f"Program   {about['program']}\n          commit {about['commit'][:12]}, {changed}; {about['compiler']}; profile {about['profile']}")
-    for warning in about["warnings"]:
-        print(f"          WARNING: {warning}")
     print(f"Computer  {result['computer']}\n          {now['power plan']}; Docker: {now['docker']}; others kept {now['load of others']} processors busy and the other half of our core {now['other half of our core']:.0%}")
     if best := now["best calibration before"]:
         print(f"          speed now {now['speed, % of best']:.0f}% of the best before, on {best['date']}")
@@ -349,6 +352,9 @@ def report(result: dict) -> int:
     print(f"\n{result['output'].strip()}\n")
     if not FIGURE.search(result["output"]):
         print("NOT MEASURED: it printed no figure. A program of criterion needs the word --bench.")
+        return 1
+    if "python" in Path(about["program"]).stem.lower() and BINDING not in result["output"]:
+        print("NOT MEASURED: nobody checked which binding this was. Benchmarks belong into python/benches.")
         return 1
     if result["exit code"]:
         print(f"FAILED: the benchmark ended with code {result['exit code']}.")
@@ -368,10 +374,13 @@ def main() -> int:
     if not words or not (found := shutil.which(words[0])):
         parser.error(f"{words[0] if words else 'nothing'} is not a program. Build it first.")
     if Path(found).stem.lower() in ("cargo", "rustc"):
-        parser.error("build first, with cargo bench --no-run. Then measure the program that it names; otherwise the building disturbs the figures.")
+        parser.error("build first, with cargo bench --no-run. Then measure the program that it names.")
     command = [str(Path(found).absolute()), *words[1:]]  # not resolve(): Python knows its environment by this path
 
     try:
+        with machine(f"checking {Path(found).name}", patience=asked.wait * 60):
+            if wrong := wrong_program(Path(command[0])):
+                raise Refused(wrong)
         with machine(f"measuring {Path(found).name}", alone=True, patience=asked.wait * 60):
             result = measure(command, Job())
     except (Busy, Refused) as reason:

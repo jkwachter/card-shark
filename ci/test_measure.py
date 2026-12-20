@@ -48,7 +48,7 @@ class Trust(unittest.TestCase):
             return QUIET
 
         since = []
-        job = mock.Mock(processor=0, run=lambda _: (0, "steps/s: 5"), clock=mock.Mock(side_effect=((float(n), 0.0, 0.0) for n in range(999))))
+        job = mock.Mock(processor=0, run=lambda _: (0, "a figure", False), clock=mock.Mock(side_effect=((float(n), 0.0, 0.0) for n in range(999))))
         with mock.patch.multiple(measure, ask=ask, state=state, describe=mock.Mock(), calibrate=lambda: 1.0), \
                 mock.patch.object(measure.time, "sleep"):
             result = measure.measure(["x"], job)
@@ -78,39 +78,72 @@ class Trust(unittest.TestCase):
 
 @windows
 class Programs(unittest.TestCase):
-    def measured(self, code: str) -> tuple[int, str]:
-        """Exit code and report for a program that nothing disturbs."""
+    def measured(self, code: str, late: bool = False, binding: bool = True, **changes) -> tuple[int, str]:
+        """Exit code and report for a program that nothing disturbs, except for the changes."""
         run = measure.Job.run
-        with tempfile.TemporaryDirectory() as place, contextlib.redirect_stdout(io.StringIO()) as shown, mock.patch.multiple(
-                measure, FOLDER=Path(place), machine=mock.MagicMock(), Job=lambda: mock.MagicMock(processor=3, run=lambda command: run(None, command)), why_void=lambda *_: [], obstacles=lambda _: [],
-                load_between=lambda *_: (0, 0), calibrate=lambda: 1.0, state=lambda: QUIET), mock.patch.object(sys, "argv", ["measure.py", "--", sys.executable, "-c", code]), \
-                mock.patch.object(measure.time, "sleep"):
+        job = mock.Mock(processor=3, run=lambda command: run(mock.Mock(raise_all=lambda: late), command))
+        calm = {"machine": mock.MagicMock(), "Job": lambda: job, "state": lambda: QUIET, "load_between": lambda *_: (0, 0), "calibrate": lambda: 1.0,
+                "ask": lambda *_, **__: "", "busiest": lambda: "somebody"}
+        code = f"print({measure.BINDING!r} if {binding} else ''); print(); {code}"
+        with tempfile.TemporaryDirectory() as place, contextlib.redirect_stdout(io.StringIO()) as shown, contextlib.redirect_stderr(shown), \
+                mock.patch.multiple(measure, FOLDER=Path(place), **{**calm, **changes}), \
+                mock.patch.object(sys, "argv", ["measure.py", "--", sys.executable, "-c", code]), mock.patch.object(measure.time, "sleep"):
             result = measure.main()
             saved = "".join(file.read_text(encoding="utf-8") for file in Path(place).glob("measurements/*"))
         return result, shown.getvalue().split("Saved in")[0] + saved
+
+    def test_a_disturbed_run_is_refused_or_void_and_shows_no_figure(self):
+        battery = {**QUIET, "mains power": False}
+        for expected, word, changes in (
+            (3, "battery", {"state": lambda: battery}),
+            (3, "5.0 processors", {"load_between": lambda *_: (5, 0)}),
+            (3, "another program", {"wrong_program": lambda _: "another program"}),
+            (4, "battery", {"state": mock.Mock(side_effect=[QUIET, battery])}),
+            (4, "5.0 processors", {"load_between": mock.Mock(side_effect=[(0, 0), (5, 0)])}),
+            (4, "speed by 10.0%", {"calibrate": mock.Mock(side_effect=[1.0, 1.1])}),
+            (4, "without high priority", {"late": True, "STARTING": -1}),
+        ):
+            with self.subTest(word, expected=expected):
+                code, report = self.measured("import time; time.sleep(0.5); print(f'bench: {2 * 617} ns/iter')", **changes)
+                self.assertEqual(code, expected, report)
+                self.assertIn(word, report)
+                self.assertNotIn("1234", report)
+
+    def test_only_what_cargo_builds_now_is_measured(self):
+        def answer(code=0, fresh=True):
+            lines = ['{"reason": "build-finished"}', json.dumps({"executable": "C:/new/leduc.exe", "fresh": fresh})]
+            return mock.Mock(returncode=code, stdout="\n".join(lines), stderr="no such crate")
+
+        for program, cargo, word in (("C:/new/leduc.exe", answer(), None), ("C:/old/leduc.exe", answer(), "Only what Cargo builds"),
+                                     ("C:/new/leduc.exe", answer(fresh=False), "start once more"), ("C:/new/leduc.exe", answer(code=1), "no such crate")):
+            with mock.patch.object(measure.subprocess, "run", return_value=cargo):
+                found = measure.wrong_program(Path(program))
+            self.assertIn(word, found) if word else self.assertIsNone(found)
 
     def test_what_the_benchmark_printed_is_kept(self):
         for figure in ("test a/b ... bench:     238,330 ns/iter (+/- 48,569)", "a/b   time:   [281.21 us 295.57 us 310.59 us]", "---- benchmark: 2 tests ----"):
             code, report = self.measured(f"print({figure!r})")
             self.assertEqual(code, 0, report)
             self.assertIn(f"\n\n{figure}\n\n", report)
-            self.assertIn(f'"output": "{figure}', report)
+            self.assertIn(f'{figure}\\n"', report)
 
     def test_a_run_without_a_figure_or_with_a_missed_limit_is_red(self):
-        for program, word in (("print('Testing a/b\\nSuccess')", "--bench"), ("print('---- benchmark: 1 tests ----'); exit(1)", "code 1")):
-            code, report = self.measured(program)
+        for program, word in (("print('Testing a/b\\nSuccess')", "--bench"), ("print('---- benchmark: 1 tests ----'); exit(1)", "code 1"),
+                              ("print('bench: 5 ns/iter')", "nobody checked")):
+            code, report = self.measured(program, binding=word != "nobody checked")
             self.assertEqual(code, 1)
             self.assertIn(word, report)
 
     def test_no_result_names_the_user_or_the_computer(self):
-        _, report = self.measured("import os, platform; print('steps/s: 5', os.path.expanduser('~'), platform.node())")
-        self.assertIn("steps/s: 5 ~ COMPUTER", report)
+        _, report = self.measured("import os, platform; print('bench: 5 ns/iter', os.path.expanduser('~'), platform.node())")
+        self.assertIn("bench: 5 ns/iter ~ COMPUTER", report)
         for name in (str(Path.home()), Path.home().as_posix(), platform.node()):
             self.assertNotIn(name.lower(), report.lower().replace("\\\\", "\\"))
 
     def test_a_child_of_a_child_gets_high_priority_too(self):
         # Python in an environment is one. In a program of its own, because the job would hold this one.
-        last = "import ctypes, time; time.sleep(1); print('class', ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1)))"
+        last = ("import ctypes, time; mine = lambda: ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1)); end = time.monotonic() + 30\n"
+                f"while mine() != {subprocess.HIGH_PRIORITY_CLASS} and time.monotonic() < end: time.sleep(0.05)\nprint('class', mine())")
         middle = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {last!r}])"
         code = f"import sys; sys.path.insert(0, {str(CI)!r}); sys.dont_write_bytecode = True; import measure; print(measure.Job().run([sys.executable, '-c', {middle!r}]))"
         self.assertIn(f"class {subprocess.HIGH_PRIORITY_CLASS}", measure.ask(sys.executable, "-c", code) or "failed")
