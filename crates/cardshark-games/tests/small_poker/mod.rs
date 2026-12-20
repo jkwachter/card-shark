@@ -3,15 +3,25 @@
 mod encoder;
 mod views;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cardshark_core::game::{check, Action, Actor, Game, Mask, Node, Seat};
-use cardshark_core::variant::Schema;
+use cardshark_core::variant::{Schema, Value, Variant};
 use cardshark_core::view::{SeatView, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker, State};
 
 fn game(schema: &Schema) -> SmallPoker {
     SmallPoker::new(&schema.default_variant())
+}
+
+/// The game of Szafron et al. (2013), with a jack, a queen, a king and an ace.
+pub fn kuhn_for_three() -> Variant {
+    let changes = [("players", Value::Number(3)), ("ranks", Value::Number(4))];
+    kuhn().variant(&changes).unwrap()
+}
+
+fn three() -> SmallPoker {
+    SmallPoker::new(&kuhn_for_three())
 }
 
 /// Whole numbers below n that look random (SplitMix64). Good enough for tests.
@@ -26,9 +36,9 @@ fn numbers(mut seed: u64) -> impl FnMut(usize) -> usize {
 }
 
 #[test]
-fn both_games_pass_every_check() {
-    for schema in [kuhn(), leduc()] {
-        let passed = check::all(&game(schema), &[], 1_000, &mut numbers(1));
+fn all_games_pass_every_check() {
+    for game in [game(kuhn()), game(leduc()), three()] {
+        let passed = check::all(&game, &[], 1_000, &mut numbers(1));
         assert_eq!(passed, Ok(()));
     }
 }
@@ -81,13 +91,20 @@ fn legal<G: Game>(game: &G, state: &G::State, seat: Seat) -> Mask {
 
 /// The numbers of nodes of the game trees, counted before from the rules, and
 /// the metadata against everything that can happen.
+///
+/// Three players: 24 ways to deal, 1 + 4 + 12 chance nodes. A deal has 12
+/// decisions, three before a bet and three after each of the three possible
+/// bets, and 13 ends: no bet, or 4 ways to answer each bet. Each of 4 cards is
+/// held in 12 situations (Szafron et al., table 1).
 #[test]
 fn the_whole_tree_has_the_right_size_and_stays_within_the_metadata() {
-    for (schema, chance, decision, terminal, keys) in
-        [(kuhn(), 4, 24, 30, 12), (leduc(), 157, 3_780, 5_520, 936)]
-    {
-        let game = game(schema);
-        let facts = metadata(&schema.default_variant());
+    for (variant, chance, decision, terminal, keys) in [
+        (kuhn().default_variant(), 4, 24, 30, 12),
+        (leduc().default_variant(), 157, 3_780, 5_520, 936),
+        (kuhn_for_three(), 17, 288, 312, 48),
+    ] {
+        let game = SmallPoker::new(&variant);
+        let facts = metadata(&variant);
         let (mut counts, mut seen) = ([0; 3], HashSet::new());
         let mut returns = HashMap::new();
         let mut most_legal = 0;
@@ -106,19 +123,22 @@ fn the_whole_tree_has_the_right_size_and_stays_within_the_metadata() {
                 }
                 Node::Terminal => {
                     counts[2] += 1;
-                    let mut out = [99; 2];
+                    let mut out = vec![99; game.seats()];
                     game.returns(state, &mut out);
-                    assert_eq!(out[0] + out[1], 0, "{state:?}");
-                    *returns.entry(out[0]).or_insert(0) += 1;
+                    assert_eq!(out.iter().sum::<i64>(), 0, "{state:?}");
+                    for (seat, won) in out.into_iter().enumerate() {
+                        returns.entry(seat).or_insert(BTreeSet::new()).insert(won);
+                    }
                 }
             },
         );
         assert_eq!(counts, [chance, decision, terminal]);
         assert_eq!(seen.len(), keys);
         assert_eq!(most_legal, facts.most_legal_actions);
-        let bounds = [returns.keys().min(), returns.keys().max()].map(|n| *n.unwrap());
-        for expected in facts.return_bounds {
-            assert_eq!(bounds, [*expected.start(), *expected.end()]);
+        assert_eq!(facts.return_bounds.len(), returns.len());
+        for (seat, expected) in facts.return_bounds.iter().enumerate() {
+            let bounds = [returns[&seat].first(), returns[&seat].last()];
+            assert_eq!(bounds, [Some(expected.start()), Some(expected.end())]);
         }
     }
 }
@@ -200,24 +220,68 @@ fn payoffs_follow_the_documented_rules() {
     }
 }
 
+/// All 13 ways in which the betting can go, with one deal.
+#[test]
+fn three_players_are_paid_by_the_rules_of_szafron() {
+    let game = three();
+    for (moves, expected) in [
+        // Nobody bets: the king of seat 1 wins the antes.
+        ("check check check", [-1, 2, -1]),
+        // Seat 0 bets with the queen.
+        ("bet fold fold", [2, -1, -1]),
+        ("bet fold call", [3, -1, -2]),
+        ("bet call fold", [-2, 3, -1]),
+        ("bet call call", [-2, 4, -2]),
+        // Seat 1 bets with the king. Seat 2 answers before seat 0.
+        ("check bet fold fold", [-1, 2, -1]),
+        ("check bet fold call", [-2, 3, -1]),
+        ("check bet call fold", [-1, 3, -2]),
+        ("check bet call call", [-2, 4, -2]),
+        // Seat 2 bets with the jack.
+        ("check check bet fold fold", [-1, -1, 2]),
+        ("check check bet fold call", [-1, 3, -2]),
+        ("check check bet call fold", [3, -1, -2]),
+        ("check check bet call call", [-2, 4, -2]),
+    ] {
+        let state = play(&game, &format!("Q K J {moves}"));
+        assert_eq!(game.node(&state), Node::Terminal, "{moves}");
+        let mut returns = [99; 3];
+        game.returns(&state, &mut returns);
+        assert_eq!(returns, expected, "{moves}");
+    }
+}
+
 #[test]
 fn what_is_legal_and_who_acts() {
     let expected = [
-        (kuhn(), "Q J", 0, "check bet"),
-        (kuhn(), "Q J check", 1, "check bet"),
-        (kuhn(), "Q J check bet", 0, "fold call"),
-        (leduc(), "Qh Js", 0, "check bet"),
-        (leduc(), "Qh Js bet", 1, "fold call raise"),
+        (game(kuhn()), "Q J", 0, "check bet"),
+        (game(kuhn()), "Q J check", 1, "check bet"),
+        (game(kuhn()), "Q J check bet", 0, "fold call"),
+        (game(leduc()), "Qh Js", 0, "check bet"),
+        (game(leduc()), "Qh Js bet", 1, "fold call raise"),
         // The bet was the first of the two raises.
-        (leduc(), "Qh Js bet raise", 0, "fold call"),
-        (leduc(), "Qh Js check bet raise", 1, "fold call"),
+        (game(leduc()), "Qh Js bet raise", 0, "fold call"),
+        (game(leduc()), "Qh Js check bet raise", 1, "fold call"),
         // The first player begins the second round, whoever ended the first.
-        (leduc(), "Qh Js check check Kh", 0, "check bet"),
-        (leduc(), "Qh Js bet call Kh", 0, "check bet"),
-        (leduc(), "Qh Js bet raise call Kh bet", 1, "fold call raise"),
+        (game(leduc()), "Qh Js check check Kh", 0, "check bet"),
+        (game(leduc()), "Qh Js bet call Kh", 0, "check bet"),
+        (
+            game(leduc()),
+            "Qh Js bet raise call Kh bet",
+            1,
+            "fold call raise",
+        ),
+        // Three players: after a bet, the next seat answers first.
+        (three(), "Q K J", 0, "check bet"),
+        (three(), "Q K J check", 1, "check bet"),
+        (three(), "Q K J check check", 2, "check bet"),
+        (three(), "Q K J bet", 1, "fold call"),
+        (three(), "Q K J bet fold", 2, "fold call"),
+        (three(), "Q K J check bet", 2, "fold call"),
+        (three(), "Q K J check bet call", 0, "fold call"),
+        (three(), "Q K J check check bet fold", 1, "fold call"),
     ];
-    for (schema, deal, seat, moves) in expected {
-        let game = game(schema);
+    for (game, deal, seat, moves) in expected {
         let state = play(&game, deal);
         let by = Seat::new(seat);
         assert_eq!(game.node(&state), Node::Decision(by.into()), "{deal}");

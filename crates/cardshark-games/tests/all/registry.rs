@@ -5,6 +5,8 @@ use cardshark_core::variant::Value;
 use cardshark_core::view::Encoder;
 use cardshark_games::{find, registry, visit_game};
 
+use crate::small_poker::kuhn_for_three;
+
 /// What a game says about itself once it is set up: its deck, its seats, the
 /// version and shape of its observations, and the names of its actions.
 struct Describe;
@@ -49,6 +51,13 @@ fn every_game_is_set_up_with_its_own_actions_and_observations() {
         assert_eq!(names, actions);
         assert_eq!(encoded, observation, "{id}");
     }
+}
+
+#[test]
+fn the_options_reach_the_rules() {
+    let (deck, seats, _, names) = visit_game(&kuhn_for_three(), Describe);
+    assert_eq!((deck, seats), (("kuhn-4".to_owned(), 1), 3));
+    assert_eq!(names.len(), 5);
 }
 
 #[test]

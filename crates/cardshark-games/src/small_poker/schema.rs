@@ -262,8 +262,8 @@ fn kuhn_misfits(variant: &Variant) -> Vec<String> {
     if cards <= players {
         let needed = players / suits + 1;
         return vec![format!(
-            "{players} players need at least {} cards, so that one stays unseen, but \"ranks\" \
-             is {ranks}, which makes {cards}; add \"ranks\": {needed}",
+            "{players} players need at least {} cards, so that one stays unseen, but there \
+             are only {cards} (\"ranks\" is {ranks}); add \"ranks\": {needed}",
             players + 1
         )];
     }
