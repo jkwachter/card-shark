@@ -1,6 +1,7 @@
 """Run a command in cardshark's official build container.
 
     python ci/container.py cargo test --workspace --locked
+    python ci/container.py --memory 1g python ci/python_tests.py python/limits
 
 The image is built on first use, and again when one of its pins changes. While
 somebody measures speed on this computer, it waits.
@@ -56,10 +57,13 @@ def main(command: list[str]) -> int:
     if not command:
         print(__doc__)
         return 2
-    return together(f"container of {ROOT.name}", lambda: run(command))
+    memory = []
+    if command[0] == "--memory" and len(command) > 2:  # no swap either, so that the limit holds
+        memory, command = ["--memory", command[1], "--memory-swap", command[1]], command[2:]
+    return together(f"container of {ROOT.name}", lambda: run(command, memory))
 
 
-def run(command: list[str]) -> int:
+def run(command: list[str], memory: list[str]) -> int:
     if shutil.which("docker") is None:
         print("Docker is not installed, or not on the PATH.", file=sys.stderr)
         return 1
@@ -76,7 +80,7 @@ def run(command: list[str]) -> int:
             return 1
     terminal = ["--interactive", "--tty"] if sys.stdin.isatty() and sys.stdout.isatty() else []
     return subprocess.run(
-        ["docker", "run", "--rm", "--init", "--name", f"cardshark-{checkout()}-{os.getpid()}", *terminal]
+        ["docker", "run", "--rm", "--init", "--name", f"cardshark-{checkout()}-{os.getpid()}", *terminal, *memory]
         + ["--mount", f"type=bind,source={ROOT},target=/cardshark"]
         + ["--mount", f"type=volume,source={target_volume()},target=/target"]
         + ["--mount", "type=volume,source=cardshark-cargo-home,target=/cargo"]

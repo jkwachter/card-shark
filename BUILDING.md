@@ -1,6 +1,6 @@
 # Building cardshark
 
-cardshark is at its start. This builds the engine in Rust and a Python package that can step it, but has nothing for users yet.
+cardshark is at its start. This builds the engine in Rust and the Python package. There is no release yet.
 
 | | Status |
 |---|---|
@@ -8,6 +8,13 @@ cardshark is at its start. This builds the engine in Rust and a Python package t
 | Windows, native | Supported. Every change must also build and pass here. |
 
 Run all commands in the top folder of the repository.
+
+## What you need
+
+- **Python 3.11 or later,** to start the commands below.
+- **Docker, running,** for everything in the container. The container brings its own Rust, Pythons and tools, fixed in `ci/Dockerfile`, `ci/tools.txt` and `ci/python.txt`.
+- **For the Windows file and for `--native`, also:** Python 3.11; Rust in the version of `rust-version` in `Cargo.toml`, through rustup; maturin and uv in the versions of `ci/tools.txt`. uv fetches Python 3.15 itself.
+- **A network the first time.** The image, the crates, Python 3.15 and the packages of `ci/python.txt` are downloaded once and kept.
 
 ## Is my change safe?
 
@@ -36,8 +43,6 @@ This runs every check in the official container and stops at the first failure, 
 
 An `#[allow(...)]` needs a reason: `#[allow(lint, reason = "...")]`.
 
-`--native` needs Python 3.11 and exactly the versions of Rust, maturin and uv that the container has.
-
 ## Where does a test go?
 
 In `tests/all/main.rs` of its crate, with a `mod` line for its file; for `cardshark-batch`, in `tests/engine/main.rs`. Cargo would also accept a new program beside it, but the release build optimizes every program as a whole, which takes each check several seconds. The check is red if a file has no `mod` line. A program has only one allocator: a test that replaces it does so for all others in its program, and must count for each thread.
@@ -53,6 +58,12 @@ python ci/python_tests.py -k version
 ```
 
 This builds the install file, installs it into two environments and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15 is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
+
+Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the check does not run them. Run them after the check, when the engine is built, or the build itself may hit the limit:
+
+```
+python ci/container.py --memory 1g python ci/python_tests.py python/limits
+```
 
 Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
 
