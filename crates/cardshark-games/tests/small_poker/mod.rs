@@ -164,6 +164,37 @@ fn play(game: &SmallPoker, deal: &str) -> State {
     state
 }
 
+/// Written by hand from the text of `Knowledge::write_key`. If this fails, keys
+/// that somebody has stored for these games are no longer found.
+#[test]
+fn the_key_of_a_whole_deal_stays_as_it_is() {
+    let game = game(leduc());
+    let state = play(&game, "Jh Qs check check Ks bet call");
+    let view = view(&game, &state, Viewer::Seat(Seat::new(0)));
+    #[rustfmt::skip]
+    let expected = [
+        1, 1, 0, 0, 0, 0, 0, 0, // version 1, seat 0, nothing carried in or picked
+        9, 0, // events: kind, seat, from, to, action; hidden and shown cards
+        0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, // the own card, number 0
+        0, 0, 0, 2, 0, 0, 1, 0, 0, 0, // the other card, hidden
+        1, 1, 0, 0, 2, 0, 0, 0, 0, 0, // seat 0 checks, action 1
+        1, 2, 0, 0, 2, 0, 0, 0, 0, 0,
+        0, 0, 0, 4, 0, 0, 0, 0, 1, 0, 5, 0, // card 5 is laid open in place 3
+        1, 1, 0, 0, 4, 0, 0, 0, 0, 0, // seat 0 bets, action 3
+        1, 2, 0, 0, 3, 0, 0, 0, 0, 0, // seat 1 calls, action 2
+        2, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, // both cards are shown
+        2, 0, 2, 0, 0, 0, 0, 0, 1, 0, 3, 0,
+    ];
+    assert_eq!(view.knowledge().key(), expected);
+}
+
+#[test]
+#[should_panic(expected = "the deal is not over")]
+fn an_unfinished_deal_has_no_result() {
+    let game = game(kuhn());
+    game.returns(&play(&game, "Q J check"), &mut [0; 2]);
+}
+
 #[test]
 fn payoffs_follow_the_documented_rules() {
     let deals = [
