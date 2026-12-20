@@ -44,7 +44,7 @@ def test_another_or_an_older_binding_is_refused(tmp_path, conftest):
         conftest.binding(loaded, built, "one build")
 
 
-@pytest.mark.parametrize("name", ["Cargo.toml", "Cargo.lock", "crates/one/Cargo.toml", "crates/one/src/deep/new.rs"])
+@pytest.mark.parametrize("name", ["Cargo.toml", "Cargo.lock", "crates/one/Cargo.toml", "crates/one/src/deep/new.rs", "python/cardshark/deep/new.py"])
 def test_every_source_and_setting_counts(tmp_path, conftest, name):
     before = conftest.built_from(tmp_path)
     (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)

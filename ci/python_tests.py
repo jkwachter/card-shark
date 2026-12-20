@@ -67,8 +67,8 @@ def environment(python: str, uv: str) -> Path:
 
 
 def built_from(root: Path = ROOT) -> str:
-    """A number for all that decides what the binding is. It changes with each source, setting, package and compiler."""
-    files = [file for pattern in ("Cargo.*", "pyproject.toml", ".cargo/*", "crates/*/Cargo.toml", "crates/*/src/**/*.rs") for file in sorted(root.glob(pattern))]
+    """A number for all that decides what is installed. It changes with each source, setting, package and compiler."""
+    files = [file for pattern in ("Cargo.*", "pyproject.toml", ".cargo/*", "crates/*/Cargo.toml", "crates/*/src/**/*.rs", "python/cardshark/**/*.py") for file in sorted(root.glob(pattern))]
     found = hashlib.sha256(subprocess.run(["rustc", "--version", "--verbose"], cwd=root, capture_output=True).stdout)
     for file in files:
         found.update(file.relative_to(root).as_posix().encode() + hashlib.sha256(file.read_bytes()).digest())
