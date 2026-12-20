@@ -7,8 +7,10 @@ import pytest
 
 from cardshark._native import Tables, describe, games
 
-# Every game as it is by default. Other options are added when they can be played.
+# Every game as it is by default.
 PLAYED = [(game, {}) for game in games()]
+# Three players get no observation yet. Once they do, they belong to PLAYED.
+DESCRIBED = [*PLAYED, ("kuhn", {"players": 3, "ranks": 4})]
 
 
 def test_the_defaults_of_every_game():
@@ -57,9 +59,11 @@ def test_the_description_fits_what_is_played(game, options):
         assert (step["rewards"] == (units / spec["units_per_point"]).astype("float32")).all()
 
 
-@pytest.mark.parametrize("game, options", PLAYED)
+@pytest.mark.parametrize("game, options", DESCRIBED)
 def test_a_description_survives_a_file_and_gives_the_same_game(game, options):
     spec = describe(game, options)
+    assert spec["variant"] == games()[game] | options
+    assert spec["num_seats"] == len(spec["return_bounds_units"]) == spec["variant"].get("players", spec["num_seats"])
     stored = json.loads(json.dumps(spec))
     assert describe(stored["game_id"], stored["variant"]) == spec  # its lists were tuples
     assert describe(game, spec["variant"]) == spec
