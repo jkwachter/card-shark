@@ -1,6 +1,6 @@
 # Building cardshark
 
-cardshark is at its start. This builds the engine in Rust and a Python package that can step it, but has nothing for users yet.
+cardshark is at its start. This builds the engine in Rust and the Python package. There is no release yet.
 
 | | Status |
 |---|---|
