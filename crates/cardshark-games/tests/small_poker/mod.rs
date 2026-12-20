@@ -225,25 +225,25 @@ fn payoffs_follow_the_documented_rules() {
 fn three_players_are_paid_by_the_rules_of_szafron() {
     let game = three();
     for (moves, expected) in [
-        // Nobody bets: the king of seat 1 wins the antes.
+        // Nobody bets: the ace of seat 1 wins the antes.
         ("check check check", [-1, 2, -1]),
-        // Seat 0 bets with the queen.
+        // Seat 0 bets with the king.
         ("bet fold fold", [2, -1, -1]),
         ("bet fold call", [3, -1, -2]),
         ("bet call fold", [-2, 3, -1]),
         ("bet call call", [-2, 4, -2]),
-        // Seat 1 bets with the king. Seat 2 answers before seat 0.
+        // Seat 1 bets with the ace. Seat 2 answers before seat 0.
         ("check bet fold fold", [-1, 2, -1]),
         ("check bet fold call", [-2, 3, -1]),
         ("check bet call fold", [-1, 3, -2]),
         ("check bet call call", [-2, 4, -2]),
-        // Seat 2 bets with the jack.
+        // Seat 2 bets with the queen.
         ("check check bet fold fold", [-1, -1, 2]),
         ("check check bet fold call", [-1, 3, -2]),
         ("check check bet call fold", [3, -1, -2]),
         ("check check bet call call", [-2, 4, -2]),
     ] {
-        let state = play(&game, &format!("Q K J {moves}"));
+        let state = play(&game, &format!("K A Q {moves}"));
         assert_eq!(game.node(&state), Node::Terminal, "{moves}");
         let mut returns = [99; 3];
         game.returns(&state, &mut returns);
