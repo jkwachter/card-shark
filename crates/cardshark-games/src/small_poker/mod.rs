@@ -15,6 +15,7 @@ use crate::decks;
 pub use encoder::SmallPokerEncoder;
 pub use rules::{SmallPoker, State};
 pub use schema::{kuhn, leduc};
+pub(crate) use schema::{KUHN, LEDUC};
 
 /// A variant in the form the rules need.
 #[derive(Clone, Debug)]
@@ -73,8 +74,8 @@ fn count(n: i64) -> usize {
 
 fn deck(variant: &Variant) -> Deck {
     match variant.game() {
-        schema::KUHN => decks::kuhn_3(),
-        schema::LEDUC => decks::leduc_6(),
+        KUHN => decks::kuhn_3(),
+        LEDUC => decks::leduc_6(),
         game => panic!("{game:?} is another game"),
     }
 }
@@ -95,6 +96,7 @@ pub fn metadata(variant: &Variant) -> Metadata {
     Metadata {
         deck: (deck.id().to_owned(), deck.version()),
         seats: players,
+        action_version: betting::ACTION_VERSION,
         payoff: Payoff::ZeroSum,
         return_scale: 1,
         return_bounds: vec![-most_paid..=most_paid * opponents; players],

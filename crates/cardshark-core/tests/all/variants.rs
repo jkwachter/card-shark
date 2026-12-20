@@ -82,11 +82,11 @@ fn every_gap_in_a_definition_is_refused() {
         ),
         (
             |d| d.options[0].default = Value::Number(7),
-            "the default of option \"seats\" is 7, but must be a number from 2 to 6",
+            "the default of option \"seats\" is 7, but must be a whole number from 2 to 6",
         ),
         (
             |d| d.options[0].default = Value::Numbers(vec![2]),
-            "the default of option \"seats\" is [2], but must be a number from 2 to 6",
+            "the default of option \"seats\" is [2], but must be a whole number from 2 to 6",
         ),
         (
             |d| {
@@ -147,7 +147,7 @@ fn a_variant_holds_the_values_and_refuses_others() {
     let same = [stakes(&[2, 4]), ("seats", Value::Number(2))];
     assert_eq!(schema.variant(&same), Ok(default));
 
-    let range = "must be a list of 1 to 3 numbers, each from 1 to 9";
+    let range = "must be a list of 1 to 3 whole numbers, each from 1 to 9";
     let refused = [
         (
             vec![("seats", Value::Number(3))],
@@ -155,7 +155,7 @@ fn a_variant_holds_the_values_and_refuses_others() {
         ),
         (
             vec![("seats", Value::Number(7))],
-            "option \"seats\" is 7, but must be a number from 2 to 6; \
+            "option \"seats\" is 7, but must be a whole number from 2 to 6; \
              for now, only 2 is supported"
                 .into(),
         ),

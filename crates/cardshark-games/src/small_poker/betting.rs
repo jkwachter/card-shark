@@ -2,6 +2,9 @@ use cardshark_core::game::Action;
 
 use super::{Round, Stakes};
 
+/// Rises if a number in [`Move::ALL`] gets another meaning.
+pub(super) const ACTION_VERSION: u32 = 1;
+
 /// What a player can do, in every game of this family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Move {
