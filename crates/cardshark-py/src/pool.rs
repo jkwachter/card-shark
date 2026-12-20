@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::columns::{system_gives, system_has_free, Memory, LEAST_STEPS};
 
-/// Whoever holds more than half of what is free at the start, or this where the
+/// An eighth of what is free at the start stays for the rest of the program.
+/// Whoever holds more than half of it, or this where the
 /// system does not say, may not know it. No usual rollout is so long.
 const MUCH: usize = 1_000_000_000;
 const MANY_STEPS: usize = 1024;
@@ -22,6 +23,8 @@ pub struct Pool {
     limit: usize,
     /// Above this it is time for a warning.
     much: usize,
+    /// So much the system keeps for the rest of the program.
+    reserve: u128,
     shelves: Mutex<Shelves>,
 }
 
@@ -57,13 +60,15 @@ pub struct Lent {
 
 impl Pool {
     pub fn new(sizes: Vec<usize>, limit: Option<usize>) -> Arc<Pool> {
-        let free = system_has_free().map(|free| usize::try_from(free / 2).unwrap_or(usize::MAX));
-        let usual = free
+        let free = system_has_free();
+        let half = free.map(|free| usize::try_from(free / 2).unwrap_or(usize::MAX));
+        let usual = half
             .unwrap_or(MUCH)
             .max(LEAST_STEPS * sizes.iter().sum::<usize>());
         Arc::new(Pool {
             limit: limit.unwrap_or(usize::MAX),
             much: limit.map_or(usual, |limit| limit / 2),
+            reserve: free.unwrap_or(0) / 8,
             shelves: Mutex::new(Shelves {
                 free: sizes.iter().map(|_| Vec::new()).collect(),
                 held: vec![0; sizes.len()],
@@ -114,7 +119,7 @@ impl Pool {
 
     /// New memory where none is free, `new` bytes. Says whether the system gave it.
     fn gives(&self, new: usize, shelves: &mut Shelves) -> bool {
-        if !system_gives(new as u128) {
+        if !system_gives(new as u128 + self.reserve) {
             return false;
         }
         let mut columns = self.sizes.iter().zip(&mut shelves.free);
