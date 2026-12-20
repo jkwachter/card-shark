@@ -1,0 +1,276 @@
+//! Everything that a step shows, for a game that is known only while the program
+//! runs. Nothing here knows Python, so that the tests of the engine can include
+//! this file and play it with games that no user gets.
+
+use std::cell::UnsafeCell;
+use std::mem::size_of;
+
+use cardshark_batch::{Batch, BatchError, Out};
+use cardshark_core::game::{Action, Actor, Game, GameVisitor, Seat};
+use cardshark_core::rng::{GameCounter, Origin, RootKey};
+use cardshark_core::view::Encoder;
+
+/// The memory of one column. `u64` keeps every type in it aligned.
+pub struct Memory {
+    cells: Box<[UnsafeCell<u64>]>,
+    bytes: usize,
+}
+
+// SAFETY: Rust reads and writes only through `&mut self`. Once Python holds the
+// memory, Rust never looks at it again; what Python's threads do to an array at
+// the same time is up to them, as with every NumPy array.
+unsafe impl Sync for Memory {}
+
+impl Memory {
+    /// Filled with zeros.
+    fn new(bytes: usize) -> Memory {
+        let cells = vec![0_u64; bytes.div_ceil(size_of::<u64>())];
+        Memory {
+            cells: cells.into_iter().map(UnsafeCell::new).collect(),
+            bytes,
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn pointer(&self) -> *mut u8 {
+        UnsafeCell::raw_get(self.cells.as_ptr()).cast()
+    }
+
+    /// # Safety
+    /// Every pattern of bits in this memory must be a `T`, and `u64` must be
+    /// aligned for it.
+    unsafe fn all<T>(&mut self) -> &mut [T] {
+        let count = self.bytes / size_of::<T>();
+        // SAFETY: the memory is ours alone as long as `self` is borrowed, and the
+        // caller answers for the type.
+        unsafe { std::slice::from_raw_parts_mut(self.pointer().cast(), count) }
+    }
+
+    pub fn floats(&mut self) -> &mut [f32] {
+        // SAFETY: every pattern is a number.
+        unsafe { self.all() }
+    }
+
+    pub fn whole(&mut self) -> &mut [i64] {
+        // SAFETY: every pattern is a number.
+        unsafe { self.all() }
+    }
+
+    /// Sets all to false first. Python can leave a byte in an array that is
+    /// neither 0 nor 1, and Rust must never see that as a `bool`.
+    pub fn truths(&mut self) -> &mut [bool] {
+        // SAFETY: every pattern is a byte, and 0 is false.
+        unsafe {
+            self.all::<u8>().fill(0);
+            self.all()
+        }
+    }
+}
+
+/// A type of numbers: its name in NumPy, and how many bytes one takes.
+type Kind = (&'static str, usize);
+const FLOAT: Kind = ("float32", 4);
+const WHOLE: Kind = ("int64", 8);
+const TRUTH: Kind = ("bool", 1);
+
+pub struct Column {
+    pub name: &'static str,
+    pub kind: Kind,
+    /// For one row.
+    pub shape: Vec<usize>,
+}
+
+impl Column {
+    fn row_bytes(&self) -> usize {
+        self.shape.iter().product::<usize>() * self.kind.1
+    }
+}
+
+/// What is true of a game for as long as it is played.
+pub struct Facts {
+    pub columns: Vec<Column>,
+    pub actions: Vec<String>,
+}
+
+/// Tables at which some game is played. Every call gives new memory for each of
+/// the [`columns`](Facts::columns), in their order.
+pub trait AnyTables: Send {
+    fn facts(&self) -> &Facts;
+    /// The rows as they stand now, with no result.
+    fn observe(&mut self) -> Result<Vec<Memory>, BatchError>;
+    fn step(&mut self, actions: &[i64]) -> Result<Vec<Memory>, BatchError>;
+    /// Gives up the game at every table and deals the next one.
+    fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError>;
+    fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError>;
+}
+
+struct Tables<G: Game, E> {
+    batch: Batch<G, E>,
+    facts: Facts,
+    units_per_point: u32,
+    // What the engine writes in another form than Python gets it.
+    seats: Vec<u8>,
+    done: Vec<bool>,
+    /// The number of the game at each table.
+    games: Vec<i64>,
+}
+
+impl<G: Game, E: Encoder<G>> Tables<G, E> {
+    fn rows(
+        &mut self,
+        write: impl FnOnce(&mut Batch<G, E>, &mut Out<'_>) -> Result<(), BatchError>,
+    ) -> Result<Vec<Memory>, BatchError> {
+        let rows = self.games.len();
+        let columns = self.facts.columns.iter();
+        let mut memory: Vec<_> = columns.map(|c| Memory::new(rows * c.row_bytes())).collect();
+        let [observation, mask, player, rewards, units, terminated, _truncated, finals, final_game, env_id, game_number] =
+            memory.as_mut_slice()
+        else {
+            unreachable!("eleven columns, as in `facts`");
+        };
+        let mut out = Out {
+            observations: observation.floats(),
+            masks: mask.truths(),
+            seats: &mut self.seats,
+            done: &mut self.done,
+            returns: units.whole(),
+            finals: Some(finals.floats()),
+        };
+        write(&mut self.batch, &mut out)?;
+        for (player, &seat) in player.whole().iter_mut().zip(&self.seats) {
+            *player = i64::from(seat);
+        }
+        for (reward, &units) in rewards.floats().iter_mut().zip(&*units.whole()) {
+            *reward = units as f32 / self.units_per_point as f32;
+        }
+        terminated.truths().copy_from_slice(&self.done);
+        let (env_id, final_game) = (env_id.whole(), final_game.whole());
+        for (row, game) in self.games.iter_mut().enumerate() {
+            env_id[row] = whole(row);
+            final_game[row] = if self.done[row] { *game } else { -1 };
+            *game = whole(self.batch.number(row).game);
+        }
+        game_number.whole().copy_from_slice(&self.games);
+        Ok(memory)
+    }
+}
+
+impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
+    fn facts(&self) -> &Facts {
+        &self.facts
+    }
+
+    fn observe(&mut self) -> Result<Vec<Memory>, BatchError> {
+        self.rows(|batch, out| batch.observe(out))
+    }
+
+    fn step(&mut self, actions: &[i64]) -> Result<Vec<Memory>, BatchError> {
+        self.rows(|batch, out| batch.step(actions, out))
+    }
+
+    fn deal_again(&mut self) -> Result<Vec<Memory>, BatchError> {
+        for table in 0..self.games.len() {
+            self.batch.reset(table, None)?;
+        }
+        self.observe()
+    }
+
+    fn random_actions(&self, actions: &mut [i64]) -> Result<(), BatchError> {
+        self.batch.random_actions(actions)
+    }
+}
+
+fn whole(number: impl TryInto<i64>) -> i64 {
+    let number = number.try_into().ok();
+    number.expect("tables and games are numbered far below 2^63")
+}
+
+/// Sets up tables for the game that it is shown.
+pub struct SetUp {
+    pub tables: u32,
+    /// One for all tables, or one for each.
+    pub seeds: Vec<u64>,
+    pub origin: Origin,
+    /// The number of the first table, if all have the same seed.
+    pub first_env: u32,
+    pub first_game: u64,
+    pub units_per_point: u32,
+}
+
+pub enum SetUpError {
+    /// So many bytes are needed at least.
+    Memory(u128),
+    Batch(BatchError),
+}
+
+impl GameVisitor for SetUp {
+    type Out = Result<Box<dyn AnyTables>, SetUpError>;
+
+    fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
+        let facts = facts(&game, &encoder);
+        // Rust ends the whole program if it gets no memory, so ask first. Whoever
+        // makes a step holds the one before it, so two of them exist.
+        let row: usize = facts.columns.iter().map(Column::row_bytes).sum();
+        let needed = u128::from(self.tables) * (2 * row + size_of::<G::State>()) as u128;
+        let available = usize::try_from(needed)
+            .is_ok_and(|needed| Vec::<u8>::new().try_reserve_exact(needed).is_ok());
+        if !available {
+            return Err(SetUpError::Memory(needed));
+        }
+        let counter = |table: u32| {
+            let (seed, env) = match self.seeds.as_slice() {
+                [seed] => (*seed, self.first_env + table),
+                seeds => (seeds[table as usize], 0),
+            };
+            GameCounter::resume(RootKey::from_seed(seed), self.origin, env, self.first_game)
+        };
+        let counters: Vec<_> = (0..self.tables).map(counter).collect();
+        let rows = counters.len();
+        let batch = Batch::new(game, encoder, counters, &[]).map_err(SetUpError::Batch)?;
+        Ok(Box::new(Tables {
+            games: (0..rows).map(|row| whole(batch.number(row).game)).collect(),
+            batch,
+            facts,
+            units_per_point: self.units_per_point,
+            seats: vec![0; rows],
+            done: vec![false; rows],
+        }))
+    }
+}
+
+fn facts<G: Game, E: Encoder<G>>(game: &G, encoder: &E) -> Facts {
+    let actions = (0..game.action_count()).map(|index| {
+        let mut name = String::new();
+        game.action_name(Actor::Seat(Seat::new(0)), Action::new(index), &mut name);
+        name
+    });
+    let (observation, seats) = (encoder.shape().to_vec(), game.seats());
+    let column = |name, kind, shape: &[usize]| Column {
+        name,
+        kind,
+        shape: shape.to_vec(),
+    };
+    Facts {
+        columns: vec![
+            column("observation", FLOAT, &observation),
+            column("action_mask", TRUTH, &[game.action_count()]),
+            column("current_player", WHOLE, &[]),
+            column("rewards", FLOAT, &[seats]),
+            column("reward_units", WHOLE, &[seats]),
+            column("terminated", TRUTH, &[]),
+            column("truncated", TRUTH, &[]),
+            column(
+                "final_observation",
+                FLOAT,
+                &[&[seats], &observation[..]].concat(),
+            ),
+            column("final_game_number", WHOLE, &[]),
+            column("env_id", WHOLE, &[]),
+            column("game_number", WHOLE, &[]),
+        ],
+        actions: actions.collect(),
+    }
+}
