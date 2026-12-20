@@ -43,6 +43,7 @@ class Content(unittest.TestCase):
             ("contains cardshark/notes.txt", {"cardshark/notes.txt": ""}),
             ("no licence text of LICENSE", {f"{INFO}/licenses/LICENSE": None}),
             ("no licence text of pyo3-0.30.1", {f"{INFO}/licenses/licenses/pyo3-0.30.1_LICENSE-MIT": None}),
+            ("no licence text of pyo3-0.30.1", {f"{INFO}/licenses/licenses/pyo3-0.30.1_LICENSE-MIT": None, f"{INFO}/licenses/licenses/pyo3-0.30.1_COPYRIGHT": "see LICENSE"}),
             ("no licence text of rust-library", {f"{INFO}/licenses/licenses/rust-library_COPYRIGHT.html": None}),
             ("folder of this computer in cardshark/_native.pyd", {"cardshark/_native.pyd": r"at c:\users\Somebody\x.rs"}),
             (f"folder of this computer in {INFO}/sbom.json", {f"{INFO}/sbom.json": "file:///C:/Users/somebody/x"}),

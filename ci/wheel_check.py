@@ -48,8 +48,10 @@ def check_content(wheel: Path, crates: list[str], home: Path) -> None:
         inside = {name: file.read(name) for name in file.namelist()}
     if odd := [name for name in inside if not re.match(r"cardshark/[\w/]+\.(py|pyi|pyd|so|abi3\.so|typed)$|cardshark-[\d.]+\.dist-info/", name)]:
         raise Stop(f"{wheel.name} contains {', '.join(odd)}")
-    for crate in ["LICENSE", "rust-library", *crates]:
-        if not any(f"/licenses/{crate}" in name or f"/licenses/licenses/{crate}_" in name for name in inside):
+    # A COPYRIGHT or NOTICE often only points to the text, so each crate needs one named LICENSE or COPYING.
+    wanted = {"LICENSE": "LICENSE$", "rust-library": "licenses/rust-library_"} | {crate: f"licenses/{re.escape(crate)}_(LICEN[CS]E|COPYING)" for crate in crates}
+    for crate, pattern in wanted.items():
+        if not any(re.search(f"/licenses/{pattern}", name, re.I) for name in inside):
             raise Stop(f"{wheel.name} has no licence text of {crate}")
     here = re.compile(re.escape(home.as_posix()).replace("/", r"[\\/]+").encode(), re.I)
     if named := [name for name, content in inside.items() if here.search(content)]:
