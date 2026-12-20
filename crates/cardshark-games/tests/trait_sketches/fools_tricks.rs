@@ -65,6 +65,27 @@ pub enum Mistake {
     /// Gives each kind of card the same chance, however many are left.
     WeightOfOne,
     ReturnsAddUp,
+    OrderShownToSpectator,
+    /// The turned card is reported, but seat 1 sees only its back on the table.
+    TurnedCardFaceDown,
+    /// Seat 1 is told of one card too many that was dealt to seat 0.
+    OneCardTooMany,
+    /// The rules also accept this, whenever it is refused.
+    Accepts(Actor, usize),
+    /// The rules accept moves after the last one.
+    PlaysOn,
+    /// The error for another seat names seat 0. Whoever asks is then told what
+    /// seat 0 may play.
+    RefusalNamesSeat0,
+    PlacesSwapped,
+    // Each leaves a list of the view shorter or longer than its names.
+    /// Leaves the played cards out as long as there are none.
+    PlaceLeftOut,
+    FactLeftOut,
+    /// Shows a carried-in number, but nothing is carried in.
+    NumberTooMany,
+    /// No mistake: deals nothing to seat 0, which must not show.
+    DealsNothing,
     /// Stops in the middle of showing the cards of seat 0.
     PanicsInView,
 }
@@ -258,7 +279,16 @@ impl Game for FoolsTricks {
 
     fn apply(&self, state: &mut State, by: Actor, action: Action) -> Result<State, Illegal> {
         let before = *state;
-        let refused = Err(Illegal { by, action });
+        let named = match by {
+            Actor::Seat(_) if self.has(Mistake::RefusalNamesSeat0) => Actor::Seat(Seat::new(0)),
+            _ => by,
+        };
+        let mut refused = Err(Illegal { by: named, action });
+        if self.has(Mistake::Accepts(by, action.index()))
+            || self.has(Mistake::PlaysOn) && self.node(state) == Node::Terminal
+        {
+            refused = Ok(before);
+        }
         let Some(card) = self.deck.card_type(action.index()) else {
             return refused;
         };
@@ -340,29 +370,45 @@ impl Game for FoolsTricks {
             true => (cards, 0),
             false => (vec![], cards.len()),
         };
-        out.carried_in(&[]);
+        let carried: &[i64] = if self.has(Mistake::NumberTooMany) {
+            &[0]
+        } else {
+            &[]
+        };
+        out.carried_in(carried);
+        let seat_1 = viewer == Viewer::Seat(Seat::new(1));
         for (seat, hand) in state.hands.iter().enumerate() {
             let (mut shown, hidden) = look(own(seat), all(hand));
             if self.has(Mistake::HandShownAsSet) {
                 shown.sort_unstable();
                 shown.dedup();
             }
-            out.place(Place::new(seat), shown, hidden);
+            let swapped = self.has(Mistake::PlacesSwapped) && seat < 2;
+            let place = if swapped { 1 - seat } else { seat };
+            out.place(Place::new(place), shown, hidden);
         }
         let dealt = all(&state.deal);
         let stuck = self.has(Mistake::StockNeverShrinks);
         let gone = if stuck { 0 } else { dealt.len() };
         out.place(Place::new(STOCK), [], self.deck.card_count() - gone);
-        out.place(Place::new(TURNED), state.deal[SEATS * HAND], 0);
+        let turned = state.deal[SEATS * HAND];
+        if seat_1 && self.has(Mistake::TurnedCardFaceDown) {
+            out.place(Place::new(TURNED), None, usize::from(turned.is_some()));
+        } else {
+            out.place(Place::new(TURNED), turned, 0);
+        }
         let plays = all(&state.plays);
-        out.place(Place::new(PLAYED), plays.iter().map(|play| play.1), 0);
+        if !(plays.is_empty() && self.has(Mistake::PlaceLeftOut)) {
+            out.place(Place::new(PLAYED), plays.iter().map(|play| play.1), 0);
+        }
 
         // One call for each card, as a game that deals card by card will do it.
         let silent = self.has(Mistake::DealNotReported);
         for (i, &card) in dealt.iter().enumerate().filter(|_| !silent) {
             let turned = i == SEATS * HAND;
             let place = if turned { TURNED } else { i % SEATS };
-            let (shown, hidden) = look(turned || own(place), vec![card]);
+            let (shown, mut hidden) = look(turned || own(place), vec![card]);
+            hidden += usize::from(seat_1 && i == 0 && self.has(Mistake::OneCardTooMany));
             out.dealt(Place::new(place), shown, hidden);
             if self.has(Mistake::WaveForEachCard) {
                 out.next_wave();
@@ -396,7 +442,11 @@ impl Game for FoolsTricks {
             };
             out.event(head, [card], 0);
         }
-        if self.has(Mistake::FirstCardInAction) {
+        if self.has(Mistake::DealsNothing) {
+            out.dealt(Place::new(0), None, 0);
+        }
+        let spectator = viewer == Viewer::Public && self.has(Mistake::OrderShownToSpectator);
+        if spectator || self.has(Mistake::FirstCardInAction) {
             let action = dealt.first().copied().map(Action::card);
             let head = EventHead::new(PLAY);
             out.event(EventHead { action, ..head }, [], 0);
@@ -418,10 +468,13 @@ impl Game for FoolsTricks {
         let plays: Vec<_> = plays.filter_map(play).collect();
         let mut tricks = [0; SEATS];
         for trick in plays.as_chunks::<SEATS>().0 {
-            let turned = known.place(Place::new(TURNED)).shown[0];
+            let Some(&turned) = known.place(Place::new(TURNED)).shown.first() else {
+                break;
+            };
             tricks[self.winner(trick, turned).index()] += 1;
         }
-        out.extend(tricks);
+        let left_out = usize::from(self.has(Mistake::FactLeftOut));
+        out.extend(&tricks[left_out..]);
     }
 
     fn mask(&self, view: &SeatView, out: &mut Mask) {

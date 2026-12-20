@@ -1,5 +1,7 @@
 //! A mask works on 64 actions at once. Here it is compared with a plain list.
 
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 use cardshark_core::game::{Action, Mask};
 
 #[test]
@@ -24,5 +26,9 @@ fn a_mask_is_the_same_as_a_plain_list() {
             let contained = (0..len + 70).filter(|&i| mask.contains(Action::new(i)));
             assert!(contained.eq(list.iter().map(|action| action.index())));
         }
+        // There is no room for an action that the game does not have.
+        mask.reset(len);
+        let beyond = AssertUnwindSafe(|| mask.insert(Action::new(len)));
+        assert!(catch_unwind(beyond).is_err(), "{len}");
     }
 }

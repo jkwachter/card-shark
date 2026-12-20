@@ -102,8 +102,16 @@ class Programs(unittest.TestCase):
                              ("print('steps/s: nan')", "steps/s"), ("print('steps/s: 1\\nsteps/s: 2')", "steps/s")):
             with self.assertRaises(measure.Failed, msg=code):
                 self.python(code, metric)
-        with self.assertRaises(measure.Failed):
-            measure.run(["cmd", "/c", "exit 0"], None)  # too short
+
+    def test_a_run_that_is_too_short_gives_no_figure(self):
+        # The clock is a fake, because on a busy computer even an empty program can take long.
+        def run(seconds):
+            with mock.patch.object(measure.time, "perf_counter", side_effect=[0.0, seconds]):
+                return measure.run(["cmd", "/c", "exit 0"], None)
+
+        self.assertEqual(run(measure.SHORTEST), measure.SHORTEST)
+        with self.assertRaisesRegex(measure.Failed, "One run took"):
+            run(measure.SHORTEST * 0.99)
 
 
 @windows
@@ -174,8 +182,10 @@ class Lock(unittest.TestCase):
         self.assertIn(child, measure.ask("tasklist", "/fi", f"pid eq {child}"))
         owner.kill()
         owner.wait()
-        time.sleep(0.5)
-        self.assertNotIn(child, measure.ask("tasklist", "/fi", f"pid eq {child}"))
+        until = time.monotonic() + 30  # Windows ends it a little later; left alone, it would run for 60 s
+        while child in (measure.ask("tasklist", "/fi", f"pid eq {child}") or child) and time.monotonic() < until:
+            time.sleep(0.1)
+        self.assertLess(time.monotonic(), until, "the measured program outlived its owner")
 
 
 if __name__ == "__main__":
