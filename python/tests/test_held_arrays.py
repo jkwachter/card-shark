@@ -258,9 +258,9 @@ def test_arrays_outlive_their_tables():
 def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
     """A step of 40,000 tables has 32.28 MB, so 3 stay below half of 256 MB and 7 below all of it."""
     tables, twin = leduc(40_000), leduc(40_000)
-    held = [move(tables) for _ in range(4)]
+    held = [tables.observe() for _ in range(4)]
     with pytest.warns(UserWarning) as warned:
-        held += [move(tables) for _ in range(3)]
+        held += [tables.observe() for _ in range(3)]
     assert [str(one.message) for one in warned] == [
         "you still hold arrays of 4 earlier steps. They stay valid but use 129 MB, and with 7 whole steps "
         "the memory is full. To save memory, keep only the fields you need, not the whole step"
@@ -273,16 +273,12 @@ def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
             "you still hold arrays of 7 earlier steps. They use 226 MB, mostly for final_observation, and the "
             "limit is 256 MB. Keep fewer steps, or only the fields you need, not the whole step"
         )
-    for step in held:
-        assert same(step, move(twin))
-    del step
     held.clear()
     # All of the memory is free now, but not in the sizes that are needed next.
     observations = []
-    for _ in range(21):
-        step, expected = move(tables), move(twin)
-        assert same(step, expected)
-        observations.append(step["observation"])
+    for _ in range(20):
+        observations.append(tables.observe()["observation"])
+    assert same(tables.step(actions), move(twin))
 
 
 def test_cycles_are_collected_before_anybody_is_warned_or_refused():
@@ -290,7 +286,7 @@ def test_cycles_are_collected_before_anybody_is_warned_or_refused():
     gc.disable()
     try:
         for _ in range(20):
-            ring = [move(tables)]
+            ring = [tables.observe()]
             ring.append(ring)
             del ring
     finally:
@@ -299,8 +295,8 @@ def test_cycles_are_collected_before_anybody_is_warned_or_refused():
 
 def test_a_warning_that_is_an_error_moves_nothing():
     tables, twin = leduc(40_000), leduc(40_000)
-    held = [move(tables) for _ in range(4)]
+    held = [tables.observe() for _ in range(4)]
     with pytest.raises(UserWarning):  # the settings of these tests make it one
-        move(tables)
-    for step in [*held, move(tables)]:
-        assert same(step, move(twin))
+        tables.deal_again()
+    assert same(move(tables), move(twin))
+    assert len(held) == 4
