@@ -9,16 +9,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::columns::{Memory, LEAST_STEPS};
 
-/// So much may be held and free together, or the arrays of a few steps if those
-/// are more.
-const USUAL_LIMIT: usize = 256_000_000;
+/// Whoever holds more than this may not know it.
+const MUCH: usize = 1_000_000_000;
 
 /// Memory for all columns of the steps at some tables.
 pub struct Pool {
     /// Bytes of each column.
     sizes: Vec<usize>,
-    /// So many bytes may be held and free together.
-    pub limit: usize,
+    /// So many bytes may be held and free together, if the user has set a limit.
+    limit: usize,
+    /// Above this it is time for a warning.
+    much: usize,
     shelves: Mutex<Shelves>,
 }
 
@@ -53,9 +54,11 @@ pub struct Lent {
 }
 
 impl Pool {
-    pub fn new(sizes: Vec<usize>) -> Arc<Pool> {
+    pub fn new(sizes: Vec<usize>, limit: Option<usize>) -> Arc<Pool> {
+        let usual = MUCH.max(LEAST_STEPS * sizes.iter().sum::<usize>());
         Arc::new(Pool {
-            limit: USUAL_LIMIT.max(LEAST_STEPS * sizes.iter().sum::<usize>()),
+            limit: limit.unwrap_or(usize::MAX),
+            much: limit.map_or(usual, |limit| limit / 2),
             shelves: Mutex::new(Shelves {
                 free: sizes.iter().map(|_| Vec::new()).collect(),
                 held: vec![0; sizes.len()],
@@ -83,17 +86,15 @@ impl Pool {
             let held = self.count(shelves);
             let free = self.sizes.iter().zip(&shelves.free);
             let free: usize = free.map(|(size, free)| size * free.len()).sum();
-            if held.bytes + free + new > self.limit {
+            if held.bytes + free + new > self.limit || !self.make(shelves) {
                 // Much of one column was held before, and now much of another is.
                 shelves.free.iter_mut().for_each(Vec::clear);
                 new = missing(&shelves.free);
                 if held.bytes + new > self.limit {
                     return Err(Full::Limit(held));
                 }
-            }
-            for (&size, free) in self.sizes.iter().zip(&mut shelves.free) {
-                if free.is_empty() {
-                    free.push(Memory::new(size).ok_or(Full::System(new))?);
+                if !self.make(shelves) {
+                    return Err(Full::System(new));
                 }
             }
         }
@@ -106,6 +107,17 @@ impl Pool {
         Ok(shelves.free.iter_mut().enumerate().map(lend).collect())
     }
 
+    /// New memory where none is free. Says whether the system gave it.
+    fn make(&self, shelves: &mut Shelves) -> bool {
+        let mut columns = self.sizes.iter().zip(&mut shelves.free);
+        columns.all(|(&size, free)| {
+            if free.is_empty() {
+                free.extend(Memory::new(size));
+            }
+            !free.is_empty()
+        })
+    }
+
     fn count(&self, shelves: &Shelves) -> Held {
         let bytes = self.sizes.iter().zip(&shelves.held);
         let bytes: Vec<_> = bytes.map(|(size, count)| size * count).collect();
@@ -116,10 +128,10 @@ impl Pool {
         }
     }
 
-    /// What is held, if it is more than half of what may be.
-    pub fn more_than_half(&self) -> Option<Held> {
+    /// What is held, if that is much.
+    pub fn much(&self) -> Option<Held> {
         let held = self.count(&self.shelves());
-        (held.bytes > self.limit / 2).then_some(held)
+        (held.bytes > self.much).then_some(held)
     }
 }
 

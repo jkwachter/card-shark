@@ -69,6 +69,7 @@ struct Tables {
     warned: AtomicBool,
     /// Whether the tables have moved and nobody has seen it.
     lost: AtomicBool,
+    max_held_mb: Option<usize>,
     count: usize,
     arrays: Vec<Array>,
     asarray: Py<PyAny>,
@@ -80,6 +81,7 @@ impl Tables {
     /// One seed for all tables, or one for each. Whoever calls this has checked
     /// that there are tables, and that their numbers and seeds fit.
     #[new]
+    #[pyo3(signature = (game_id, options, tables, seeds, origin, first_env, first_game, max_held_mb=None))]
     #[expect(clippy::too_many_arguments, reason = "`make` names them all")]
     fn new(
         py: Python<'_>,
@@ -90,6 +92,7 @@ impl Tables {
         origin: &str,
         first_env: u32,
         first_game: u64,
+        max_held_mb: Option<usize>,
     ) -> PyResult<Self> {
         let (game, variant) = choose(game_id, options)?;
         let origin = match origin {
@@ -125,12 +128,23 @@ impl Tables {
         };
         let columns = facts.columns.iter();
         let sizes = columns.map(|column| tables as usize * column.row_bytes());
+        let sizes: Vec<_> = sizes.collect();
+        // Whoever makes a step still holds the one before it.
+        let least = (2 * sizes.iter().sum::<usize>()).div_ceil(1_000_000);
+        if let Some(limit) = max_held_mb.filter(|&limit| limit < least) {
+            return Err(PyValueError::new_err(format!(
+                "max_held_mb is {limit}, but must be at least {least}, which two steps of {tables} \
+                 tables use"
+            )));
+        }
+        let limit = max_held_mb.map(|limit| limit.saturating_mul(1_000_000));
         Ok(Tables {
+            max_held_mb,
             count: tables as usize,
             arrays: facts.columns.iter().map(array).collect::<PyResult<_>>()?,
             asarray: numpy.getattr("asarray")?.unbind(),
             frombuffer: numpy.getattr("frombuffer")?.unbind(),
-            pool: Pool::new(sizes.collect()),
+            pool: Pool::new(sizes, limit),
             warned: AtomicBool::new(false),
             lost: AtomicBool::new(false),
             tables: Mutex::new(made),
@@ -239,11 +253,11 @@ impl Tables {
 
     /// Tells the user once, before anything moves, that much memory is held.
     fn warn(&self, py: Python<'_>) -> PyResult<()> {
-        if self.warned.load(Relaxed) || self.pool.more_than_half().is_none() {
+        if self.warned.load(Relaxed) || self.pool.much().is_none() {
             return Ok(());
         }
         collect_garbage(py)?;
-        let Some(held) = self.pool.more_than_half() else {
+        let Some(held) = self.pool.much() else {
             return Ok(());
         };
         self.warned.store(true, Relaxed);
@@ -269,12 +283,12 @@ impl Tables {
             }
         };
         let text = format!(
-            "you still hold arrays of {} earlier steps. They use {} MB, mostly for {}, and the limit \
-             is {} MB. Keep fewer steps, or only the fields you need, not the whole step",
+            "you still hold arrays of {} earlier steps. They use {} MB, mostly for {}, and max_held_mb \
+             is {}. Keep fewer steps, or only the fields you need, or raise max_held_mb",
             held.steps,
             megabytes(held.bytes),
             self.arrays[held.largest].name.bind(py),
-            megabytes(self.pool.limit)
+            self.max_held_mb.unwrap_or_default()
         );
         let class = py.import("cardshark.errors")?.getattr("BuffersExhausted")?;
         Ok(PyErr::from_value(class.call1((text,))?))

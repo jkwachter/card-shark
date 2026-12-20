@@ -33,8 +33,8 @@ def without_copy(array):
     return buffers[0].raw()
 
 
-def leduc(tables=8):
-    return Tables("leduc", {}, tables, [7], "training", 0, 0)
+def leduc(tables=8, max_held_mb=None):
+    return Tables("leduc", {}, tables, [7], "training", 0, 0, max_held_mb)
 
 
 def move(tables):
@@ -257,14 +257,23 @@ def test_arrays_outlive_their_tables():
     assert others and {name: step[name].tobytes() for name in COLUMNS} == before
 
 
-def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
-    """A step of 40,000 tables has 32.28 MB, so 3 stay below half of 256 MB and 7 below all of it."""
-    tables, twin = leduc(40_000), leduc(40_000)
+def test_a_long_rollout_is_kept_without_a_word():
+    """128 steps at 4,096 tables have 423 MB. A warning would be an error here."""
+    tables = leduc(4096)
+    kept = [move(tables)]
+    before = {name: kept[0][name].tobytes() for name in COLUMNS}
+    kept += [move(tables) for _ in range(127)]
+    assert before == {name: kept[0][name].tobytes() for name in COLUMNS}
+
+
+def test_a_limit_warns_once_at_half_and_then_stops_before_anything_moves():
+    """A step of 4,000 tables has 3.228 MB, so 3 stay below half of 25 MB and 7 below all of it."""
+    tables, twin = leduc(4000, 25), leduc(4000)
     held = [tables.observe() for _ in range(4)]
     with pytest.warns(UserWarning) as warned:
         held += [tables.observe() for _ in range(3)]
     assert [str(one.message) for one in warned] == [
-        "you still hold arrays of 4 earlier steps. They stay valid but use 129 MB. To save memory, "
+        "you still hold arrays of 4 earlier steps. They stay valid but use 13 MB. To save memory, "
         "keep only the fields you need, not the whole step"
     ]
     actions = tables.random_actions()
@@ -272,8 +281,8 @@ def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
         with pytest.raises(BuffersExhausted) as error:
             call()
         assert str(error.value) == (
-            "you still hold arrays of 7 earlier steps. They use 226 MB, mostly for final_observation, and the "
-            "limit is 256 MB. Keep fewer steps, or only the fields you need, not the whole step"
+            "you still hold arrays of 7 earlier steps. They use 23 MB, mostly for final_observation, and "
+            "max_held_mb is 25. Keep fewer steps, or only the fields you need, or raise max_held_mb"
         )
     held.clear()
     # All of the memory is free now, but not in the sizes that are needed next.
@@ -283,8 +292,23 @@ def test_too_many_held_steps_warn_once_and_then_stop_before_anything_moves():
     assert same(tables.step(actions), move(twin))
 
 
+def test_a_limit_must_hold_two_steps():
+    with pytest.raises(ValueError) as error:
+        leduc(4000, 6)
+    assert str(error.value) == (
+        "max_held_mb is 6, but must be at least 7, which two steps of 4000 tables use"
+    )
+    tables = leduc(4000, 7)
+    step = tables.observe()
+    for _ in range(10):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            step = move(tables)
+    assert step
+
+
 def test_cycles_are_collected_before_anybody_is_warned_or_refused():
-    tables = leduc(40_000)
+    tables = leduc(4000, 25)
     gc.disable()
     try:
         for _ in range(20):
@@ -296,7 +320,7 @@ def test_cycles_are_collected_before_anybody_is_warned_or_refused():
 
 
 def test_a_warning_that_is_an_error_moves_nothing():
-    tables, twin = leduc(40_000), leduc(40_000)
+    tables, twin = leduc(4000, 25), leduc(4000)
     held = [tables.observe() for _ in range(4)]
     with pytest.raises(UserWarning):  # the settings of these tests make it one
         tables.deal_again()

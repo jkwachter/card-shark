@@ -25,4 +25,4 @@ class IllegalActionError(ValueError):
 
 
 class BuffersExhausted(RuntimeError):
-    """So many arrays of earlier steps are still held that no memory is left for another step. Nothing has moved."""
+    """The arrays of earlier steps that are still held leave no room for another step below `max_held_mb`. Nothing has moved."""
