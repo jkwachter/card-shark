@@ -20,3 +20,6 @@ publish = false
 # A sum that does not fit must stop the program in both builds. Without this,
 # the release build would go on with a wrong number.
 overflow-checks = true
+# Optimize across crates: the engine and the games are separate crates, and one
+# step of a game crosses between them many times.
+lto = "thin"
