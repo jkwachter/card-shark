@@ -271,7 +271,11 @@ fn one_game_is_enough_to_find_each_mistake() {
         (HandShownToOther, false, "dealt to somebody else"),
         (WeightOfTwo, false, "but these cards are left"),
         (ReturnsAddUp, false, "what the list held before"),
-        (OpenCardFaceDown, false, "to a spectator, but not to this"),
+        (
+            OpenCardFaceDown,
+            false,
+            "\"c4\" is shown to a spectator, but not to this",
+        ),
         (OneCardTooMany, false, "cards dealt, a spectator"),
         // Chance deals the first card again, the last one, and one that the
         // deck does not have.
