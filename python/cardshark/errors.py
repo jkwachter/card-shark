@@ -22,11 +22,3 @@ class IllegalActionError(ValueError):
         legal = f"{', '.join(most)} or {last}" if most else last
         return (f"{which} is {self.action} ({self.name or 'no such action'}), "
                 f"but seat {self.seat} may only choose {legal} now. {rest}")
-
-
-class StaleStepError(RuntimeError):
-    """Something was asked of a step whose tables have moved on."""
-
-
-class BuffersExhausted(RuntimeError):
-    """So many earlier steps are still held that the memory for them is used up."""

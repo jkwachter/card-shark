@@ -20,6 +20,7 @@ const SEED: u64 = 7;
 /// Plays the same games through the binding and through the engine. Returns the
 /// checksum of every byte of every column.
 struct Compare {
+    origin: Origin,
     units_per_point: u32,
     binding: Box<dyn columns::AnyTables>,
 }
@@ -29,7 +30,7 @@ impl GameVisitor for Compare {
 
     fn visit<G: Game, E: Encoder<G> + 'static>(mut self, game: G, encoder: E) -> u32 {
         let root = RootKey::from_seed(SEED);
-        let counter = |env| GameCounter::resume(root, Origin::Training, env, 5);
+        let counter = |env| GameCounter::resume(root, self.origin, env, 5);
         let mut batch = Batch::new(game, encoder, (3..11).map(counter).collect(), &[]).unwrap();
         let (mut rows, mut actions, mut crc, mut ended) = (batch.rows(), vec![0; TABLES], !0, 0);
         let number = |batch: &Batch<G, E>, at| i64::try_from(batch.number(at).game).unwrap();
@@ -123,32 +124,35 @@ fn checksum(crc: u32, bytes: &[u8]) -> u32 {
     })
 }
 
-/// The tests in Python expect the same two numbers for one unit per point.
+/// The tests in Python expect the same three numbers for one unit per point.
 #[test]
 fn python_gets_what_the_engine_writes() {
-    for (id, units_per_point, expected) in [
-        ("kuhn", 1, 0xa2e2_b7b4),
-        ("leduc", 1, 0xbdf6_e0b9),
-        ("kuhn", 4, 0xeda4_a1d2),
+    let (training, evaluation) = (Origin::Training, Origin::Evaluation);
+    for (id, origin, units_per_point, expected) in [
+        ("kuhn", training, 1, 0xa2e2_b7b4),
+        ("leduc", training, 1, 0xbdf6_e0b9),
+        ("leduc", evaluation, 1, 0xea8c_9c21),
+        ("kuhn", training, 4, 0xeda4_a1d2),
     ] {
         let variant = find(id).unwrap().schema().default_variant();
         let set_up = SetUp {
             tables: 8,
             seeds: vec![SEED],
-            origin: Origin::Training,
+            origin,
             first_env: 3,
             first_game: 5,
             units_per_point,
         };
         let binding = visit_game(&variant, set_up).ok().unwrap();
         let compare = Compare {
+            origin,
             units_per_point,
             binding,
         };
         let found = visit_game(&variant, compare);
         assert_eq!(
             found, expected,
-            "{id} with {units_per_point} units per point"
+            "{id} for {origin:?} with {units_per_point} units per point: {found:#x}"
         );
     }
 }
