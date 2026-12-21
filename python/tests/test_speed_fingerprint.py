@@ -1,4 +1,5 @@
-"""A figure of speed counts only for correct steps. Here is what the benchmark's fingerprint sees."""
+"""A figure of speed counts only for correct steps. Here is what the benchmark's fingerprint sees;
+python/close replays the steps it was pinned on."""
 
 import importlib.util
 from pathlib import Path
@@ -15,10 +16,6 @@ def speed():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def test_python_shows_the_steps_that_the_fingerprint_was_pinned_on(speed):
-    assert {choice: speed.record(choice)[2] for choice in speed.FINGERPRINTS} == speed.FINGERPRINTS
 
 
 def test_it_covers_every_column_that_the_binding_gives(speed):
