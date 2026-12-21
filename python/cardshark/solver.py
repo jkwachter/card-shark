@@ -171,10 +171,7 @@ class TabularPolicy:
         return cls(spec, list(rows), list(rows.values()))
 
     def situation(self, i) -> Situation:
-        """Row i in words: who decides, the cards that seat sees, and the actions it has seen.
-
-        Rely on its fields; its text may become clearer in a later version.
-        """
+        """Row i in words: who decides, the cards that seat sees, and the actions it has seen."""
         number = whole(i)
         if number is None or not 0 <= number < len(self.keys):
             raise IndexError(f"i is {i!r}, but must be from 0 to {len(self.keys) - 1}")
@@ -332,8 +329,8 @@ def _situations(game_id, options):
     for seat, own, shown, happened in _native.situations(game_id, dict(options)):
         steps = [f"{word} shown" if by is None else f"seat {by} {word}" for by, word in happened]
         text = f"so far: {', '.join(steps)}" if steps else "nothing has happened yet"
-        actions = tuple((by, word) for by, word in happened if by is not None)
-        found.append(Situation(seat, tuple(own), tuple(shown), actions, f"seat {seat} holds {', '.join(own)}; {text}"))
+        found.append(Situation(seat, tuple(own), tuple(shown), tuple(step for step in happened if step[0] is not None),
+                               f"seat {seat} holds {', '.join(own)}; {text}"))
     return tuple(found)
 
 
@@ -358,7 +355,7 @@ def _rows(probs, tree, order, names):
     sums = probs.sum(axis=1)
     for j in np.flatnonzero(np.abs(sums - 1) > within)[:1]:
         raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within "
-                         f"{within:.0e} ({_words(tree, order[j])})".replace("e-0", "e-"))
+                         f"{f'{within:.0e}'.replace('e-0', 'e-')} ({_words(tree, order[j])})")
     rows = np.empty_like(probs)
     rows[order] = probs if within == 1e-9 else probs / sums[:, None]
     rows.flags.writeable = False

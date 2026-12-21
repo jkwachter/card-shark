@@ -16,12 +16,8 @@ use crate::spec::choose;
 /// The seat that decides, the codes of the cards only it sees and of those
 /// everybody sees, and what it has seen happen, in order: `(Some(seat), word)`
 /// for an action, `(None, code)` for a card that was shown.
-type Situation = (
-    usize,
-    Vec<String>,
-    Vec<String>,
-    Vec<(Option<usize>, String)>,
-);
+type Situation = (usize, Vec<String>, Vec<String>, Steps);
+type Steps = Vec<(Option<usize>, String)>;
 
 /// The situation of every information state where a seat decides, in key order.
 #[pyfunction]
@@ -43,11 +39,8 @@ impl GameVisitor for Walk {
 
     fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, _: E) -> Self::Out {
         let mut found = BTreeMap::new();
-        walk(
-            &game,
-            &mut game.start(&[]).expect("nothing is carried in"),
-            &mut found,
-        );
+        let mut state = game.start(&[]).expect("nothing is carried in");
+        walk(&game, &mut state, &mut found);
         found
     }
 }
@@ -67,17 +60,15 @@ fn walk<G: Game>(game: &G, state: &mut G::State, found: &mut BTreeMap<Vec<u8>, S
             public.fill(game, state, Viewer::Public);
             legal_actions(game, &own, &mut mask);
             actions.extend(mask.iter());
-            let key = own.knowledge().key();
-            found
-                .entry(key)
-                .or_insert_with(|| situation(game, seat, &own, &public));
+            let made = || situation(game, seat, &own, &public);
+            found.entry(own.knowledge().key()).or_insert_with(made);
             Actor::Seat(seat)
         }
     };
     for action in actions {
-        let undo = game
-            .apply(state, by, action)
-            .expect("an action that the game offered");
+        let Ok(undo) = game.apply(state, by, action) else {
+            unreachable!("the game offered it")
+        };
         walk(game, state, found);
         game.undo(state, undo);
     }
@@ -105,10 +96,6 @@ fn situation<G: Game>(game: &G, seat: Seat, own: &SeatView, public: &SeatView) -
     }
     let only_own = seen(own).into_iter().filter(|card| !shown.contains(card));
     let own = only_own.map(|card| code(&card)).collect();
-    (
-        seat.index(),
-        own,
-        shown.iter().map(code).collect(),
-        happened,
-    )
+    let shown = shown.iter().map(code).collect();
+    (seat.index(), own, shown, happened)
 }
