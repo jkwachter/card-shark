@@ -1,12 +1,13 @@
-//! Task 7 (CFR+ and DCFR) against OpenSpiel 2.0.2's CFR+ iterates (9a's file,
-//! within 1e-6), against Kuhn's value −1/18, against a brute-force NashConv on
-//! a Kuhn with unequal chance weights, DCFR against OpenSpiel's values at
-//! t = 10, and against itself. PCFR+ and
-//! HS-DCFR(30) are held (ruling of 2026-12-21).
+//! Tasks 7 and 7c (CFR+, DCFR, PCFR+) against OpenSpiel 2.0.2's CFR+ iterates
+//! (9a's file, within 1e-6), against Kuhn's value −1/18, against a brute-force
+//! NashConv on a Kuhn with unequal chance weights, DCFR against OpenSpiel's
+//! values at t = 10, PCFR+ against its definition at t = 10, and against
+//! itself. HS-DCFR(30) and es-mccfr come in iteration 04 (P35).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use cardshark_algos::best_response::exploitability;
 use cardshark_algos::cfr::{solve, Solver};
 use cardshark_algos::policy::{Algorithm, TabularPolicy};
 use cardshark_core::game::*;
@@ -243,17 +244,20 @@ fn nash_conv(tree: &TreeHandle, policy: &TabularPolicy) -> f64 {
     total
 }
 
-/// Essential (Lead, after AUD-12): on Kuhn with unequal chance weights, CFR+
-/// and DCFR come within 1e-3 chips of equilibrium by a brute-force NashConv,
-/// so their value is the game's within that much.
-#[test]
-fn cfr_plus_and_dcfr_weigh_chance_by_its_weights() {
+fn weighted() -> TreeHandle {
     let variant = kuhn().default_variant();
     let game = Weighted(SmallPoker::new(&variant));
-    let tree =
-        TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000_000).unwrap();
+    TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000_000).unwrap()
+}
+
+/// Essential (Lead, after AUD-12): on Kuhn with unequal chance weights, CFR+,
+/// DCFR and PCFR+ come within 1e-3 chips of equilibrium by a brute-force
+/// NashConv, so their value is the game's within that much.
+#[test]
+fn every_solver_weighs_chance_by_its_weights() {
+    let tree = weighted();
     assert!(tree.weights(0).windows(2).any(|w| w[0] != w[1]));
-    for algorithm in [Algorithm::CfrPlus, Algorithm::Dcfr] {
+    for algorithm in [Algorithm::CfrPlus, Algorithm::Dcfr, Algorithm::PcfrPlus] {
         let gap = nash_conv(&tree, &solve(&tree, algorithm, 1_000));
         assert!(gap <= 1e-3, "{}: NashConv {gap:.1e}", algorithm.as_str());
     }
@@ -312,16 +316,15 @@ fn dcfr_iterates_equal_openspiel_at_ten() {
     }
 }
 
-/// Essential (RL B, review round 1): what the solver refuses (es-mccfr, the
-/// held pcfr+ and hs-dcfr-30, 0 iterations, an iteration beyond the planned
-/// end), in one table; a held name admitted would run silently as DCFR.
+/// Essential (RL B, review round 1): what the solver refuses (es-mccfr and
+/// hs-dcfr-30, which come in iteration 04, 0 iterations, an iteration beyond
+/// the planned end), in one table.
 #[test]
 fn a_solver_refuses_what_it_cannot_do() {
     let tree = tree("kuhn");
-    use Algorithm::{CfrPlus, EsMccfr, HsDcfr30, PcfrPlus};
+    use Algorithm::{CfrPlus, EsMccfr, HsDcfr30};
     let cases = [
         (EsMccfr, 10, 0),
-        (PcfrPlus, 10, 0),
         (HsDcfr30, 10, 0),
         (CfrPlus, 0, 0),
         (CfrPlus, 1, 2),
@@ -334,4 +337,62 @@ fn a_solver_refuses_what_it_cannot_do() {
         let name = algorithm.as_str();
         assert!(refused.is_err(), "{name}, planned {planned}, run {run}");
     }
+}
+
+/// Essential (task 7c): PCFR+ after 10 iterations, seat 0's value under the
+/// average policy, from `pcfr_ref.py` (sha256 9c275cfb…15773) in
+/// `rl-researcher-a/shared/2026-12-21_pcfr-pins/`, which evaluates every
+/// prediction from scratch instead of bottom-up. A prediction made with the
+/// old strategies below misses by 1.3e-3 or more.
+#[test]
+fn pcfr_plus_equals_its_definition_at_ten() {
+    let pins = [
+        (tree("kuhn"), -0.06124185236067636),
+        (weighted(), -0.27522051248727963),
+        (tree("leduc"), -0.20833439111077637),
+    ];
+    for (tree, pin) in pins {
+        let ours = value(&tree, solve(&tree, Algorithm::PcfrPlus, 10).probs(), 0, 0);
+        assert!((ours - pin).abs() <= 1e-9, "{ours}, by definition {pin}");
+    }
+}
+
+/// Essential (charter: exploitability falls to the expected order; Lead: DCFR
+/// on Leduc). On Leduc, by task 6's best response, each solver's exploitability
+/// falls from 1 to 10 to 100 iterations and ends at most 3e-2: 1.7 times the
+/// slowest measured (PCFR+, 1.80e-2), below the 0.068 of a uniform average and
+/// the 0.133 of CFR+ without its clip (RL B, review of 7c).
+#[test]
+fn exploitability_falls_on_leduc() {
+    let tree = tree("leduc");
+    for algorithm in [Algorithm::CfrPlus, Algorithm::Dcfr, Algorithm::PcfrPlus] {
+        let (mut solver, mut last) = (Solver::new(&tree, algorithm, 100), f64::INFINITY);
+        for checkpoint in [1, 10, 100] {
+            while solver.done() < checkpoint {
+                solver.iterate();
+            }
+            let now = exploitability(&tree, &solver.average_policy())
+                .unwrap()
+                .value;
+            let name = algorithm.as_str();
+            assert!(
+                now < last,
+                "{name}: {now:.2e} at {checkpoint}, {last:.2e} before"
+            );
+            last = now;
+        }
+        assert!(last <= 3e-2, "{}: {last:.2e} at 100", algorithm.as_str());
+    }
+}
+
+/// Essential (charter): CFR+ brings Leduc to an exploitability of at most
+/// 1e-3 chips per game.
+#[test]
+#[ignore = "charter 03 runs the solve of Leduc to 1e-3 in --close"]
+fn cfr_plus_solves_leduc_to_a_thousandth() {
+    let tree = tree("leduc");
+    let value = exploitability(&tree, &solve(&tree, Algorithm::CfrPlus, 1_000))
+        .unwrap()
+        .value;
+    assert!(value <= 1e-3, "exploitability {value:.2e}");
 }
