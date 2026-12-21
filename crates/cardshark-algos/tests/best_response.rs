@@ -331,6 +331,14 @@ fn figures_carry_their_maker_and_refusals_are_named() {
             EvaluationError::Policy(PolicyError::OtherTree),
         ),
         (
+            best_response(&kuhn, &uniform, Seat::new(0)).unwrap_err(),
+            EvaluationError::Policy(PolicyError::OtherTree),
+        ),
+        (
+            policy_values(&kuhn, &uniform).unwrap_err(),
+            EvaluationError::Policy(PolicyError::OtherTree),
+        ),
+        (
             best_response(&kuhn, &solved, Seat::new(2)).unwrap_err(),
             EvaluationError::Seat {
                 seat: 2,

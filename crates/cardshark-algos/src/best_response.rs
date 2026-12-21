@@ -26,7 +26,7 @@ use crate::policy::{Algorithm, PolicyError, TabularPolicy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Unit {
     /// A game is one deal; the value is in chips, already divided by the
-    /// variant's `return_scale`.
+    /// variant's `return_scale` (`units_per_point` in Python).
     ChipsPerGame,
 }
 
