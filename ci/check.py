@@ -2,7 +2,8 @@
 
     python ci/check.py            in the official container
     python ci/check.py --native   on this computer, with the tools installed here
-    python ci/check.py --both     one after the other, as a review needs it
+    python ci/check.py --both     one after the other, as a review needs it; the second
+                                  runs in debug only the tests of the binding
 
 It stops at the first failure and names the cause. While somebody measures speed
 on this computer, it waits.
@@ -37,6 +38,9 @@ STEPS = [
     ("tests, release", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release"]),
     ("Python tests", [sys.executable, "ci/python_tests.py"]),
 ]
+# Charter 02: with --both, the computer runs in debug only the binding's tests, because
+# the container has run all of them, and the release tests run in both places.
+BINDING_ONLY = ["cargo", "test", "-p", "cardshark-batch", "--test", "engine", "--locked", "--no-fail-fast", "--", "binding::"]
 # These tests show that a wrong number stops the build. Without its checks a
 # debug build would leave the second one out, and Cargo would not say so.
 SAFE_BUILD = {
@@ -79,7 +83,7 @@ def failed(step: str, cause: str, output: str = "") -> int:
     return 1
 
 
-def check_here(place: str) -> int:
+def check_here(place: str, all_debug: bool = True) -> int:
     start = time.perf_counter()
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin"
     # Cargo's own warnings, such as an unused dependency, count as errors too.
@@ -90,6 +94,8 @@ def check_here(place: str) -> int:
     for name, command in STEPS:
         began = time.perf_counter()
         note = ""
+        if name == "tests, debug" and not all_debug:
+            name, command = "tests, debug, binding only", BINDING_ONLY
         if command is None:
             from crate_rules import problems
 
@@ -113,8 +119,9 @@ def check_here(place: str) -> int:
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
             elif name == "Python tests":
                 note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
-        print(f"  ok  {name:24} {time.perf_counter() - began:6.1f} s{note}", flush=True)
-    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s", flush=True)
+        print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
+    only = "" if all_debug else ", with debug tests of the binding only; the container ran all"
+    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s{only}", flush=True)
     return 0
 
 
@@ -153,7 +160,7 @@ def main() -> int:
     if not result and (asked.native or asked.both):
         from machine_lock import together
 
-        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native"))
+        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native", all_debug=asked.native))
     if not result and changes:
         print(f"Not in the commit: {changes} changed or new files. The result holds only with them.")
     return result
