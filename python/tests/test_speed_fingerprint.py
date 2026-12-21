@@ -7,7 +7,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import cardshark  # noqa: F401  imported while collecting, so that no test pays for it
+
 SPEED = Path(__file__).resolve().parents[1] / "benches" / "test_leduc.py"
+# Of the first step and the 100 after it, for each way of choosing: the start of what the close replays,
+# about 0.2 s. Any value, type or shape of any column changes it.
+FIRST_STEPS, FIRST_FINGERPRINTS = 100, {
+    "numpy": "c7c4a7c6e270becaf88810e8f4cf60fb74d06d3d1f53c0874d71fc5c40c4fe90",
+    "engine": "0adaafd0de6ed6bfc2bde089cf08b4b77ffb7fc7414841433af8a2a3446426c2"}
 
 
 @pytest.fixture(scope="module")
@@ -16,6 +23,11 @@ def speed():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_python_shows_the_first_steps_that_the_fingerprint_was_pinned_on(speed):
+    found = {choice: speed.record(choice, FIRST_STEPS)[2] for choice in FIRST_FINGERPRINTS}
+    assert found == FIRST_FINGERPRINTS
 
 
 def test_it_covers_every_column_that_the_binding_gives(speed):
