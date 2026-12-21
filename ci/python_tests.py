@@ -1,11 +1,12 @@
 """Build the install file of cardshark and run the Python tests against it.
 
-    python ci/python_tests.py [words for pytest]
+    python ci/python_tests.py [--all-pythons] [words for pytest]
 
-A part of ci/check.py. The tests run in the oldest and the newest Python that we
-support, always against the installed file and never against the source folder.
-Nothing is installed into your own Python: on Windows, the two environments lie in
-target/python. The container has them already.
+A part of ci/check.py. The tests run in the oldest Python that we support, and with
+--all-pythons also in the newest; ci/wheel.py runs them in all at the close. Always
+against the installed file, never against the source folder. Nothing is installed
+into your own Python: on Windows, the environments lie in target/python. The
+container has them already.
 """
 
 import hashlib
@@ -78,7 +79,9 @@ def built_from(root: Path = ROOT) -> str:
 def main(words: list[str]) -> None:
     os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
     uv, maturin = tool("uv"), tool("maturin")
-    pythons = {python: environment(python, uv) for python in PYTHONS}
+    every = "--all-pythons" in words  # the complete check takes 3.11 only, to stay within 240 s (charter 02)
+    words = [word for word in words if word != "--all-pythons"]
+    pythons = {python: environment(python, uv) for python in (PYTHONS if every else PYTHONS[:1])}
     out = TARGET / "wheels"
     shutil.rmtree(out, ignore_errors=True)
     source = built_from()

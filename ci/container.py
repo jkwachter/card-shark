@@ -1,7 +1,7 @@
 """Run a command in cardshark's official build container.
 
     python ci/container.py cargo test --workspace --locked
-    python ci/container.py --memory 1g python ci/python_tests.py python/limits
+    python ci/container.py --memory 1g python ci/python_tests.py --all-pythons python/limits
 
 The image is built on first use, and again when one of its pins changes. While
 somebody measures speed on this computer, it waits.
