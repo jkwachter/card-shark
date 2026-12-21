@@ -155,10 +155,10 @@ def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
                 if not counts[0] and command is BINDING_ONLY:
                     return failed(name, "no test of the binding ran. Its tests moved: change BINDING_ONLY.")
-            elif name == "Python tests":
+            elif name.startswith("Python tests"):
                 note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
         print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
-    only = "" if all_debug else ", with debug tests of the binding only; the container ran all"
+    only = "" if all_debug or close else ", with debug tests of the binding only; the container ran all"
     pythons = "" if close else ". Python tests in 3.11 only; 3.15 runs in ci/wheel.py at the close"
     print(f"PASSED{' for the close' if close else ''} on {place} in {time.perf_counter() - start:.0f} s{only}{pythons}", flush=True)
     return 0
