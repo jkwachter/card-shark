@@ -61,8 +61,8 @@ impl TreeId {
                 digest = (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
             }
         };
-        for index in 0..tree.info_state_count() {
-            let key = tree.info_state_key(index as InfoStateIndex);
+        for index in (0..).take(tree.info_state_count()) {
+            let key = tree.info_state_key(index);
             eat(&(key.len() as u64).to_le_bytes());
             eat(key);
         }
@@ -122,8 +122,7 @@ impl TabularPolicy {
                 given: probs.len(),
             });
         }
-        for (index, row) in probs.chunks(id.width.max(1)).enumerate() {
-            let index = index as InfoStateIndex;
+        for (index, row) in (0..).zip(probs.chunks(id.width.max(1))) {
             let legal = tree.info_state_actions(index);
             let problem = if row.iter().any(|p| !(0.0..=1.0).contains(p)) {
                 Some("has a number that is not from 0 to 1")
@@ -155,8 +154,8 @@ impl TabularPolicy {
     pub fn uniform(tree: &TreeHandle) -> TabularPolicy {
         let width = tree.action_count();
         let mut probs = vec![0.0; tree.info_state_count() * width];
-        for (index, row) in probs.chunks_mut(width.max(1)).enumerate() {
-            let legal = tree.info_state_actions(index as InfoStateIndex);
+        for (index, row) in (0..).zip(probs.chunks_mut(width.max(1))) {
+            let legal = tree.info_state_actions(index);
             for action in legal {
                 row[action.index()] = 1.0 / legal.len() as f64;
             }

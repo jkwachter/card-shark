@@ -2,7 +2,7 @@
 //! a distribution over the legal actions of each information state.
 
 use cardshark_algos::policy::{Algorithm, PolicyError, TabularPolicy};
-use cardshark_core::tree::{InfoStateIndex, TreeHandle};
+use cardshark_core::tree::TreeHandle;
 use cardshark_core::variant::Value;
 use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker};
 
@@ -35,7 +35,7 @@ fn policies_belong_to_one_tree_and_hold_distributions() {
             TabularPolicy::new(&tree, uniform.probs().to_vec()),
             Ok(uniform.clone())
         );
-        for i in 0..tree.info_state_count() as InfoStateIndex {
+        for i in (0..).take(tree.info_state_count()) {
             let share = 1.0 / tree.info_state_actions(i).len() as f64;
             assert!(
                 uniform.row(i).iter().all(|&p| p == 0.0 || p == share),
@@ -54,14 +54,13 @@ fn policies_belong_to_one_tree_and_hold_distributions() {
     let illegal = (0..kuhn.action_count())
         .find(|&a| !kuhn.info_state_actions(0).iter().any(|l| l.index() == a))
         .unwrap();
-    let cases: [(&str, &dyn Fn(&mut Vec<f64>)); 3] = [
-        ("illegal", &|p| (p[illegal], p[legal]) = (p[legal], 0.0)),
-        ("sum", &|p| p[legal] += 0.1),
-        ("nan", &|p| p[legal] = f64::NAN),
-    ];
-    for (what, change) in cases {
+    for what in ["illegal", "sum", "nan"] {
         let mut probs = good.clone();
-        change(&mut probs);
+        match what {
+            "illegal" => (probs[illegal], probs[legal]) = (probs[legal], 0.0),
+            "sum" => probs[legal] += 0.1,
+            _ => probs[legal] = f64::NAN,
+        }
         let result = TabularPolicy::new(&kuhn, probs);
         assert!(
             matches!(result, Err(PolicyError::Row { index: 0, .. })),
