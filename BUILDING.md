@@ -78,7 +78,7 @@ This makes one file for Linux in the container and one for Windows, and puts bot
 
 It installs the file into empty environments, without network, with only NumPy beside it: in all five Pythons in the container, in 3.11 and 3.15 on Windows. `import cardshark` there must take at most a second, use no network, start no program and not ask for an ML library. Python reports these things about itself; what the engine in Rust does, it cannot see. Then all Python tests run.
 
-The file holds the Python package, the engine, and the licence texts of every crate in it and of Rust's library. A crate without MIT or Apache-2.0 is refused, and so is a file that names a folder of your computer.
+The file holds the Python package, the engine, `NOTICE` with the code we adapted from others, and the licence texts of every crate in it and of Rust's library. A crate whose licence leaves anything but MIT, Apache-2.0, BSD, ISC, Zlib or Unicode is refused (P29), and so is a Python dependency not listed in `RUNTIME` of `ci/wheel_check.py`, and a file that names a folder of your computer.
 
 ## How fast is it?
 

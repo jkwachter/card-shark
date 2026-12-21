@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/cardshark-core",
+    "crates/cardshark-algos",
     "crates/cardshark-games",
     "crates/cardshark-batch",
     "crates/cardshark-bench",

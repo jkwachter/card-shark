@@ -7,8 +7,9 @@ name = "cardshark"
 description = "Card games for research on imperfect information"
 dynamic = ["version"]
 license = "Apache-2.0"
-# ci/wheel.py puts the texts of everything that is compiled in into licenses/.
-license-files = ["LICENSE", "licenses/*"]
+# ci/wheel.py puts the texts of everything that is compiled in into licenses/. NOTICE names
+# the code we adapted from others (P30); Apache-2.0 asks that it goes along.
+license-files = ["LICENSE", "NOTICE", "licenses/*"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26"]
 

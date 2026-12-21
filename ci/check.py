@@ -41,11 +41,13 @@ STEPS = [
 # Charter 02: with --both, the computer runs in debug only the binding's tests, because
 # the container has run all of them, and the release tests run in both places.
 BINDING_ONLY = ["cargo", "test", "-p", "cardshark-batch", "--test", "engine", "--locked", "--no-fail-fast", "--", "binding::"]
-# These tests show that a wrong number stops the build. Without its checks a
-# debug build would leave the second one out, and Cargo would not say so.
-SAFE_BUILD = {
-    "tests, debug": ["a_sum_that_does_not_fit_stops_every_build", "debug_assertions_stop_the_debug_build"],
-    "tests, release": ["a_sum_that_does_not_fit_stops_every_build"],
+# Tests that must have run and passed. The first show that a wrong number stops the build:
+# without its checks a debug build would leave the second one out, and Cargo would not say
+# so. The binding's tests are named, so that none can move away from BINDING_ONLY unseen.
+MUST_RUN = {
+    "tests, debug": ["safe_build::a_sum_that_does_not_fit_stops_every_build - should panic", "safe_build::debug_assertions_stop_the_debug_build - should panic"],
+    "tests, release": ["safe_build::a_sum_that_does_not_fit_stops_every_build - should panic"],
+    "tests, debug, binding only": ["binding::memory_is_counted_where_it_is", "binding::python_gets_what_the_engine_writes"],
 }
 HINTS = {
     "format": "Run: cargo fmt --all",
@@ -112,13 +114,11 @@ def check_here(place: str, all_debug: bool = True) -> int:
                     badly_formatted = name == "format" and not re.search(r"^error", done.stdout, re.M)
                     cause = HINTS["format"] if badly_formatted else first_complaint(done.stdout)
                 return failed(name, cause, done.stdout)
-            if missing := [test for test in SAFE_BUILD.get(name, []) if f"safe_build::{test} - should panic ... ok" not in done.stdout]:
-                return failed(name, f"{', '.join(missing)} did not run. Either the build has no overflow checks or debug assertions, or the test is gone.")
+            if missing := [test for test in MUST_RUN.get(name, []) if f"test {test} ... ok" not in done.stdout]:
+                return failed(name, f"{', '.join(missing)} did not run. The build lacks its checks, or the test moved: change MUST_RUN.")
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
-                if not counts[0] and command is BINDING_ONLY:
-                    return failed(name, "no test of the binding ran. Its tests moved: change BINDING_ONLY.")
             elif name == "Python tests":
                 note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
         print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
