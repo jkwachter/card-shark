@@ -15,3 +15,4 @@ mod small_poker;
 mod small_poker_variants;
 #[path = "../trait_sketches/mod.rs"]
 mod trait_sketches;
+mod tree;
