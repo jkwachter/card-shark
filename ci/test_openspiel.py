@@ -14,17 +14,24 @@ import openspiel  # noqa: E402
 
 ROOT = openspiel.ROOT
 OWN = {"ci/openspiel.Dockerfile", "ci/openspiel.py", "ci/openspiel.txt", "ci/test_openspiel.py"}
-# Lines that name it only to refuse it: the import ban of the wheel and its test.
-REFUSALS = {"ci/wheel_check.py": 1, "ci/test_wheel.py": 1}
+# The only lines elsewhere that may name it, word for word: the import ban of the wheel and its test.
+REFUSALS = {
+    "ci/wheel_check.py": 'if event == "import" and words[0].split(".")[0] in {"torch", "jax", "jaxlib", "tensorflow", "onnxruntime", "flax", "keras", "pyspiel", "open_spiel"}:',
+    "ci/test_wheel.py": '("import pyspiel", quiet + "import pyspiel"),'}
 
 
 def naming(root: Path) -> list[str]:
-    """Files of the check, the tests or the package that name OpenSpiel more often than to refuse it."""
-    files = [file for file in sorted((root / "ci").rglob("*")) + sorted((root / "python").rglob("*.py")) + [root / "pyproject.toml"]
-             if file.is_file() and "__pycache__" not in file.parts and file.relative_to(root).as_posix() not in OWN]
-    found = {file.relative_to(root).as_posix(): len(re.findall(r"^.*(?:open_?spiel|pyspiel)", file.read_text(encoding="utf-8"), re.I | re.M)) for file in files}
-    return [name for name, count in found.items() if count > REFUSALS.get(name, 0)]
-
+    """Files of the check, the tests or the package with a line that names OpenSpiel, other than its refusal."""
+    found = []
+    for file in sorted((root / "ci").rglob("*")) + sorted((root / "python").rglob("*.py")) + [root / "pyproject.toml"]:
+        name = file.relative_to(root).as_posix()
+        if file.is_file() and "__pycache__" not in file.parts and name not in OWN:
+            lines = [line.strip() for line in file.read_text(encoding="utf-8").splitlines() if re.search(r"open_?spiel|pyspiel", line, re.I)]
+            if REFUSALS.get(name) in lines:
+                lines.remove(REFUSALS[name])
+            if lines:
+                found.append(name)
+    return found
 
 class Apart(unittest.TestCase):
     def test_every_file_is_pinned_by_its_hash(self):
@@ -45,14 +52,17 @@ class Apart(unittest.TestCase):
         self.assertEqual(naming(ROOT), [])
 
     def test_a_planted_import_anywhere_is_found(self):
+        ban, case = REFUSALS["ci/wheel_check.py"], REFUSALS["ci/test_wheel.py"]
         planted = {"ci/crate_rules.py": "import openspiel\n", "ci/machine_lock.py": "import pyspiel\n", "python/tests/test_a.py": "import pyspiel\n",
-                   "ci/wheel_check.py": "{'pyspiel', 'open_spiel'}\nimport open_spiel\n", "ci/test_wheel.py": "'import pyspiel'\n", "ci/openspiel.py": "import pyspiel\n",
-                   "pyproject.toml": ""}
+                   "ci/wheel_check.py": f"    {ban}\n", "ci/test_wheel.py": f"{case}\n{case}\n", "ci/wheel.py": ban.replace("keras", "keras2") + "\n",
+                   "ci/openspiel.py": "import pyspiel\n", "pyproject.toml": ""}
         with tempfile.TemporaryDirectory() as folder:
             for name, text in planted.items():
                 (Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(folder) / name).write_text(text)
-            self.assertEqual(naming(Path(folder)), ["ci/crate_rules.py", "ci/machine_lock.py", "ci/wheel_check.py", "python/tests/test_a.py"])
+            self.assertEqual(naming(Path(folder)), ["ci/crate_rules.py", "ci/machine_lock.py", "ci/test_wheel.py", "ci/wheel.py", "python/tests/test_a.py"])
+            (Path(folder) / "ci/wheel_check.py").write_text(ban.replace("keras", "keras2"))
+            self.assertIn("ci/wheel_check.py", naming(Path(folder)))
 
 
 if __name__ == "__main__":

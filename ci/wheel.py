@@ -25,10 +25,14 @@ CARGO = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
 
 
 def permitted(expression: str) -> bool:
-    """Whether an SPDX expression such as "(MIT OR Apache-2.0) AND Unicode-3.0" leaves only licences of the list."""
-    words = re.findall(r"[()]|[\w.+-]+", re.sub(r" WITH [\w.-]+", "", expression))
-    known = {"AND": " and ", "OR": " or ", "(": "(", ")": ")"}
-    return bool(words) and eval("".join(known.get(word) or str(word.removesuffix("+") in PERMITTED) for word in words), {"__builtins__": {}})
+    """Whether an SPDX expression such as "(MIT OR Apache-2.0) AND Unicode-3.0" leaves only licences of the list.
+    ValueError if it is no expression, such as "MIT or Apache-2.0"."""
+    words = re.findall(r"[()]|[^\s()]+", re.sub(r" WITH [\w.-]+", "", expression))
+    known = {"AND": "and", "OR": "or", "(": "(", ")": ")"}
+    try:
+        return bool(words) and eval(" ".join(known.get(word) or str(word.removesuffix("+") in PERMITTED) for word in words), {"__builtins__": {}})
+    except SyntaxError:
+        raise ValueError(expression) from None
 
 
 def shipped() -> dict[str, Path]:
@@ -37,7 +41,11 @@ def shipped() -> dict[str, Path]:
     found = {}
     for name, version, licence in re.findall(r"^(\S+) v(\S+)(?: \(.*\))?\|(.*)$", tree, re.M):
         if not name.startswith("cardshark-"):
-            if not permitted(licence):
+            try:
+                allowed = permitted(licence)
+            except ValueError:
+                raise Stop(f"{name} has the licence {licence!r}, which is no SPDX expression that ci/wheel.py can read. Ask before allowing it (P29)") from None
+            if not allowed:
                 raise Stop(f"{name} has the licence {licence}. Only these are allowed without asking the user (P29): {', '.join(sorted(PERMITTED))}")
             found[f"{name}-{version}"], = CARGO.glob(f"registry/src/*/{name}-{version}")
     return found

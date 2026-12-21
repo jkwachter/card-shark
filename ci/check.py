@@ -184,18 +184,28 @@ def capital_letters(files: list[str]) -> list[str]:
     return [file for file in files if file.endswith(".rs") and file != file.lower()]
 
 
-def at_once(container: list[str], here) -> int:
-    """Both halves at the same time, each printed whole when both have ended: the container first."""
+def at_once(containers: list[list[str]], here) -> int:
+    """Both halves at the same time, each printed whole when both have ended: the container first.
+    The commands of the container half run one after the other, until one fails."""
     print("The container and this computer check at once; each result follows when both are done.", flush=True)
-    away = subprocess.Popen(container, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     heard: list[str] = []
-    listener = threading.Thread(target=lambda: heard.append(away.stdout.read()))
+    codes: list[int] = []
+
+    def away() -> None:
+        for command in containers:
+            done = subprocess.run(command, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            heard.append(done.stdout)
+            codes.append(done.returncode)
+            if done.returncode:
+                break
+
+    listener = threading.Thread(target=away)
     listener.start()
     with contextlib.redirect_stdout(io.StringIO()) as kept:
         result = here()
     listener.join()
-    print(heard[0], kept.getvalue(), sep="", end="", flush=True)
-    return away.wait() or result
+    print(*heard, kept.getvalue(), sep="", end="", flush=True)
+    return next(filter(None, codes), 0) or result
 
 
 def main() -> int:
@@ -221,11 +231,13 @@ def main() -> int:
     from machine_lock import together
 
     inside = ["python", "ci/check.py", "--inside", *(["--close"] if asked.close else [])]
+    # The close also runs the tests of python/limits, under a limit of memory; after the rest, when the engine is built.
+    halves = [inside] + ([["--memory", "1g", "python", "ci/python_tests.py", "--all-pythons", "python/limits"]] if asked.close else [])
     here = lambda: together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native", asked.native, asked.close))  # noqa: E731
     if asked.both and not asked.one_after_other:
-        result = at_once([sys.executable, "ci/container.py", *inside], here)
+        result = at_once([[sys.executable, "ci/container.py", *half] for half in halves], here)
     else:
-        result = 0 if asked.native else in_container(inside)
+        result = 0 if asked.native else next(filter(None, map(in_container, halves)), 0)
         if not result and (asked.native or asked.both):
             result = here()
     if not result and changes:
