@@ -22,7 +22,7 @@ Run all commands in the top folder of the repository.
 python ci/check.py
 ```
 
-This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs.
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs. With `--both`, your computer runs in debug only the tests of the binding, because the container has run them all; the release tests run in both places.
 
 `PASSED` means no more than this list says. These things stay green:
 
@@ -36,6 +36,7 @@ This runs every check in the official container and stops at the first failure, 
 - **A broken link in the documentation.**
 - **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
 - **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
+- **A fault that only a debug build on Windows shows,** with `--both`: there, only the binding's tests run in debug. The same tests run in release on Windows and in debug in the container. `--native` alone runs all.
 - **The other Pythons.** The Python tests run in 3.11 with NumPy 1.26 and in 3.15 with NumPy 2.5, and not in those between; `ci/wheel.py` tests them.
 - **A failed debug assertion that only Python reaches.** The Python tests use the release build. Overflow checks are on.
 - **A skipped Python test,** which is counted in the output.
