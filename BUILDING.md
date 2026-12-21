@@ -60,7 +60,7 @@ python ci/python_tests.py -k version
 
 This builds the install file, installs it into the environment of Python 3.11 (`--all-pythons`: also 3.15) and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15, when it is asked for, is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
 
-Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the check does not run them. Run them after the check, when the engine is built, or the build itself may hit the limit:
+Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the regular check does not run them; `python ci/check.py --close --both` does, after the rest of its container half. To run them alone, after the check, when the engine is built, or the build itself may hit the limit:
 
 ```
 python ci/container.py --memory 1g python ci/python_tests.py --all-pythons python/limits

@@ -1,6 +1,7 @@
 """Breaks every rule of ci/wheel_check.py once. Run by ci/wheel.py."""
 
 import contextlib
+import re
 import sys
 import tempfile
 import unittest
@@ -103,6 +104,12 @@ class Licences(unittest.TestCase):
             self.assertTrue(wheel.permitted(expression), expression)
         for expression in ("GPL-3.0-only", "MIT AND GPL-3.0", "MPL-2.0", "(MIT OR Apache-2.0) AND LGPL-2.1", "", "__import__"):
             self.assertFalse(wheel.permitted(expression), expression)
+
+    def test_a_licence_that_cannot_be_read_is_refused_by_name(self):
+        for licence in ("MIT or Apache-2.0", "MIT AND", "(MIT", "MIT Apache-2.0", "MIT (Apache-2.0)", "MIT OR ()", "__import__('os')"):
+            with self.tree(f"odd v1.0.0|{licence}\n"), self.assertRaisesRegex(Stop, f"odd has the licence {re.escape(repr(licence))}, which is no SPDX"):
+                wheel.shipped()
+        self.assertFalse(wheel.permitted("MIT/Apache-2.0"))
 
     def test_every_crate_needs_a_source(self):
         with self.tree("gone v9.9.9|MIT\n"), contextlib.suppress(ValueError):

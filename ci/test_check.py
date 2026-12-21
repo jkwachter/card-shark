@@ -52,10 +52,22 @@ class AtOnce(unittest.TestCase):
         away = [sys.executable, "-c", "import time; time.sleep(1); print('container'); raise SystemExit(1)"]
         start, out = time.perf_counter(), io.StringIO()
         with contextlib.redirect_stdout(out):
-            result = check.at_once(away, lambda: time.sleep(1) or print("here") or 0)
+            result = check.at_once([away, [sys.executable, "-c", "print('never')"]], lambda: time.sleep(1) or print("here") or 0)
         self.assertLess(time.perf_counter() - start, 1.8)
-        self.assertTrue(out.getvalue().endswith("container\nhere\n"), out.getvalue())
+        self.assertTrue(out.getvalue().endswith("container\nhere\n\nFAILED in the container; the lines above say where.\n"), out.getvalue())
+        self.assertNotIn("never", out.getvalue())  # the container half stops at its first failure
         self.assertEqual(result, 1)  # either half failing fails the whole
+
+    def test_the_last_line_names_each_half_that_failed(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check.at_once([[sys.executable, "-c", "print('PASSED')"]], lambda: print("PASSED here") or 1), 1)
+        self.assertTrue(out.getvalue().endswith("PASSED here\n\nFAILED in this computer; the lines above say where.\n"), out.getvalue())
+
+    def test_the_container_half_runs_its_commands_in_turn(self):
+        say = [[sys.executable, "-c", f"print('{word}')"] for word in ("first", "second")]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(check.at_once(say, lambda: print("here") or 0), 0)
+        self.assertTrue(out.getvalue().endswith("first\nsecond\nhere\n"), out.getvalue())
 
 
 if __name__ == "__main__":
