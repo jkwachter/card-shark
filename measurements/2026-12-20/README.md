@@ -26,8 +26,8 @@ A fourth one, at 17:46:43, came less than 10 minutes after the second and does n
 One record of each tool is VOID (the processor changed its speed by 3.2% and 6.9%) and was repeated. The two tools agree within 2.1% and 1.7%.
 
 ## The difference between Python and the engine
-- **`recorded` through Python takes 15 to 25 µs more than natively** (13 to 22%, beyond the spread of 7.6%). That is the boundary, 0.06 to 0.1 µs per table: converting the actions, the locks, and eleven NumPy arrays per step. `binding`, which skips `VecEnv` and `VecStep`, is only 1 to 3 µs faster, so the Python classes cost little.
+- **`recorded` through Python takes more than natively:** by the means of the ten runs 15 to 25 µs (13 to 22%, beyond their spread of 7.6%), by their medians 8 to 20 µs (6.5 to 17%, not clearly beyond their spread of 10.2%). Criterion gives one figure, 116.4 µs. This is the boundary, 0.03 to 0.1 µs per table. What it consists of, converting the actions, the locks and eleven NumPy arrays per step, is inferred, not measured apart. `binding`, which skips `VecEnv` and `VecStep`, is only 1 to 3 µs faster, so the Python classes cost little.
 - **`random` through Python is faster than `random` natively:** the native one includes the engine's own random choice, about 78 µs (194.3 − 116.4). NumPy chooses for all 256 rows in 17 to 27 µs (`random` − `recorded`). `engine`, the engine's choice through Python, is 27 to 49 µs above the native `random`: the boundary, and the list of actions.
-- **Measurement 1 is about 13% slower** than 2 and 3; the processor ran at 90% of its best then, against 95 and 96%.
+- **Measurement 1 is about 13% slower** than 2 and 3. The processor ran at 90% of its best then, against 95 and 96%; that this is the cause is inferred from the correlation, not shown.
 - Python deals the games with origin "training", criterion with `Origin::Benchmark`. The deals differ, the game does not.
 - `kept_128` costs 16 to 17 µs more than `recorded`; presumably because held steps cannot lend their memory again (inferred, not measured).
