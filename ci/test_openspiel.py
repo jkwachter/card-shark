@@ -1,0 +1,59 @@
+"""What keeps OpenSpiel apart (P28): every file pinned by its hash, a new image for new pins,
+and nothing of the check or of the package that names it. Run by ci/openspiel.py."""
+
+import re
+import sys
+import tempfile
+import unittest
+import unittest.mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+import openspiel  # noqa: E402
+
+ROOT = openspiel.ROOT
+OWN = {"ci/openspiel.Dockerfile", "ci/openspiel.py", "ci/openspiel.txt", "ci/test_openspiel.py"}
+# Lines that name it only to refuse it: the import ban of the wheel and its test.
+REFUSALS = {"ci/wheel_check.py": 1, "ci/test_wheel.py": 1}
+
+
+def naming(root: Path) -> list[str]:
+    """Files of the check, the tests or the package that name OpenSpiel more often than to refuse it."""
+    files = [file for file in sorted((root / "ci").rglob("*")) + sorted((root / "python").rglob("*.py")) + [root / "pyproject.toml"]
+             if file.is_file() and "__pycache__" not in file.parts and file.relative_to(root).as_posix() not in OWN]
+    found = {file.relative_to(root).as_posix(): len(re.findall(r"^.*(?:open_?spiel|pyspiel)", file.read_text(encoding="utf-8"), re.I | re.M)) for file in files}
+    return [name for name, count in found.items() if count > REFUSALS.get(name, 0)]
+
+
+class Apart(unittest.TestCase):
+    def test_every_file_is_pinned_by_its_hash(self):
+        lines = [line for line in openspiel.PINS.read_text().splitlines() if line and not line.startswith("#")]
+        self.assertEqual(len(lines), 7)
+        for line in lines:
+            self.assertRegex(line, r"^[\w-]+==[\w.]+ --hash=sha256:[0-9a-f]{64}$")
+
+    def test_other_pins_give_another_image(self):
+        before = openspiel.image()
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "pins.txt").write_text("other")
+            with unittest.mock.patch.object(openspiel, "PINS", Path(folder) / "pins.txt"):
+                self.assertNotEqual(openspiel.image(), before)
+        self.assertRegex(before, r"^cardshark-openspiel:[0-9a-f]{12}$")
+
+    def test_neither_the_check_nor_the_package_names_it(self):
+        self.assertEqual(naming(ROOT), [])
+
+    def test_a_planted_import_anywhere_is_found(self):
+        planted = {"ci/crate_rules.py": "import openspiel\n", "ci/machine_lock.py": "import pyspiel\n", "python/tests/test_a.py": "import pyspiel\n",
+                   "ci/wheel_check.py": "{'pyspiel', 'open_spiel'}\nimport open_spiel\n", "ci/test_wheel.py": "'import pyspiel'\n", "ci/openspiel.py": "import pyspiel\n",
+                   "pyproject.toml": ""}
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in planted.items():
+                (Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(folder) / name).write_text(text)
+            self.assertEqual(naming(Path(folder)), ["ci/crate_rules.py", "ci/machine_lock.py", "ci/wheel_check.py", "python/tests/test_a.py"])
+
+
+if __name__ == "__main__":
+    unittest.main()

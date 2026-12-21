@@ -19,7 +19,7 @@ bad = []
 def watch(event, words):
     if event.startswith(("socket.", "subprocess.", "os.exec", "os.fork", "os.posix_spawn", "os.spawn", "os.startfile", "os.system", "_winapi.CreateProcess")):
         bad.append(event)
-    if event == "import" and words[0].split(".")[0] in {"torch", "jax", "jaxlib", "tensorflow", "onnxruntime", "flax", "keras"}:
+    if event == "import" and words[0].split(".")[0] in {"torch", "jax", "jaxlib", "tensorflow", "onnxruntime", "flax", "keras", "pyspiel", "open_spiel"}:
         bad.append("import " + words[0])
 sys.addaudithook(watch)
 start = time.perf_counter()

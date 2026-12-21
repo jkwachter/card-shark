@@ -81,6 +81,7 @@ class Import(unittest.TestCase):
             ("os.system", quiet + "import os; os.system('')"),
             ("import torch", quiet + "import torch"),
             ("import jax", quiet + "import jax.numpy"),
+            ("import pyspiel", quiet + "import pyspiel"),
             ("No module named 'forgotten'", "import forgotten"),
             ("takes 1.", "import time; time.sleep(1.05)"),
         ):
