@@ -1,7 +1,7 @@
 """Exact solving of small games: tabular solvers, best response, NashConv and exploitability."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from numbers import Real
 
@@ -41,8 +41,8 @@ class Evaluation:
 
     def __str__(self):
         seat = "" if self.seat is None else f" for seat {self.seat}:"
-        made = "" if self.algorithm is None else (f", of the average policy of {self.algorithm} "
-                                                  f"after {self.iterations} iterations")
+        made = "" if self.algorithm is None else f", of the average policy of {self.algorithm}"
+        made += "" if self.algorithm is None or self.iterations is None else f" after {self.iterations} iterations"
         return (f"{self.measure.replace('_', ' ')}{seat} {self.value:.6g} "
                 f"{self.unit.replace('_', ' ')} ({'exact' if self.exact else 'estimate'}){made}")
 
@@ -85,6 +85,28 @@ class Solution:
     exploitability: Evaluation | None
 
 
+@dataclass(frozen=True)
+class Situation:
+    """Row i in words: who decides, the cards that seat sees, and the actions it has seen.
+
+    Rely on its fields; its text may become clearer in a later version.
+
+    seat     The seat that decides.
+    own      Codes of the cards only this seat sees, such as ("K",) or ("Qh",).
+    shown    Codes of the cards every seat sees, such as ("Ks",).
+    actions  Every action this seat has seen, in order, as (seat, word): ((0, "check"), (1, "bet")).
+    """
+
+    seat: int
+    own: tuple[str, ...]
+    shown: tuple[str, ...]
+    actions: tuple[tuple[int, str], ...]
+    _text: str = field(default="", repr=False, compare=False)
+
+    def __str__(self):
+        return self._text
+
+
 class TabularPolicy:
     """A probability for every action at every information state of a game, with the key of each row.
 
@@ -93,8 +115,11 @@ class TabularPolicy:
     not. So store and look up by key, never by row number. The arrays are read-only.
 
     spec    A GameSpec, from `env.spec` or `policy.spec`.
-    keys    Every information state of the game where a seat decides, each once, in any order.
-    probs   Shape (I, A): row j belongs to the key given at place j.
+    keys    Every information state of the game where a seat decides, each once, in any order. Keep
+            them as bytes: a NumPy array of bytes drops their trailing zero bytes.
+    probs   Shape (I, A): row j belongs to the key given at place j. Rows of float32 may be off by
+            100 float32 epsilons per action and are divided by their sum; others must add up to 1
+            within 1e-9.
     algorithm, iterations, seed    How the policy was made, if a solver made it.
 
     It checks everything once, copies the arrays, sorts the keys and moves the rows of `probs` with
@@ -121,7 +146,7 @@ class TabularPolicy:
             missing = [key for key in tree.keys if key not in seen]
             more = f", and {len(missing) - 1} more" if len(missing) > 1 else ""
             raise ValueError(f"the policy has {len(order)} keys, but {tree.name} has {len(tree.keys)} "
-                             f"information states. Missing: key {missing[0].hex()}{more}")
+                             f"information states. Missing: {_words(tree, tree.rows[missing[0]])}{more}")
         self.probs = _rows(np.array(probs), tree, order, spec.action_spec.names)
         self.spec, self.keys, self.legal, self._tree = spec, tree.keys, tree.legal, tree
         self.algorithm = None if algorithm is None else _algorithm(algorithm)
@@ -134,6 +159,27 @@ class TabularPolicy:
         tree = _tree(_spec(game_id, variant))
         return cls(tree.spec, tree.keys, tree.legal / tree.legal.sum(axis=1, keepdims=True))
 
+    @classmethod
+    def from_mapping(cls, spec, rows) -> "TabularPolicy":
+        """A policy from a mapping of each key to its probabilities. Same checks as the constructor."""
+        if isinstance(spec, GameSpec):
+            tree, width = _tree(spec), spec.action_spec.num_actions
+            for key, row in rows.items():
+                if isinstance(key, bytes) and key in tree.rows and len(row) != width:
+                    raise ValueError(f"the row for ({_words(tree, tree.rows[key])}) has {len(row)} numbers, but "
+                                     f"must have {width}, one for each action")
+        return cls(spec, list(rows), list(rows.values()))
+
+    def situation(self, i) -> Situation:
+        """Row i in words: who decides, the cards that seat sees, and the actions it has seen.
+
+        Rely on its fields; its text may become clearer in a later version.
+        """
+        number = whole(i)
+        if number is None or not 0 <= number < len(self.keys):
+            raise IndexError(f"i is {i!r}, but must be from 0 to {len(self.keys) - 1}")
+        return _situations(self.spec.game_id, tuple(self.spec.variant.items()))[number]
+
     def row(self, key) -> int:
         """The row number of a key, such as `step.info_state_key`.
 
@@ -143,7 +189,7 @@ class TabularPolicy:
             raise ValueError("key is None, which a step has after the end of a game. Check terminated first")
         if not isinstance(key, bytes) or key not in self._tree.rows:
             raise KeyError(f"no row for this key: it is no information state of {self._tree.name} where a "
-                           "seat decides")
+                           f"seat decides. Use a key from a table of {self._tree.name}")
         return self._tree.rows[key]
 
     def __len__(self):
@@ -256,11 +302,43 @@ def _tree(spec):
     """The tree of the spec's game, refused if this version of cardshark plays it otherwise."""
     tree = _built(spec.game_id, tuple(spec.variant.items()))
     if spec != tree.spec:
-        deck = [f'("{name}", {version})' for name, version in (spec.deck, tree.spec.deck)]
-        raise ValueError(f"the spec is for another version of {spec.game_id}: its deck is {deck[0]}, but this "
-                         f"version of cardshark plays {deck[1]}. Use the version of cardshark that made the "
-                         "policy, or solve again")
+        name, old, new = _difference(spec.to_dict(), tree.spec.to_dict())
+        raise ValueError(f"the spec is for another version of {spec.game_id}: its {name} is {_shown(old)}, but "
+                         f"this version of cardshark has {_shown(new)}. Use the version of cardshark that made "
+                         "the policy, or solve again")
     return tree
+
+
+def _difference(old, new):
+    """The first field that differs, as "action_spec.version", and its two values."""
+    for name, value in old.items():
+        if isinstance(value, dict) and value != new[name]:
+            inner, value, other = _difference(value, new[name])
+            return f"{name}.{inner}", value, other
+        if value != new[name]:
+            return name, value, new[name]
+
+
+def _shown(value):
+    if isinstance(value, tuple):
+        return "(" + ", ".join(map(_shown, value)) + ")"
+    return f'"{value}"' if isinstance(value, str) else repr(value)
+
+
+@cache
+def _situations(game_id, options):
+    """Each row of a game in words, once."""
+    found = []
+    for seat, own, shown, happened in _native.situations(game_id, dict(options)):
+        steps = [f"{word} shown" if by is None else f"seat {by} {word}" for by, word in happened]
+        text = f"so far: {', '.join(steps)}" if steps else "nothing has happened yet"
+        actions = tuple((by, word) for by, word in happened if by is not None)
+        found.append(Situation(seat, tuple(own), tuple(shown), actions, f"seat {seat} holds {', '.join(own)}; {text}"))
+    return tuple(found)
+
+
+def _words(tree, i):
+    return str(_situations(tree.spec.game_id, tuple(tree.spec.variant.items()))[i])
 
 
 def _rows(probs, tree, order, names):
@@ -270,18 +348,19 @@ def _rows(probs, tree, order, names):
     if probs.shape != tree.legal.shape:
         raise ValueError(f"probs has shape {probs.shape}, but must have shape {tree.legal.shape}: "
                          "one row for each key and one column for each action")
+    within = 100 * float(np.finfo(np.float32).eps) * probs.shape[1] if probs.dtype == np.float32 else 1e-9
     probs, legal = probs.astype(np.float64), tree.legal[order]
     for j, a in np.argwhere(~((probs >= 0) & (probs <= 1)))[:1]:
         raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 to 1")
     for j, a in np.argwhere((probs != 0) & ~legal)[:1]:
         raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be 0: {names[a]} is not legal "
-                         f"there (key {tree.keys[order[j]].hex()})")
+                         f"there ({_words(tree, order[j])})")
     sums = probs.sum(axis=1)
-    for j in np.flatnonzero(np.abs(sums - 1) > 1e-9)[:1]:
-        raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within 1e-9 (key "
-                         f"{tree.keys[order[j]].hex()})")
+    for j in np.flatnonzero(np.abs(sums - 1) > within)[:1]:
+        raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within "
+                         f"{within:.0e} ({_words(tree, order[j])})".replace("e-0", "e-"))
     rows = np.empty_like(probs)
-    rows[order] = probs
+    rows[order] = probs if within == 1e-9 else probs / sums[:, None]
     rows.flags.writeable = False
     return rows
 
@@ -313,7 +392,7 @@ def _check(policy):
     if not isinstance(policy, TabularPolicy):
         kind = type(policy).__name__
         raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. "
-                         "A mapping of keys to probabilities becomes one with TabularPolicy(spec, keys, probs)")
+                         "A mapping of keys to probabilities becomes one with TabularPolicy.from_mapping(spec, rows)")
 
 
 def _evaluate(policy, what, seat=0):

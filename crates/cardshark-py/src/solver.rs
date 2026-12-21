@@ -1,6 +1,8 @@
 //! Exact evaluation and tabular solvers on the whole tree of a game. Python
 //! checks the arguments, writes most texts and keeps each tree; this side
 //! builds it and runs everything long without the GIL.
+//! Each call that does so has a row in the Python test named at it; a new
+//! one needs a row too.
 
 use std::time::{Duration, Instant};
 
@@ -60,10 +62,11 @@ pub fn tree<'py>(
     max_nodes: usize,
 ) -> PyResult<Built<'py>> {
     let (_, variant) = choose(game_id, options)?;
+    // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
     let built = py.detach(|| cardshark_games::tree(&variant, max_nodes));
     let tree = built.map_err(|error| match error {
         TreeError::TooLarge { max_nodes } => PyValueError::new_err(format!(
-            "the game tree of {name} has more than {max_nodes} nodes; exact solving works only on small games"
+            "the game tree of {name} has more than {max_nodes} nodes; exact solving works only on small games; use a smaller variant"
         )),
         error => refuse(error),
     })?;
@@ -101,6 +104,7 @@ pub fn evaluate(
         let seat = e.seat.map(Seat::index);
         (e.value, e.unit.as_str(), e.measure.as_str(), seat, e.exact)
     };
+    // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
     let found = py.detach(|| figures(tree, &policy, what, seat));
     Ok(found.map_err(refuse)?.into_iter().map(figure).collect())
 }
@@ -145,6 +149,7 @@ pub fn solve<'py>(
     };
     let mut stop = false;
     while !stop {
+        // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
         stop = py.detach(|| {
             let start = Instant::now();
             loop {

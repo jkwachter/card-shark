@@ -2,7 +2,7 @@
 
 import _thread
 import pickle
-import re
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -13,6 +13,9 @@ import pytest
 import cardshark
 from cardshark import TabularPolicy, best_response, exploitability, make_vec, nash_conv, solve
 from cardshark._native import MAX_NODES
+
+THREE = {"players": 3, "ranks": 4}
+CODES = {"kuhn": ("J", "Q", "K", "A"), "leduc": ("Jh", "Js", "Qh", "Qs", "Kh", "Ks")}  # by card type
 
 # The bits of f64 that crates/cardshark-algos/tests/python_face.rs pins for the same figures in Rust.
 UNIFORM, CFR_PLUS_50 = 0x4002_fd27_d27d_27d2, 0x3fa1_785e_1778_d1f0
@@ -55,16 +58,22 @@ def test_a_permuted_key_order_gives_the_same_figures(leduc):
     assert best_response(permuted, 1) == best_response(policy, 1)
 
 
-def test_every_key_of_a_table_finds_its_row_with_the_same_legal_actions():
-    for game in ("kuhn", "leduc"):
-        policy, rng = TabularPolicy.uniform(game), np.random.default_rng(5)
-        env = make_vec(game, 50, seed=11)
-        step, games = env.reset(), 0
-        while games < 1000:
-            for key, mask in zip(step.info_state_key, step.action_mask):
-                assert np.array_equal(policy.legal[policy.row(key)], mask)
-            step = env.step([rng.choice(np.flatnonzero(mask)) for mask in step.action_mask])
-            games += int(step.terminated.sum())
+@pytest.mark.parametrize("game, variant", [("kuhn", {}), ("kuhn", THREE), ("leduc", {})])
+def test_each_key_of_a_table_finds_its_row_whose_situation_shows_what_the_seat_sees(game, variant):
+    policy, rng, env = TabularPolicy.uniform(game, variant), np.random.default_rng(5), make_vec(game, 50, variant, 11)
+    start, slices = 0, {}
+    for part in env.spec.observation_spec.fields:
+        slices[part.name], start = slice(start, start + int(np.prod(part.shape))), start + int(np.prod(part.shape))
+    step, games = env.reset(), 0
+    while games < 1000:
+        for key, mask, seen in zip(step.info_state_key, step.action_mask, step.observation):
+            situation = policy.situation(policy.row(key))
+            assert np.array_equal(policy.legal[policy.row(key)], mask)
+            assert situation.own == (CODES[game][np.argmax(seen[slices["own card"]])],)
+            shown = seen[slices["open card"]] if "open card" in slices else []
+            assert situation.shown == tuple(CODES[game][i] for i in np.flatnonzero(shown))
+        step = env.step([rng.choice(np.flatnonzero(mask)) for mask in step.action_mask])
+        games += int(step.terminated.sum())
 
 
 def test_a_policy_keeps_its_arrays_and_comes_back_from_pickle_checked(leduc):
@@ -108,16 +117,53 @@ def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
     assert stopped - sent[0] < 0.25 and before > 1000
 
 
+# Every call that lets go of the GIL, as the comments at py.detach in crates/cardshark-py name it. A new
+# one gets a row here.
+LETS_GO = {
+    "solve": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "cfr+", 20, None),
+    "evaluate": lambda: cardshark._native.evaluate(UNIFORM_LEDUC._tree.handle, PROBS, "nash_conv", 0),
+    "tree": lambda: cardshark._native.tree("leduc", {}, "leduc"),
+    "situations": lambda: cardshark._native.situations("leduc", {}),
+}
+
+
+@pytest.mark.parametrize("call", LETS_GO)
+def test_each_long_call_lets_other_threads_run(call):
+    """With a switch interval of 1000 s, the counter runs only while the call has let go of the GIL. So
+    the count never moves if it holds the GIL, and moves in one of 20 calls unless the system never wakes
+    the counter in time."""
+    count, stop, interval = [0], threading.Event(), sys.getswitchinterval()
+
+    def counter():
+        while not stop.is_set():
+            count[0] += 1
+            time.sleep(0)  # lets go of the GIL
+
+    thread, moved = threading.Thread(target=counter), False
+    sys.setswitchinterval(1000)
+    try:
+        thread.start()
+        for _ in range(20):
+            before = count[0]
+            LETS_GO[call]()
+            if moved := count[0] > before:
+                break
+    finally:
+        stop.set()
+        thread.join()
+        sys.setswitchinterval(interval)
+    assert moved
+
+
 def test_the_limit_on_nodes_lies_far_above_leduc_and_is_named_when_reached():
     assert cardshark.solver._tree(make_vec("leduc", 1).spec).nodes == 9457 and 9457 * 100 < MAX_NODES
     with pytest.raises(ValueError) as refused:
         cardshark._native.tree("leduc", {}, "leduc", 9456)
     assert str(refused.value) == ("the game tree of leduc has more than 9456 nodes; exact solving works only on "
-                                  "small games")
+                                  "small games; use a smaller variant")
 
 
 SPEC = make_vec("leduc", 1).spec
-THREE = {"players": 3, "ranks": 4}
 UNIFORM_LEDUC = TabularPolicy.uniform("leduc")
 KEYS, PROBS = UNIFORM_LEDUC.keys, UNIFORM_LEDUC.probs
 REFUSED = [
@@ -137,7 +183,7 @@ REFUSED = [
     (lambda: solve("kuhn", "cfr+", iterations=1, seed=-1), "seed is -1, but must be a whole number "
      "from 0 to 18446744073709551615"),
     (lambda: nash_conv({}), "policy is a dict, but must be a TabularPolicy. A mapping of keys to "
-     "probabilities becomes one with TabularPolicy(spec, keys, probs)"),
+     "probabilities becomes one with TabularPolicy.from_mapping(spec, rows)"),
     (lambda: best_response(TabularPolicy.uniform("leduc"), 2), "seat is 2, but must be 0 or 1: leduc "
      "has 2 seats"),
     (lambda: exploitability(TabularPolicy.uniform("kuhn", THREE)), "exploitability is defined for "
@@ -164,21 +210,28 @@ REFUSED += [
     (lambda: TabularPolicy(SPEC, [KEYS[0], KEYS[0]], []), "keys[1] repeats keys[0], but each key "
      "may appear only once"),
     (lambda: TabularPolicy(SPEC, KEYS[4:], []), "the policy has 932 keys, but leduc has 936 "
-     f"information states. Missing: key {KEYS[0].hex()}, and 3 more"),
+     "information states. Missing: seat 0 holds Jh; nothing has happened yet, and 3 more"),
     (lambda: TabularPolicy(SPEC, KEYS, np.full((936, 5), "abc")), "probs have the type <U3, but must "
      "be numbers"),
     (lambda: TabularPolicy(SPEC, KEYS, PROBS[:, :3]), "probs has shape (936, 3), but must have shape "
      "(936, 5): one row for each key and one column for each action"),
     (lambda: changed(4, 1, np.nan), "probs[4, 1] is nan, but must be a number from 0 to 1"),
     (lambda: changed(0, 0, 0.5), "probs[0, 0] is 0.5, but must be 0: fold is not legal there "
-     f"(key {KEYS[0].hex()})"),
-    (lambda: changed(4, 1, 0.4), f"probs[4] adds up to 0.9, but must add up to 1 within 1e-9 (key "
-     f"{KEYS[4].hex()})"),
+     "(seat 0 holds Jh; nothing has happened yet)"),
+    (lambda: changed(4, 1, 0.4), "probs[4] adds up to 0.9, but must add up to 1 within 1e-9 (seat 0 "
+     "holds Kh; nothing has happened yet)"),
+    (lambda: changed(4, 1, 0.501, PROBS.astype(np.float32)), "probs[4] adds up to 1.0009999871253967, but "
+     "must add up to 1 within 6e-5 (seat 0 holds Kh; nothing has happened yet)"),
+    (lambda: TabularPolicy.from_mapping(SPEC, {KEYS[4]: [0.5, 0.5]}), "the row for (seat 0 holds Kh; "
+     "nothing has happened yet) has 2 numbers, but must have 5, one for each action"),
+    (lambda: TabularPolicy(replace(SPEC, action_spec=replace(SPEC.action_spec, version=2)), KEYS, PROBS),
+     "the spec is for another version of leduc: its action_spec.version is 2, but this version of "
+     "cardshark has 1. Use the version of cardshark that made the policy, or solve again"),
     (lambda: UNIFORM_LEDUC.row(None), "key is None, which a step has after the end of a game. Check "
      "terminated first"),
     (lambda: TabularPolicy(replace(SPEC, deck=("leduc-6", 2)), KEYS, PROBS), "the spec is for another "
-     'version of leduc: its deck is ("leduc-6", 2), but this version of cardshark plays ("leduc-6", '
-     '1). Use the version of cardshark that made the policy, or solve again'),
+     'version of leduc: its deck is ("leduc-6", 2), but this version of cardshark has ("leduc-6", 1). '
+     "Use the version of cardshark that made the policy, or solve again"),
 ]
 
 
@@ -193,4 +246,17 @@ def test_a_key_of_another_game_finds_no_row():
     with pytest.raises(KeyError) as refused:
         UNIFORM_LEDUC.row(b"x")
     assert refused.value.args == ("no row for this key: it is no information state of leduc where a "
-                                  "seat decides",)
+                                  "seat decides. Use a key from a table of leduc",)
+    with pytest.raises(IndexError, match="^i is 936, but must be from 0 to 935$"):
+        UNIFORM_LEDUC.situation(936)
+
+
+def test_a_policy_comes_from_a_mapping_and_from_float32_rows_divided_by_their_sums():
+    rows = dict(zip(KEYS, PROBS.tolist()))
+    assert np.array_equal(TabularPolicy.from_mapping(SPEC, rows).probs, PROBS)
+    logits = np.random.default_rng(2).normal(size=PROBS.shape).astype(np.float32) * UNIFORM_LEDUC.legal
+    softmax = np.where(UNIFORM_LEDUC.legal, np.exp(logits), 0)
+    probs = TabularPolicy(SPEC, KEYS, softmax / softmax.sum(axis=1, keepdims=True)).probs
+    assert np.abs(probs.sum(axis=1) - 1).max() < 1e-15 and probs.dtype == np.float64
+    made = cardshark.Evaluation(0.5, "chips_per_game", "gain", 0, True, "cfr+", None)
+    assert str(made) == "gain for seat 0: 0.5 chips per game (exact), of the average policy of cfr+"
