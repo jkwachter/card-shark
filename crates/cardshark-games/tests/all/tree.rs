@@ -30,7 +30,8 @@ fn build<G: Game>(game: &G, variant: &Variant, max_nodes: usize) -> Result<TreeH
 }
 
 /// Essential: the counts, weights that sum to the node's total, returns equal to
-/// `Game::returns`, and keys, actions and seats as the game gives them.
+/// `Game::returns`, and keys, actions and seats as the game gives them; also in
+/// a game whose weights differ and whose outcomes are not ascending.
 #[test]
 fn every_node_is_what_the_game_says() {
     for (variant, nodes, states) in games() {
@@ -40,11 +41,18 @@ fn every_node_is_what_the_game_says() {
         assert_eq!(counts, (nodes, states), "{}", variant.game());
         let sizes = (tree.seats(), tree.action_count());
         assert_eq!(sizes, (game.seats(), game.action_count()));
-        assert_eq!(tree.metadata(), &metadata(&variant));
+        assert_eq!(
+            (tree.variant(), tree.metadata()),
+            (&variant, &metadata(&variant))
+        );
         let mut next = 0;
         agree(&game, &tree, &mut game.start(&[]).unwrap(), 0, &mut next);
         assert_eq!(usize::try_from(next).unwrap(), nodes, "each node once");
     }
+    // Every weight of the three games is 1, in ascending order: a game that differs.
+    let (faulty, variant) = (Faulty::new(Fault::Reordered), kuhn().default_variant());
+    let tree = build(&faulty, &variant, LIMIT).unwrap();
+    agree(&faulty, &tree, &mut faulty.start(&[]).unwrap(), 0, &mut 0);
 }
 
 /// Visits the game and the tree together. `next` is the number that pre-order
@@ -85,6 +93,7 @@ fn agree<G: Game>(game: &G, tree: &TreeHandle, state: &mut G::State, node: NodeI
             assert_eq!(tree.info_state_actions(index), actions);
             assert!(tree.info_state_nodes(index).contains(&node));
             assert_eq!(tree.total_weight(node), 0);
+            assert!(tree.weights(node).is_empty() && tree.returns(node).is_empty());
             Actor::Seat(seat)
         }
         (truth, kind) => panic!("node {node} is {kind:?}, but the game says {truth:?}"),
@@ -100,8 +109,8 @@ fn agree<G: Game>(game: &G, tree: &TreeHandle, state: &mut G::State, node: NodeI
     }
 }
 
-/// Essential: the same index in a second run, and key to index and back.
-/// Nice to have, merged in: node lists and seat ranges cover every index once.
+/// Essential: the same index in a second run, key to index and back, and no
+/// index for an unknown key. Merged in: node lists and seat ranges.
 #[test]
 fn the_index_is_stable_and_follows_the_keys() {
     for (variant, _, states) in games() {
@@ -122,6 +131,10 @@ fn the_index_is_stable_and_follows_the_keys() {
             longer = [key, &[0]].concat();
         }
         assert_eq!(tree.info_state_of_key(&longer), None);
+        let mut changed = longer[..longer.len() - 1].to_vec();
+        *changed.last_mut().unwrap() ^= 0xff;
+        assert_eq!(tree.info_state_of_key(&changed), None);
+        assert_eq!(tree.info_state_of_key(&[]), None);
         let ranges = (0..tree.seats()).map(|seat| tree.info_states_of(Seat::new(seat)).len());
         assert_eq!(ranges.sum::<usize>(), states);
         let decision = |node| matches!(tree.kind(node), NodeKind::Decision(_));
@@ -141,6 +154,10 @@ fn refusals_say_what_happened() {
     );
     assert_eq!(build(&game, &variant, 58).unwrap().node_count(), 58);
     assert_eq!(build(&game, &variant, most).unwrap().node_count(), 58);
+    // A seat beyond the last is an error, not a quiet None (task 12).
+    let tree = build(&game, &variant, LIMIT).unwrap();
+    let beyond = catch_unwind(|| tree.info_state_index(2, Seat::new(2)));
+    assert!(beyond.is_err(), "seat 2 of 2 seats");
     let seats = |list: [usize; 2]| list.map(Seat::new).into_iter().collect();
     for (built, error, text) in [
         (
@@ -179,8 +196,8 @@ fn refusals_say_what_happened() {
     );
 }
 
-/// Essential: `undo` must restore every state. Nice to have, merged in: the
-/// other promises of a game, and metadata of another game.
+/// Essential: `undo` must restore every state, and chance must offer something.
+/// Merged in: the other promises of a game, and metadata of another game.
 #[test]
 fn a_game_that_breaks_a_promise_is_stopped() {
     let variant = kuhn().default_variant();
@@ -193,6 +210,7 @@ fn a_game_that_breaks_a_promise_is_stopped() {
         ),
         (Fault::WeightZero, "outcome Action(0) has weight 0"),
         (Fault::NoAction, "nothing can happen: Decision(Seat(0))"),
+        (Fault::NoOutcome, "nothing can happen: Chance"),
         (Fault::MaskChanges, "one key, two sets of legal actions"),
         (Fault::OtherSeats, "metadata of another game"),
     ] {
@@ -222,6 +240,9 @@ enum Fault {
     MaskChanges,
     /// One seat more than the metadata.
     OtherSeats,
+    /// Outcomes in reverse order, the i-th with its weight times i + 1.
+    Reordered,
+    NoOutcome,
 }
 
 /// Kuhn poker with one fault.
@@ -269,11 +290,20 @@ impl Game for Faulty {
         }
     }
     fn outcomes(&self, state: &State, mut each: impl FnMut(Action, u32)) {
-        let mut zero = self.fault == Fault::WeightZero;
-        self.game.outcomes(state, |action, weight| {
-            each(action, if zero { 0 } else { weight });
-            zero = false;
-        });
+        let mut all = vec![];
+        self.game
+            .outcomes(state, |action, weight| all.push((action, weight)));
+        if self.fault == Fault::Reordered {
+            all.reverse();
+        }
+        for (i, (action, weight)) in (1..).zip(all) {
+            match self.fault {
+                Fault::WeightZero if i == 1 => each(action, 0),
+                Fault::Reordered => each(action, weight * i),
+                Fault::NoOutcome => {}
+                _ => each(action, weight),
+            }
+        }
     }
     fn apply(&self, state: &mut State, by: Actor, action: Action) -> Result<State, Illegal> {
         if self.fault == Fault::RefusesSeats && by != Actor::Chance {
