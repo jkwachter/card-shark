@@ -47,6 +47,7 @@ class CrateRules(unittest.TestCase):
             "cardshark-games": f"[dependencies]\n{CORE}",
             "cardshark-batch": f"[dependencies]\n{CORE}\n[dev-dependencies]\n{GAMES}",
             "cardshark-py": f'[dependencies]\n{CORE}\npyo3 = "1"',
+            "cardshark-bench": f'[dev-dependencies]\n{CORE}\n{GAMES}\ncardshark-batch.path = "x"\ncardshark-algos.path = "x"',
         }))
 
     def test_python_in_the_core(self):
@@ -66,7 +67,7 @@ class CrateRules(unittest.TestCase):
     def test_edges_between_our_crates(self):
         self.refused("cardshark-batch depends on cardshark-games", crates={"cardshark-batch": f"[dependencies]\n{GAMES}"})
         self.refused("cardshark-core depends on cardshark-games", crates={"cardshark-core": f"[dev-dependencies]\n{GAMES}"})
-        for crate, other in (("games", "batch"), ("algos", "games"), ("algos", "py"), ("batch", "algos")):
+        for crate, other in (("games", "batch"), ("algos", "games"), ("algos", "py"), ("batch", "algos"), ("bench", "algos")):
             with self.subTest(f"{crate} uses {other}"):
                 self.refused(f"cardshark-{crate} depends on cardshark-{other}", crates={f"cardshark-{crate}": f'[dependencies]\ncardshark-{other}.path = "x"'})
 

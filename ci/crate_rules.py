@@ -16,7 +16,7 @@ ALLOWED = {
     "cardshark-batch": ({"cardshark-core"}, {"cardshark-games"}),
     "cardshark-algos": ({"cardshark-core"}, {"cardshark-games"}),
     "cardshark-py": ({"cardshark-core", "cardshark-games", "cardshark-batch", "cardshark-algos"}, set()),
-    "cardshark-bench": (set(), {"cardshark-core", "cardshark-games", "cardshark-batch"}),  # no user gets it
+    "cardshark-bench": (set(), {"cardshark-core", "cardshark-games", "cardshark-batch", "cardshark-algos"}),  # no user gets it
 }
 MAY_USE_PYTHON = {"cardshark-py"}
 # Cargo still reads these spellings. Only one spelling is allowed, so that no edge is overlooked.
