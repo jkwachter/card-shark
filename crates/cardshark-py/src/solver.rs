@@ -101,8 +101,8 @@ pub fn evaluate(
         let seat = e.seat.map(Seat::index);
         (e.value, e.unit.as_str(), e.measure.as_str(), seat, e.exact)
     };
-    let figures = figures(tree, &policy, what, seat).map_err(refuse)?;
-    Ok(figures.into_iter().map(figure).collect())
+    let found = py.detach(|| figures(tree, &policy, what, seat));
+    Ok(found.map_err(refuse)?.into_iter().map(figure).collect())
 }
 
 fn figures(
