@@ -163,7 +163,7 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
     nothing guarantees that it approaches an equilibrium: read `nash_conv` of the result. Other
     Python threads run during a solve; Ctrl-C stops it within about 0.1 s and keeps nothing.
 
-    algorithm   "cfr+" or "dcfr". Each name fixes the method and its parameters for good.
+    algorithm   "cfr+", "dcfr" or "pcfr+". Each name fixes the method and its parameters for good.
     iterations  How many iterations at most, at least 1.
     variant     As in `make`.
     target      None, or stop at the first check whose exploitability is at most `target`, in chips

@@ -78,9 +78,10 @@ def test_a_policy_keeps_its_arrays_and_comes_back_from_pickle_checked(leduc):
 
 
 def test_a_target_stops_at_a_check():
-    solution = solve("kuhn", "dcfr", iterations=100_000, target=0.01)
-    assert solution.iterations % 100 == 0 and solution.iterations < 100_000
-    assert solution.exploitability.value <= 0.01
+    for algorithm in ("dcfr", "pcfr+"):
+        solution = solve("kuhn", algorithm, iterations=100_000, target=0.01)
+        assert solution.iterations % 100 == 0 and solution.iterations < 100_000
+        assert solution.exploitability.value <= 0.01 and solution.algorithm == algorithm
 
 
 def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
@@ -120,9 +121,10 @@ THREE = {"players": 3, "ranks": 4}
 UNIFORM_LEDUC = TabularPolicy.uniform("leduc")
 KEYS, PROBS = UNIFORM_LEDUC.keys, UNIFORM_LEDUC.probs
 REFUSED = [
-    (lambda: solve("kuhn", "cfr", iterations=1), 'algorithm is "cfr", but must be "cfr+" or "dcfr"'),
+    (lambda: solve("kuhn", "cfr", iterations=1), 'algorithm is "cfr", but must be one of "cfr+", "dcfr", '
+     '"pcfr+"'),
     (lambda: solve("kuhn", "hs-dcfr-30", iterations=1), 'algorithm is "hs-dcfr-30", which is planned '
-     'but not available yet. Use "cfr+" or "dcfr"'),
+     'but not available yet. Use "cfr+", "dcfr" or "pcfr+"'),
     (lambda: solve("kuhn", "cfr+", iterations=0), "iterations is 0, but must be a whole number of at "
      "least 1"),
     (lambda: solve("kuhn", "cfr+", iterations=1, target=-0.001), "target is -0.001, but must be a "
