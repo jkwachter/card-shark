@@ -191,10 +191,12 @@ fn histories_and_information_sets_equal_openspiel_as_sets() {
 }
 
 /// Essential (charter 9b: exploitabilities within 1e-6). Our CFR+ average
-/// policy, measured by task 6, at 9a's checkpoints up to 100. Not Leduc's at
-/// 1,000: two variants of our solver that differ only in rounding (cf·(v−u)
-/// and cf·v − cf·u) differ in NashConv by 6e-14 at 100, 2e-4 at 200 and 2e-5
-/// at 1,000 (measured 2026-12-21; the Auditor's 9b report).
+/// policy, measured by task 6, at 9a's checkpoints up to 100. Past 100 the
+/// limit cannot hold for any two implementations: two variants of our solver
+/// that differ only in rounding (cf·(v−u) and cf·v − cf·u) differ in NashConv
+/// by 6e-14 at 100 and 2e-4 at 200 (conventions, addendum 2, and its
+/// `leduc-cfr-plus-rounding.csv`, measured 2026-12-21). Leduc at 1,000 is
+/// compared loosely in the test for the close below.
 #[test]
 fn cfr_plus_nash_conv_and_exploitability_equal_openspiel() {
     for game in ["kuhn", "kuhn3", "leduc"] {
@@ -251,4 +253,34 @@ fn kuhns_value_at_an_equilibrium_equals_openspiel() {
     near(conv, theirs("nash_conv"), "fixed_policies", "NashConv");
     let exploit = exploitability(&tree, &policy).unwrap().value;
     near(exploit, theirs("exploitability"), "fixed_policies", "");
+}
+
+/// For the close (the Lead's ruling on addendum 2, 2026-12-21): CFR+ on Leduc
+/// past 100 iterations, against OpenSpiel's figures at 1,000. Both must be
+/// below 1e-3 and agree within 25% relative. Rounding alone moves NashConv
+/// there by about 4% (addendum 2's csv); we measured 3.3% (4.977e-4 against
+/// 5.143e-4). A real fault moves it by a factor of several: without the clip,
+/// 0.133 against 0.0134 at 100.
+#[test]
+#[ignore = "1,000 Leduc iterations: python ci/check.py --close"]
+fn cfr_plus_on_leduc_at_1000_stays_near_openspiel() {
+    let tree = tree("leduc");
+    let points = file("leduc")["cfr_plus"].as_array().unwrap();
+    let point = points.iter().find(|p| p["iteration"] == 1_000).unwrap();
+    let mut solver = Solver::new(&tree, Algorithm::CfrPlus, 1_000);
+    while solver.done() < 1_000 {
+        solver.iterate();
+    }
+    let policy = solver.average_policy();
+    let conv = nash_conv(&tree, &policy).unwrap().value;
+    let exploit = exploitability(&tree, &policy).unwrap().value;
+    for (ours, field) in [(conv, "nash_conv"), (exploit, "exploitability")] {
+        let theirs = number(&point[field]);
+        let what = format!("leduc cfr+ at 1,000, {field}: ours {ours}, OpenSpiel {theirs}");
+        assert!(ours < 1e-3 && theirs < 1e-3, "{what}: not below 1e-3");
+        assert!(
+            (ours - theirs).abs() <= 0.25 * theirs,
+            "{what}: more than 25% apart"
+        );
+    }
 }
