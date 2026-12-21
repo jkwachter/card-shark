@@ -45,7 +45,10 @@ impl Algorithm {
 
 /// Which tree a policy belongs to: the number of information states, the
 /// width of a row, and a 64-bit FNV-1a digest of all keys in index order.
-/// Not a defence against forgery, only against a mix-up.
+/// It names the space of information states, not the variant: two variants
+/// with the same keys (Kuhn with another ante, say) share it, so a policy can be
+/// evaluated under the other on purpose. Not a defence against forgery, only
+/// against a mix-up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TreeId {
     states: usize,

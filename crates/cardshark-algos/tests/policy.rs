@@ -2,9 +2,12 @@
 //! a distribution over the legal actions of each information state.
 
 use cardshark_algos::policy::{Algorithm, PolicyError, TabularPolicy};
+use cardshark_core::cards::Deck;
+use cardshark_core::game::*;
 use cardshark_core::tree::TreeHandle;
 use cardshark_core::variant::Value;
-use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker};
+use cardshark_core::view::{Knowledge, SeatView, ViewWriter, Viewer};
+use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker, State};
 
 fn tree(game: &str) -> TreeHandle {
     let variant = match game {
@@ -26,7 +29,11 @@ fn policies_belong_to_one_tree_and_hold_distributions() {
     for game in ["kuhn", "kuhn3", "leduc"] {
         let (tree, other) = (
             tree(game),
-            tree(if game == "leduc" { "kuhn" } else { "leduc" }),
+            tree(match game {
+                "kuhn" => "kuhn3",
+                "kuhn3" => "leduc",
+                _ => "kuhn",
+            }),
         );
         let uniform = TabularPolicy::uniform(&tree);
         assert_eq!(uniform.check(&other), Err(PolicyError::OtherTree), "{game}");
@@ -69,4 +76,87 @@ fn policies_belong_to_one_tree_and_hold_distributions() {
     }
     let names: Vec<&str> = Algorithm::ALL.iter().map(|a| a.as_str()).collect();
     assert_eq!(names, ["cfr+", "dcfr", "pcfr+", "hs-dcfr-30", "es-mccfr"]);
+}
+
+/// Kuhn with one carried-in number written into every view, so the keys hold
+/// it: two tags give trees of the same shape with other keys.
+struct Tagged(SmallPoker, Names, i64);
+
+impl Game for Tagged {
+    type State = State;
+    type Undo = State;
+    fn deck(&self) -> &Deck {
+        self.0.deck()
+    }
+    fn seats(&self) -> usize {
+        self.0.seats()
+    }
+    fn action_count(&self) -> usize {
+        self.0.action_count()
+    }
+    fn names(&self) -> &Names {
+        &self.1
+    }
+    fn start(&self, carried: &[i64]) -> Result<State, CarriedInError> {
+        assert_eq!(carried, [self.2]);
+        self.0.start(&[])
+    }
+    fn node(&self, state: &State) -> Node {
+        self.0.node(state)
+    }
+    fn outcomes(&self, state: &State, each: impl FnMut(Action, u32)) {
+        self.0.outcomes(state, each);
+    }
+    fn apply(&self, state: &mut State, by: Actor, action: Action) -> Result<State, Illegal> {
+        self.0.apply(state, by, action)
+    }
+    fn undo(&self, state: &mut State, undo: State) {
+        self.0.undo(state, undo);
+    }
+    fn returns(&self, state: &State, out: &mut [i64]) {
+        self.0.returns(state, out);
+    }
+    fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
+        out.carried_in(&[self.2]);
+        self.0.view(state, viewer, out);
+    }
+    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
+        self.0.facts(known, out);
+    }
+    fn mask(&self, view: &SeatView, out: &mut Mask) {
+        self.0.mask(view, out);
+    }
+    fn action_name(&self, by: Actor, action: Action, out: &mut String) {
+        self.0.action_name(by, action, out);
+    }
+}
+
+/// Essential for clash 4 (RL B, review round 1): two trees of the same size and
+/// width whose keys differ are told apart by the digest alone.
+#[test]
+fn the_digest_tells_apart_trees_of_one_shape() {
+    let variant = kuhn().default_variant();
+    let trees = [1, 2].map(|tag| {
+        let game = SmallPoker::new(&variant);
+        let mut names = game.names().clone();
+        names.carried_in = vec!["tag".into()];
+        let tagged = Tagged(game, names, tag);
+        TreeHandle::build(
+            &tagged,
+            variant.clone(),
+            metadata(&variant),
+            &[tag],
+            1_000_000,
+        )
+        .unwrap()
+    });
+    let [one, two] = &trees;
+    assert_eq!(
+        (one.info_state_count(), one.action_count()),
+        (two.info_state_count(), two.action_count())
+    );
+    assert_ne!(one.info_state_key(0), two.info_state_key(0));
+    let policy = TabularPolicy::uniform(one);
+    assert_eq!(policy.check(one), Ok(()));
+    assert_eq!(policy.check(two), Err(PolicyError::OtherTree));
 }
