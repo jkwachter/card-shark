@@ -1,8 +1,10 @@
 use std::error::Error;
 use std::fmt;
 
-use cardshark_core::game::GameVisitor;
+use cardshark_core::game::{Game, GameVisitor};
+use cardshark_core::tree::{TreeError, TreeHandle};
 use cardshark_core::variant::{Metadata, Schema, Variant};
+use cardshark_core::view::Encoder;
 
 use crate::small_poker::{self, SmallPoker, SmallPokerEncoder};
 
@@ -72,6 +74,28 @@ pub fn visit_game<V: GameVisitor>(variant: &Variant, visitor: V) -> V::Out {
         }
         _ => panic!("{variant:?} belongs to no registered game"),
     }
+}
+
+/// The whole tree of a variant, for exact solvers; it starts with no chips
+/// carried in. Tables never use it: they play from states.
+///
+/// # Panics
+/// If the variant belongs to no game of the [`registry`].
+pub fn tree(variant: &Variant, max_nodes: usize) -> Result<TreeHandle, TreeError> {
+    struct Build<'v>(&'v Variant, usize);
+
+    impl GameVisitor for Build<'_> {
+        type Out = Result<TreeHandle, TreeError>;
+
+        fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, _: E) -> Self::Out {
+            let Build(variant, max_nodes) = self;
+            let registered = find(variant.game()).expect("a registered game");
+            let metadata = registered.metadata(variant);
+            TreeHandle::build(&game, variant.clone(), metadata, &[], max_nodes)
+        }
+    }
+
+    visit_game(variant, Build(variant, max_nodes))
 }
 
 /// There is no game with this id.

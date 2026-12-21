@@ -1,0 +1,196 @@
+"""The solver face: solve, best response, NashConv, exploitability and the tabular policy."""
+
+import _thread
+import pickle
+import re
+import threading
+import time
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+import cardshark
+from cardshark import TabularPolicy, best_response, exploitability, make_vec, nash_conv, solve
+from cardshark._native import MAX_NODES
+
+# The bits of f64 that crates/cardshark-algos/tests/python_face.rs pins for the same figures in Rust.
+UNIFORM, CFR_PLUS_50 = 0x4002_fd27_d27d_27d2, 0x3fa1_785e_1778_d1f0
+
+
+def bits(evaluation):
+    return int(np.float64(evaluation.value).view(np.uint64))
+
+
+@pytest.fixture(scope="module")
+def leduc():
+    return solve("leduc", "cfr+", iterations=50)
+
+
+def test_kuhn_has_its_value_and_the_uniform_policy_its_exploitability():
+    solution = solve("kuhn", "cfr+", iterations=2000)
+    assert abs(solution.values[0].value + 1 / 18) < 1e-3 and solution.iterations == 2000
+    assert [v.measure for v in solution.values] == ["policy_value"] * 2 and solution.seed is None
+    assert solution.exploitability.value == solution.nash_conv.value / 2 < 1e-3
+    assert str(solution.values[0]).startswith("policy value for seat 0: -0.055")
+    assert str(solution.values[0]).endswith("chips per game (exact), of the average policy of cfr+ "
+                                            "after 2000 iterations")
+    uniform = exploitability(TabularPolicy.uniform("kuhn"))
+    assert float(uniform) == pytest.approx(11 / 24, abs=1e-15) and uniform.algorithm is None
+    assert str(uniform).startswith("exploitability 0.458333 chips per game (exact)")
+
+
+def test_python_gives_rusts_figures_bit_for_bit(leduc):
+    assert bits(exploitability(TabularPolicy.uniform("leduc"))) == UNIFORM
+    assert bits(leduc.exploitability) == CFR_PLUS_50
+    assert exploitability(leduc.average_policy) == leduc.exploitability
+
+
+def test_a_permuted_key_order_gives_the_same_figures(leduc):
+    policy, order = leduc.average_policy, np.random.default_rng(3).permutation(936)
+    permuted = TabularPolicy(policy.spec, [policy.keys[i] for i in order], policy.probs[order],
+                             algorithm="cfr+", iterations=50)
+    assert permuted.keys == policy.keys and np.array_equal(permuted.probs, policy.probs)
+    assert exploitability(permuted) == leduc.exploitability
+    assert best_response(permuted, 1) == best_response(policy, 1)
+
+
+def test_every_key_of_a_table_finds_its_row_with_the_same_legal_actions():
+    for game in ("kuhn", "leduc"):
+        policy, rng = TabularPolicy.uniform(game), np.random.default_rng(5)
+        env = make_vec(game, 50, seed=11)
+        step, games = env.reset(), 0
+        while games < 1000:
+            for key, mask in zip(step.info_state_key, step.action_mask):
+                assert np.array_equal(policy.legal[policy.row(key)], mask)
+            step = env.step([rng.choice(np.flatnonzero(mask)) for mask in step.action_mask])
+            games += int(step.terminated.sum())
+
+
+def test_a_policy_keeps_its_arrays_and_comes_back_from_pickle_checked(leduc):
+    policy = leduc.average_policy
+    loaded = pickle.loads(pickle.dumps(policy))
+    assert np.array_equal(loaded.probs, policy.probs) and loaded.keys == policy.keys
+    assert (loaded.algorithm, loaded.iterations, loaded.seed, len(loaded)) == ("cfr+", 50, None, 936)
+    for array in (loaded.probs, loaded.legal):
+        with pytest.raises(ValueError, match="read-only"):
+            array[0, 0] = 0
+
+
+def test_a_target_stops_at_a_check():
+    for algorithm in ("dcfr", "pcfr+"):
+        solution = solve("kuhn", algorithm, iterations=100_000, target=0.01)
+        assert solution.iterations % 100 == 0 and solution.iterations < 100_000
+        assert solution.exploitability.value <= 0.01 and solution.algorithm == algorithm
+
+
+def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
+    counted, stop = [0], threading.Event()
+
+    def count():
+        while not stop.is_set():
+            counted[0] += 1
+
+    def interrupt():
+        time.sleep(0.3)
+        sent.append(time.perf_counter())
+        _thread.interrupt_main()
+
+    sent, threads = [], [threading.Thread(target=count), threading.Thread(target=interrupt)]
+    for thread in threads:
+        thread.start()
+    with pytest.raises(KeyboardInterrupt):
+        solve("leduc", "cfr+", iterations=10**9)
+    stopped, before = time.perf_counter(), counted[0]
+    stop.set()
+    for thread in threads:
+        thread.join()
+    assert stopped - sent[0] < 0.25 and before > 1000
+
+
+def test_the_limit_on_nodes_lies_far_above_leduc_and_is_named_when_reached():
+    assert cardshark.solver._tree(make_vec("leduc", 1).spec).nodes == 9457 and 9457 * 100 < MAX_NODES
+    with pytest.raises(ValueError) as refused:
+        cardshark._native.tree("leduc", {}, "leduc", 9456)
+    assert str(refused.value) == ("the game tree of leduc has more than 9456 nodes; exact solving works only on "
+                                  "small games")
+
+
+SPEC = make_vec("leduc", 1).spec
+THREE = {"players": 3, "ranks": 4}
+UNIFORM_LEDUC = TabularPolicy.uniform("leduc")
+KEYS, PROBS = UNIFORM_LEDUC.keys, UNIFORM_LEDUC.probs
+REFUSED = [
+    (lambda: solve("kuhn", "cfr", iterations=1), 'algorithm is "cfr", but must be one of "cfr+", "dcfr", '
+     '"pcfr+"'),
+    (lambda: solve("kuhn", "hs-dcfr-30", iterations=1), 'algorithm is "hs-dcfr-30", which is planned '
+     'but not available yet. Use "cfr+", "dcfr" or "pcfr+"'),
+    (lambda: solve("kuhn", "cfr+", iterations=0), "iterations is 0, but must be a whole number of at "
+     "least 1"),
+    (lambda: solve("kuhn", "cfr+", iterations=1, target=-0.001), "target is -0.001, but must be a "
+     "number above 0, in chips per game"),
+    (lambda: solve("kuhn", "cfr+", iterations=1, target=1, variant=THREE), 'target is an '
+     'exploitability, which only two-player zero-sum games have, but kuhn with {"players": 3, "ranks": 4} '
+     "has 3 seats. Give iterations alone, then read nash_conv of the result"),
+    (lambda: solve("kuhn", "cfr+", iterations=1, seed=7), "seed is 7, but cfr+ uses no random "
+     "numbers, so it would change nothing. Leave seed out"),
+    (lambda: solve("kuhn", "cfr+", iterations=1, seed=-1), "seed is -1, but must be a whole number "
+     "from 0 to 18446744073709551615"),
+    (lambda: nash_conv({}), "policy is a dict, but must be a TabularPolicy. A mapping of keys to "
+     "probabilities becomes one with TabularPolicy(spec, keys, probs)"),
+    (lambda: best_response(TabularPolicy.uniform("leduc"), 2), "seat is 2, but must be 0 or 1: leduc "
+     "has 2 seats"),
+    (lambda: exploitability(TabularPolicy.uniform("kuhn", THREE)), "exploitability is defined for "
+     'two-player zero-sum games, but kuhn with {"players": 3, "ranks": 4} has 3 seats. Use '
+     "nash_conv(policy), the sum of the seats' gains"),
+    (lambda: TabularPolicy("leduc", [], []), "spec is 'leduc', but must be a GameSpec, such as "
+     "env.spec or policy.spec"),
+    (lambda: TabularPolicy(SPEC, ["abc"], []), "keys[0] is 'abc', but must be bytes, such as "
+     "step.info_state_key"),
+    (lambda: TabularPolicy(SPEC, [b"x"], []), "keys[0] is no information state of leduc where a seat "
+     "decides. Keys come from step.info_state_key, or from a policy of the same game"),
+]
+
+
+
+
+def changed(j, a, value, probs=PROBS):
+    probs = probs.copy()
+    probs[j, a] = value
+    return TabularPolicy(SPEC, KEYS, probs)
+
+
+REFUSED += [
+    (lambda: TabularPolicy(SPEC, [KEYS[0], KEYS[0]], []), "keys[1] repeats keys[0], but each key "
+     "may appear only once"),
+    (lambda: TabularPolicy(SPEC, KEYS[4:], []), "the policy has 932 keys, but leduc has 936 "
+     f"information states. Missing: key {KEYS[0].hex()}, and 3 more"),
+    (lambda: TabularPolicy(SPEC, KEYS, np.full((936, 5), "abc")), "probs have the type <U3, but must "
+     "be numbers"),
+    (lambda: TabularPolicy(SPEC, KEYS, PROBS[:, :3]), "probs has shape (936, 3), but must have shape "
+     "(936, 5): one row for each key and one column for each action"),
+    (lambda: changed(4, 1, np.nan), "probs[4, 1] is nan, but must be a number from 0 to 1"),
+    (lambda: changed(0, 0, 0.5), "probs[0, 0] is 0.5, but must be 0: fold is not legal there "
+     f"(key {KEYS[0].hex()})"),
+    (lambda: changed(4, 1, 0.4), f"probs[4] adds up to 0.9, but must add up to 1 within 1e-9 (key "
+     f"{KEYS[4].hex()})"),
+    (lambda: UNIFORM_LEDUC.row(None), "key is None, which a step has after the end of a game. Check "
+     "terminated first"),
+    (lambda: TabularPolicy(replace(SPEC, deck=("leduc-6", 2)), KEYS, PROBS), "the spec is for another "
+     'version of leduc: its deck is ("leduc-6", 2), but this version of cardshark plays ("leduc-6", '
+     '1). Use the version of cardshark that made the policy, or solve again'),
+]
+
+
+@pytest.mark.parametrize("call, text", REFUSED)
+def test_each_refusal_says_what_is_wrong(call, text):
+    with pytest.raises(ValueError) as refused:
+        call()
+    assert str(refused.value) == text
+
+
+def test_a_key_of_another_game_finds_no_row():
+    with pytest.raises(KeyError) as refused:
+        UNIFORM_LEDUC.row(b"x")
+    assert refused.value.args == ("no row for this key: it is no information state of leduc where a "
+                                  "seat decides",)
