@@ -1,6 +1,6 @@
 """Build the install file of cardshark and run the Python tests against it.
 
-    python ci/python_tests.py [--all-pythons] [words for pytest]
+    python ci/python_tests.py [--all-pythons] [--check] [words for pytest]
 
 A part of ci/check.py. The tests run in the oldest Python that we support, and with
 --all-pythons also in the newest; ci/wheel.py runs them in all at the close. Always
@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PYTHONS = ["3.11", "3.15.3"]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 PACKAGES = ROOT / "ci/python.txt"
+CHECK_SECONDS = 2.0  # for one Python test in the check (charter 03); longer ones go to python/close
 # Outside of every checkout, because it is 64 MB. Only uv and this file look there.
 KEPT = Path(os.environ.get("ProgramData", "C:/ProgramData")) / "cardshark/python"
 
@@ -80,7 +81,8 @@ def main(words: list[str]) -> None:
     os.environ["PATH"] += os.pathsep + str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin")
     uv, maturin = tool("uv"), tool("maturin")
     every = "--all-pythons" in words  # the complete check takes 3.11 only, to stay within 240 s (charter 02)
-    words = [word for word in words if word != "--all-pythons"]
+    limit = CHECK_SECONDS if "--check" in words else None
+    words = [word for word in words if word not in ("--all-pythons", "--check")]
     pythons = {python: environment(python, uv) for python in (PYTHONS if every else PYTHONS[:1])}
     out = TARGET / "wheels"
     shutil.rmtree(out, ignore_errors=True)
@@ -89,14 +91,20 @@ def main(words: list[str]) -> None:
     wheel, = out.glob("*.whl")
     print(wheel.name)
     (TARGET / "release/binding-built-from").write_text(source)  # python/benches/conftest.py compares it
-    test(pythons, wheel, uv, words)
+    test(pythons, wheel, uv, words, limit)
 
 
-def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str]) -> None:
+def too_slow(output: str) -> list[str]:
+    """The tests that pytest's --durations lists, with their seconds."""
+    return [f"{test} {seconds} s" for seconds, test in re.findall(r"^(\d+\.\d+)s (?:setup|call|teardown) +(.+)$", output, re.M)]
+
+
+def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str], limit: float | None = None) -> None:
     for python, inside in pythons.items():
         run(uv, "pip", "install", "--python", inside, "--offline", "--no-index", "--no-deps", "--reinstall", wheel, what=f"Installing into Python {python}")
         # -I: neither this folder nor the user's own packages can get in.
-        done = subprocess.run([str(inside), "-I", "-B", "-m", "pytest", *words], cwd=ROOT, text=True, encoding="utf-8", errors="replace",
+        timed = ["--durations=0", f"--durations-min={limit}"] if limit else []
+        done = subprocess.run([str(inside), "-I", "-B", "-m", "pytest", *timed, *words], cwd=ROOT, text=True, encoding="utf-8", errors="replace",
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         last = (done.stdout.splitlines() or [""])[-1]
         if done.returncode or " passed" not in last:  # a test that ends Python with 0 leaves no summary
@@ -104,6 +112,8 @@ def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str]) -> No
             bad = re.findall(r"^(?:FAILED|ERROR) (\S+)", done.stdout, re.M)
             why = "there is no test" if done.returncode == 5 else ", ".join(dict.fromkeys(bad)) or f"pytest ended without a result, code {done.returncode}"
             raise Stop(f"in Python {python}: {why}")
+        if limit and (slow := too_slow(done.stdout)):
+            raise Stop(f"in Python {python}, longer than {limit:.0f} s, which the check allows: {', '.join(slow)}. Move them to python/close")
         count = {word: sum(map(int, re.findall(rf"(\d+) {word}", last))) for word in ("passed", "skipped")}
         print(f"Python {python}: {count['passed']} passed, {count['skipped']} skipped")
 

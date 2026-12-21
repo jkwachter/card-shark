@@ -1,0 +1,53 @@
+"""Breaks each time limit of ci/check.py once, and runs both halves at once. Run by ci/check.py."""
+
+import contextlib
+import io
+import sys
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+import check  # noqa: E402
+from python_tests import too_slow  # noqa: E402
+
+TESTS = ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release"]
+CARGO = "running 2 tests\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s\n"
+
+
+class Limits(unittest.TestCase):
+    def test_a_crate_with_a_limit_runs_apart(self):
+        with unittest.mock.patch.dict(check.SECONDS, {"cardshark-core": {"tests, release": 2.0}}, clear=True):
+            (first, none), (alone, limit) = check.parts("tests, release", TESTS)
+        self.assertEqual((none, limit), (None, ("cardshark-core", 2.0)))
+        self.assertEqual(first, TESTS[:5] + ["--exclude", "cardshark-core"] + TESTS[5:])
+        self.assertEqual(alone, ["cargo", "test", "-p", "cardshark-core", *TESTS[5:]])
+
+    def test_without_the_crate_nothing_changes(self):
+        with unittest.mock.patch.dict(check.SECONDS, {"cardshark-gone": {"tests, release": 2.0}}, clear=True):
+            self.assertEqual(check.parts("tests, release", TESTS), [(TESTS, None)])
+
+    def test_only_running_counts(self):
+        self.assertEqual(check.seconds_run(CARGO * 2 + "   Compiling x\n    Finished `test` profile in 9.00s\n"), 2.5)
+
+    def test_a_slow_python_test_is_named(self):
+        output = "== slowest durations ==\n2.31s call     python/tests/test_a.py::test_b[x y]\n\n(3 durations < 2s hidden.)\n"
+        self.assertEqual(too_slow(output), ["python/tests/test_a.py::test_b[x y] 2.31 s"])
+        self.assertEqual(too_slow("1 passed in 0.10s\n"), [])
+
+
+class AtOnce(unittest.TestCase):
+    def test_both_halves_run_together_and_print_in_order(self):
+        away = [sys.executable, "-c", "import time; time.sleep(1); print('container'); raise SystemExit(1)"]
+        start, out = time.perf_counter(), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = check.at_once(away, lambda: time.sleep(1) or print("here") or 0)
+        self.assertLess(time.perf_counter() - start, 1.8)
+        self.assertTrue(out.getvalue().endswith("container\nhere\n"), out.getvalue())
+        self.assertEqual(result, 1)  # either half failing fails the whole
+
+
+if __name__ == "__main__":
+    unittest.main()
