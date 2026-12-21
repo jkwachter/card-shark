@@ -80,6 +80,14 @@ It installs the file into empty environments, without network, with only NumPy b
 
 The file holds the Python package, the engine, and the licence texts of every crate in it and of Rust's library. A crate without MIT or Apache-2.0 is refused, and so is a file that names a folder of your computer.
 
+## Comparing with OpenSpiel
+
+```
+python ci/openspiel.py <script.py>
+```
+
+This runs a script beside OpenSpiel 2.0.2, in an image of its own (`cardshark-openspiel:<hash>`), without a network, with this checkout at `/cardshark`, where the script writes its results. The first run downloads each file of `ci/openspiel.txt` without its dependencies, checks its hash and builds the image from those files. OpenSpiel serves only to compare (P28): the check never runs this, cardshark never imports it, and nothing of it ships. `ci/test_openspiel.py` keeps it so.
+
 ## How fast is it?
 
 Build the benchmark first. Cargo then names the program, which you measure:
