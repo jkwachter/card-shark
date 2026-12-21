@@ -67,7 +67,10 @@ pub fn tree<'py>(
         )),
         error => refuse(error),
     })?;
-    let (states, width) = (tree.info_state_count() as u32, tree.action_count());
+    let (states, width) = (
+        u32::try_from(tree.info_state_count()).expect("below the node limit"),
+        tree.action_count(),
+    );
     let keys: Vec<_> = (0..states)
         .map(|i| PyBytes::new(py, tree.info_state_key(i)))
         .collect();
