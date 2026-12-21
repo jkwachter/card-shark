@@ -320,10 +320,9 @@ fn response_is_the_best_pure_strategy_under_unequal_weights() {
             }
             let response = best_response(&tree, &policy, Seat::new(seat)).unwrap();
             let actions = &response.actions;
-            assert!(actions
-                .iter()
-                .enumerate()
-                .all(|(i, a)| a.is_some() == states.contains(&(i as u32))));
+            assert!((0..)
+                .zip(actions)
+                .all(|(i, a)| a.is_some() == states.contains(&i)));
             let played = with(&tree, policy.probs(), seat, |i| {
                 actions[i as usize].unwrap()
             });
