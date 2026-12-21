@@ -44,6 +44,7 @@ version = "0.1.0"
 dependencies = [
  "cardshark-core",
  "cardshark-games",
+ "serde_json",
 ]
 
 [[package]]

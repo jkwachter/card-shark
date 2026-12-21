@@ -6,4 +6,8 @@ Licensed under the Apache License, Version 2.0; see LICENSE.
 Code adapted from other projects, each with its source, authors, licence and
 version, and named again in the header of every file that adapts it:
 
-(none yet)
+OpenSpiel, version 2.0.2, https://github.com/google-deepmind/open_spiel
+  Copyright 2019 DeepMind Technologies Limited
+  Licensed under the Apache License, Version 2.0
+  open_spiel/python/algorithms/cfr.py and discounted_cfr.py, adapted in
+  crates/cardshark-algos/src/cfr.rs (CFR+ and DCFR)
