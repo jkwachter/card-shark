@@ -9,13 +9,14 @@ use std::sync::OnceLock;
 
 use cardshark_algos::cfr::{solve, Solver};
 use cardshark_algos::policy::{Algorithm, TabularPolicy};
-use cardshark_core::cards::Deck;
 use cardshark_core::game::*;
 use cardshark_core::tree::{InfoStateIndex, NodeId, NodeKind, TreeHandle};
 use cardshark_core::variant::{Value, Variant};
-use cardshark_core::view::{Knowledge, SeatView, ViewWriter, Viewer};
-use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker, State};
+use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker};
 use serde_json::Value as Json;
+
+mod common;
+use common::Weighted;
 
 const LIMIT: f64 = 1e-6;
 
@@ -240,63 +241,6 @@ fn nash_conv(tree: &TreeHandle, policy: &TabularPolicy) -> f64 {
         total += best - value(tree, policy.probs(), 0, seat);
     }
     total
-}
-
-/// Kuhn whose chance outcomes come in reverse order, the i-th with its weight
-/// times i (the Auditor's `Reordered`, AUD-12): our three games weight every
-/// outcome 1, so only here can 1 / (number of outcomes) differ from weight / total.
-struct Weighted(SmallPoker);
-
-impl Game for Weighted {
-    type State = State;
-    type Undo = State;
-    fn deck(&self) -> &Deck {
-        self.0.deck()
-    }
-    fn seats(&self) -> usize {
-        self.0.seats()
-    }
-    fn action_count(&self) -> usize {
-        self.0.action_count()
-    }
-    fn names(&self) -> &Names {
-        self.0.names()
-    }
-    fn start(&self, carried: &[i64]) -> Result<State, CarriedInError> {
-        self.0.start(carried)
-    }
-    fn node(&self, state: &State) -> Node {
-        self.0.node(state)
-    }
-    fn outcomes(&self, state: &State, mut each: impl FnMut(Action, u32)) {
-        let mut all = vec![];
-        self.0
-            .outcomes(state, |action, weight| all.push((action, weight)));
-        for (i, (action, weight)) in (1..).zip(all.into_iter().rev()) {
-            each(action, weight * i);
-        }
-    }
-    fn apply(&self, state: &mut State, by: Actor, action: Action) -> Result<State, Illegal> {
-        self.0.apply(state, by, action)
-    }
-    fn undo(&self, state: &mut State, undo: State) {
-        self.0.undo(state, undo);
-    }
-    fn returns(&self, state: &State, out: &mut [i64]) {
-        self.0.returns(state, out);
-    }
-    fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
-        self.0.view(state, viewer, out);
-    }
-    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
-        self.0.facts(known, out);
-    }
-    fn mask(&self, view: &SeatView, out: &mut Mask) {
-        self.0.mask(view, out);
-    }
-    fn action_name(&self, by: Actor, action: Action, out: &mut String) {
-        self.0.action_name(by, action, out);
-    }
 }
 
 /// Essential (Lead, after AUD-12): on Kuhn with unequal chance weights, CFR+

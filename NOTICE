@@ -11,3 +11,6 @@ OpenSpiel, version 2.0.2, https://github.com/google-deepmind/open_spiel
   Licensed under the Apache License, Version 2.0
   open_spiel/python/algorithms/cfr.py and discounted_cfr.py, adapted in
   crates/cardshark-algos/src/cfr.rs (CFR+ and DCFR)
+  open_spiel/python/algorithms/best_response.py and exploitability.py,
+  adapted in crates/cardshark-algos/src/best_response.rs (exact best response,
+  NashConv and exploitability)
