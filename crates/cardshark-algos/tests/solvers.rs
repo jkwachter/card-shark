@@ -12,114 +12,21 @@ use cardshark_algos::cfr::{solve, Solver};
 use cardshark_algos::policy::{Algorithm, TabularPolicy};
 use cardshark_core::game::*;
 use cardshark_core::tree::{InfoStateIndex, NodeId, NodeKind, TreeHandle};
-use cardshark_core::variant::{Value, Variant};
-use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker};
+use cardshark_games::small_poker::{kuhn, metadata, SmallPoker};
 use serde_json::Value as Json;
 
 mod common;
-use common::Weighted;
+use common::{letters, tree, Walk, Weighted};
 
 const LIMIT: f64 = 1e-6;
 
-fn variant(game: &str) -> Variant {
-    match game {
-        "kuhn3" => kuhn()
-            .variant(&[("players", Value::Number(3)), ("ranks", Value::Number(4))])
-            .unwrap(),
-        "kuhn" => kuhn().default_variant(),
-        _ => leduc().default_variant(),
-    }
-}
-
-fn tree(game: &str) -> TreeHandle {
-    let variant = variant(game);
-    let game = SmallPoker::new(&variant);
-    TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000_000).unwrap()
-}
-
-/// The code of each card type, with 9a's suit letters (h → a, s → b).
-fn codes(game: &str) -> Vec<String> {
-    let game = SmallPoker::new(&variant(game));
-    let deck = game.deck();
-    let code = |i| {
-        deck.label(deck.card_type(i).unwrap())
-            .code()
-            .replace('h', "a")
-            .replace('s', "b")
-    };
-    (0..deck.type_count()).map(code).collect()
-}
-
-/// Our action numbers (fold 0, check 1, call 2, bet 3, raise 4) as 9a's
-/// letters, mapped as in the conventions' D1.
-fn letters(game: &str) -> [char; 5] {
-    match game {
-        "leduc" => ['f', 'c', 'c', 'r', 'r'],
-        "kuhn" => ['p', 'p', 'b', 'b', 'b'],
-        _ => ['f', 'k', 'c', 'b', 'b'],
-    }
-}
-
 /// The key of each information state in 9a's form "seat|own|board|moves".
 fn keys(game: &str, tree: &TreeHandle) -> Vec<String> {
-    struct Walk<'a> {
-        tree: &'a TreeHandle,
-        codes: Vec<String>,
-        letters: [char; 5],
-        cards: Vec<String>,
-        moves: String,
-        out: Vec<String>,
-    }
-    impl Walk<'_> {
-        fn go(&mut self, node: NodeId) {
-            let t = self.tree;
-            match t.kind(node) {
-                NodeKind::Terminal => {}
-                NodeKind::Chance => {
-                    for (&child, action) in t.children(node).iter().zip(t.actions(node)) {
-                        let board = self.cards.len() == t.seats();
-                        self.cards.push(self.codes[action.index()].clone());
-                        let before = self.moves.len();
-                        self.moves.extend(board.then_some('/'));
-                        self.go(child);
-                        self.moves.truncate(before);
-                        self.cards.pop();
-                    }
-                }
-                NodeKind::Decision(seat) => {
-                    let index = t.info_state_index(node, seat).unwrap() as usize;
-                    let board = self.cards.get(t.seats()).cloned().unwrap_or_default();
-                    self.out[index] = format!(
-                        "{}|{}|{}|{}",
-                        seat.index() + 1,
-                        self.cards[seat.index()],
-                        board,
-                        self.moves
-                    );
-                    for (&child, action) in t.children(node).iter().zip(t.actions(node)) {
-                        self.moves.push(self.letters[action.index()]);
-                        self.go(child);
-                        self.moves.pop();
-                    }
-                }
-            }
-        }
-    }
-    let (codes, letters, out) = (
-        codes(game),
-        letters(game),
-        vec![String::new(); tree.info_state_count()],
-    );
-    let mut walk = Walk {
-        tree,
-        codes,
-        letters,
-        cards: Vec::new(),
-        moves: String::new(),
-        out,
-    };
-    walk.go(0);
-    walk.out
+    Walk::new(game, tree)
+        .sets
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect()
 }
 
 fn reference() -> &'static Json {
@@ -383,16 +290,4 @@ fn exploitability_falls_on_leduc() {
         }
         assert!(last <= 3e-2, "{}: {last:.2e} at 100", algorithm.as_str());
     }
-}
-
-/// Essential (charter): CFR+ brings Leduc to an exploitability of at most
-/// 1e-3 chips per game.
-#[test]
-#[ignore = "charter 03 runs the solve of Leduc to 1e-3 in --close"]
-fn cfr_plus_solves_leduc_to_a_thousandth() {
-    let tree = tree("leduc");
-    let value = exploitability(&tree, &solve(&tree, Algorithm::CfrPlus, 1_000))
-        .unwrap()
-        .value;
-    assert!(value <= 1e-3, "exploitability {value:.2e}");
 }
