@@ -22,7 +22,7 @@ Run all commands in the top folder of the repository.
 python ci/check.py
 ```
 
-This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs. With `--both`, your computer runs in debug only the tests of the binding, because the container has run them all; the release tests run in both places.
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places at once, which every review needs; each result is printed when both are done (`--one-after-other` keeps the old order). With `--both`, your computer runs in debug only the tests of the binding, because the container has run them all; the release tests run in both places.
 
 `PASSED` means no more than this list says. These things stay green:
 
@@ -64,6 +64,12 @@ Tests of what happens when memory runs out go to `python/limits`. They need a co
 
 ```
 python ci/container.py --memory 1g python ci/python_tests.py --all-pythons python/limits
+```
+
+**A test may not take long.** The tests of `cardshark-algos` may run 2 s in release and 6 s in debug together, compiling not counted, and one Python test 2 s; the check is red above that and names them. A longer test is marked for the close: `#[ignore = "why"]` in Rust, a file in `python/close` in Python. This runs them, in release, and a review of such a branch quotes its last lines:
+
+```
+python ci/check.py --close --both
 ```
 
 Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.

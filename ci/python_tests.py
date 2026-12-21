@@ -107,7 +107,7 @@ def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str], limit
         done = subprocess.run([str(inside), "-I", "-B", "-m", "pytest", *timed, *words], cwd=ROOT, text=True, encoding="utf-8", errors="replace",
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         last = (done.stdout.splitlines() or [""])[-1]
-        if done.returncode or " passed" not in last:  # a test that ends Python with 0 leaves no summary
+        if done.returncode or not re.search(" (passed|skipped)", last):  # a test that ends Python with 0 leaves no summary
             print(done.stdout)
             bad = re.findall(r"^(?:FAILED|ERROR) (\S+)", done.stdout, re.M)
             why = "there is no test" if done.returncode == 5 else ", ".join(dict.fromkeys(bad)) or f"pytest ended without a result, code {done.returncode}"
