@@ -74,13 +74,36 @@ fn policies_belong_to_one_tree_and_hold_distributions() {
             "{what}: {result:?}"
         );
     }
+    // A pure row is a distribution; a negative entry and a sum off by 1e-6 are
+    // not (AUD-12). Leduc, because only a row of three actions can hold a
+    // negative entry with every other entry at most 1.
+    let leduc = tree("leduc");
+    let three = (0..)
+        .find(|&i| leduc.info_state_actions(i).len() == 3)
+        .unwrap();
+    let base = leduc.action_count() * three as usize;
+    let at: Vec<usize> = leduc
+        .info_state_actions(three)
+        .iter()
+        .map(|a| base + a.index())
+        .collect();
+    for (row, ok) in [
+        ([1.0, 0.0, 0.0], true),
+        ([-0.2, 0.6, 0.6], false),
+        ([0.5, 0.25, 0.250001], false),
+    ] {
+        let mut probs = TabularPolicy::uniform(&leduc).probs().to_vec();
+        at.iter().zip(row).for_each(|(&i, p)| probs[i] = p);
+        assert_eq!(TabularPolicy::new(&leduc, probs).is_ok(), ok, "{row:?}");
+    }
     let names: Vec<&str> = Algorithm::ALL.iter().map(|a| a.as_str()).collect();
     assert_eq!(names, ["cfr+", "dcfr", "pcfr+", "hs-dcfr-30", "es-mccfr"]);
 }
 
-/// Kuhn with one carried-in number written into every view, so the keys hold
-/// it: two tags give trees of the same shape with other keys.
-struct Tagged(SmallPoker, Names, i64);
+/// Kuhn with one carried-in number in every view: the tag in the view whose
+/// plain key is the given one, 0 elsewhere. Two tags give trees of the same
+/// shape that differ in that one key.
+struct Tagged(SmallPoker, Names, i64, Vec<u8>);
 
 impl Game for Tagged {
     type State = State;
@@ -117,7 +140,14 @@ impl Game for Tagged {
         self.0.returns(state, out);
     }
     fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
-        out.carried_in(&[self.2]);
+        let mut plain = SeatView::new();
+        plain.fill(&self.0, state, viewer);
+        let tag = if plain.knowledge().key() == self.3 {
+            self.2
+        } else {
+            0
+        };
+        out.carried_in(&[tag]);
         self.0.view(state, viewer, out);
     }
     fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
@@ -132,15 +162,20 @@ impl Game for Tagged {
 }
 
 /// Essential for clash 4 (RL B, review round 1): two trees of the same size and
-/// width whose keys differ are told apart by the digest alone.
+/// width whose keys differ are told apart by the digest alone. They differ in
+/// the last key only, so a digest that skips any key fails here (AUD-12).
 #[test]
 fn the_digest_tells_apart_trees_of_one_shape() {
     let variant = kuhn().default_variant();
+    let plain = tree("kuhn");
+    let last = plain
+        .info_state_key(u32::try_from(plain.info_state_count()).unwrap() - 1)
+        .to_vec();
     let trees = [1, 2].map(|tag| {
         let game = SmallPoker::new(&variant);
         let mut names = game.names().clone();
         names.carried_in = vec!["tag".into()];
-        let tagged = Tagged(game, names, tag);
+        let tagged = Tagged(game, names, tag, last.clone());
         TreeHandle::build(
             &tagged,
             variant.clone(),
@@ -155,7 +190,11 @@ fn the_digest_tells_apart_trees_of_one_shape() {
         (one.info_state_count(), one.action_count()),
         (two.info_state_count(), two.action_count())
     );
-    assert_ne!(one.info_state_key(0), two.info_state_key(0));
+    let n = u32::try_from(one.info_state_count()).unwrap();
+    let differ: Vec<u32> = (0..n)
+        .filter(|&i| one.info_state_key(i) != two.info_state_key(i))
+        .collect();
+    assert_eq!(differ, [n - 1], "only the last key differs");
     let policy = TabularPolicy::uniform(one);
     assert_eq!(policy.check(one), Ok(()));
     assert_eq!(policy.check(two), Err(PolicyError::OtherTree));
