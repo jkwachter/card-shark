@@ -23,57 +23,59 @@ LIMITS = {"kuhn_value": 1e-9, "fixed_policies": 1e-6, "cfr_plus": 1e-6, "chance"
           "histories_and_information_sets": "equal as sets",
           "a_gap": "explained only by a cumulative regret within 1e-12 of 0, printed with its key and iteration, "
                    "entered under 'explained' after review; a limit is never widened (addendum 1, A1)"}
+FORMAT = {"history": "[cards, moves, chance, returns]: cards are the deal in seat order, then Leduc's board; moves are "
+                     "letters, '/' between Leduc's rounds",
+          "information_set": "[key, legal letters in action order]; key = seat (from 1) | own card | board or '' | moves",
+          "letters": "Leduc f fold, c call, r raise; Kuhn p pass, b bet; three-player Kuhn k check, b bet, f fold, c call",
+          "rounding": "significant digits: chance and the Kuhn value 15, NashConv and exploitability 12, probabilities 10; "
+                      "regrets unrounded",
+          "left_out": "the average policy at iteration 1 (uniform by construction) and Leduc's cumulative regrets "
+                      "(review REV-AUD-09a-references, part 2)"}
+
+
+def r(x, digits):
+    return float(f"{x:.{digits}g}")
 
 
 def card(game, c):
     return ("JQK"[c // 2] + "ab"[c % 2]) if game == "leduc" else "JQKA"[c]
 
 
-def act(game, state, a, bet_before):
-    """OpenSpiel's action in our lists' names (conventions D1)."""
+def act(game, a, bet_before):
+    """OpenSpiel's action as the letter of our lists' name (conventions D1)."""
     if game == "leduc":
-        return ("fold", "call", "raise")[a]
+        return "fcr"[a]
     if game == "kuhn":
-        return ("pass", "bet")[a]
-    return (("fold", "call") if bet_before else ("check", "bet"))[a]
+        return "pb"[a]
+    return ("fc" if bet_before else "kb")[a]
 
 
 def walk(game, g):
     """Every terminal history and every information set, with OpenSpiel's information-state string of each."""
-    histories, infosets = [], {}
+    histories, infosets, n = [], {}, g.num_players()
 
-    def go(state, deal, board, rounds, chance):
+    def go(state, cards, rounds, chance):
+        moves = "/".join(rounds)
         if state.is_terminal():
-            h = {"deal": deal, "chance": chance, "returns": state.returns()}
-            if game == "leduc":
-                h |= {"board": board, "rounds": rounds}
-            else:
-                h["steps"] = rounds[0]
-            histories.append(h)
+            returns = state.returns()
+            assert all(x == int(x) for x in returns), returns
+            histories.append([" ".join(cards), moves, r(chance, 15), [int(x) for x in returns]])
             return
         if state.is_chance_node():
             for a, p in state.chance_outcomes():
-                if len(deal) < g.num_players():
-                    go(state.child(a), deal + [card(game, a)], board, rounds, chance * p)
-                else:
-                    go(state.child(a), deal, card(game, a), rounds + [[]], chance * p)
+                go(state.child(a), cards + [card(game, a)], rounds + [""] * (len(cards) >= n), chance * p)
             return
         seat = state.current_player()
-        bet = any(step[1] == "bet" for step in rounds[0])
-        names = {a: act(game, state, a, bet) for a in state.legal_actions()}
-        legal = sorted(names.values())
-        key = {"seat": seat + 1, "own": deal[seat]}
-        key |= {"actions": [step[1] for step in rounds[0]]} if game == "kuhn3" else {"board": board, "rounds": [[s[1] for s in r] for r in rounds]}
-        name = json.dumps(key, sort_keys=True)
-        assert infosets.setdefault(state.information_state_string(seat), (name, names)) == (name, names), name
+        names = {a: act(game, a, "b" in rounds[0]) for a in state.legal_actions()}
+        key = f"{seat + 1}|{cards[seat]}|{cards[n] if len(cards) > n else ''}|{moves}"
+        assert infosets.setdefault(state.information_state_string(seat), (key, names)) == (key, names), key
         for a in state.legal_actions():
-            step = [seat + 1, names[a], legal]
-            go(state.child(a), deal, board, rounds[:-1] + [rounds[-1] + [step]], chance)
+            go(state.child(a), cards, rounds[:-1] + [rounds[-1] + names[a]], chance)
 
-    go(g.new_initial_state(), [], None, [[]], 1.0)
-    keys = [name for name, _ in infosets.values()]
+    go(g.new_initial_state(), [], [""], 1.0)
+    keys = [key for key, _ in infosets.values()]
     assert len(set(keys)) == len(keys), "two OpenSpiel information states map to one of ours"
-    return histories, infosets
+    return sorted(histories), infosets
 
 
 def last_action(g):
@@ -85,19 +87,19 @@ def last_action(g):
 
 
 def measure(g, p):
-    out = {"nash_conv": exploitability.nash_conv(g, p)}
+    out = {"nash_conv": r(exploitability.nash_conv(g, p), 12)}
     if g.num_players() == 2:
-        out["exploitability"] = exploitability.exploitability(g, p)
+        out["exploitability"] = r(exploitability.exploitability(g, p), 12)
     return out
 
 
-def by_key(infosets, table):
-    """{OpenSpiel information state: {action number: value}} as [our key, {our action: value}] rows, sorted by key."""
-    rows = [[json.loads(name), {names[a]: float(v) for a, v in sorted(table[s].items()) if a in names}] for s, (name, names) in infosets.items()]
-    return sorted(rows, key=lambda row: json.dumps(row[0], sort_keys=True))
+def by_key(infosets, table, digits=None):
+    """{OpenSpiel information state: {action number: value}} as [our key, {our letter: value}] rows, sorted by key."""
+    return sorted([key, {names[a]: float(v) if digits is None else r(v, digits) for a, v in sorted(table[s].items()) if a in names}]
+                  for s, (key, names) in infosets.items())
 
 
-def cfr_plus(g, infosets, steps, full):
+def cfr_plus(g, infosets, steps, regrets):
     """CFR+ exactly as OpenSpiel runs it (conventions: seven steps), measured at the given iterations."""
     solver, out = cfr.CFRPlusSolver(g), []
     for t in range(1, max(steps) + 1):
@@ -105,8 +107,9 @@ def cfr_plus(g, infosets, steps, full):
         if t in steps:
             average = solver.average_policy()
             entry = {"iteration": t} | measure(g, average)
-            if t in full:
-                entry["average_policy"] = by_key(infosets, {s: dict(enumerate(average.policy_for_key(s))) for s in infosets})
+            if t in (10, 100):
+                entry["average_policy"] = by_key(infosets, {s: dict(enumerate(average.policy_for_key(s))) for s in infosets}, 10)
+            if t in regrets:
                 entry["cumulative_regret"] = by_key(infosets, {s: dict(solver._info_state_nodes[s].cumulative_regret) for s in infosets})
             out.append(entry)
     return out
@@ -121,19 +124,19 @@ def main():
         "conventions_sha256": "e4a9fa1f45c07ce6a7c3b263b0d58575d896b650306e242b9763f04092572ad2",
         "addendum_1_sha256": "5f760d4d8bdf627a12a852c78e9346e44603aecf30f2e41b66b32565c302ad33",
         "made_by": "crates/cardshark-algos/tests/data/make_openspiel_reference.py"},
-        "limits": LIMITS, "explained": [], "games": {}}
+        "limits": LIMITS, "format": FORMAT, "explained": [], "games": {}}
     for game, spec in GAMES.items():
         g = pyspiel.load_game(spec)
         histories, infosets = walk(game, g)
         fixed = {"uniform": policies.UniformRandomPolicy(g), "first_action": policies.FirstActionPolicy(g), "last_action": last_action(g)}
-        entry = {"parameters": g.get_parameters(), "histories": sorted(histories, key=lambda h: json.dumps(h, sort_keys=True)),
-                 "information_sets": sorted([json.loads(n) | {"legal": sorted(names.values())} for n, names in infosets.values()], key=lambda k: json.dumps(k, sort_keys=True)),
+        entry = {"parameters": g.get_parameters(), "histories": histories,
+                 "information_sets": sorted([key, "".join(names.values())] for key, names in infosets.values()),
                  "policies": {name: measure(g, p) for name, p in fixed.items()}}
         if game == "kuhn":
             optimal = policies.pyspiel_policy_to_python_policy(g, pyspiel.kuhn_poker.get_optimal_policy(0.2))
-            entry["equilibrium_alpha_0.2"] = {"value_seat_1": expected_game_score.policy_value(g.new_initial_state(), [optimal] * 2)[0]} | measure(g, optimal)
+            entry["equilibrium_alpha_0.2"] = {"value_seat_1": r(expected_game_score.policy_value(g.new_initial_state(), [optimal] * 2)[0], 15)} | measure(g, optimal)
         steps = {"kuhn": [1, 2, 3, 10, 100], "leduc": [1, 2, 3, 10, 100, 1000], "kuhn3": [1, 10, 100]}[game]
-        entry["cfr_plus"] = cfr_plus(g, infosets, steps, {1, 10, 100})
+        entry["cfr_plus"] = cfr_plus(g, infosets, steps, set() if game == "leduc" else {1, 10, 100})
         report["games"][game] = entry
     lines = ["{"]
     for i, (key, value) in enumerate(report.items()):
