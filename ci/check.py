@@ -2,19 +2,24 @@
 
     python ci/check.py            in the official container
     python ci/check.py --native   on this computer, with the tools installed here
-    python ci/check.py --both     one after the other, as a review needs it; the second
-                                  runs in debug only the tests of the binding
+    python ci/check.py --both     in both places at once, as a review needs it; this
+                                  computer runs in debug only the tests of the binding
+    python ci/check.py --close    the long tests that wait for the close; with --native or
+                                  --both, as above
 
 It stops at the first failure and names the cause. While somebody measures speed
 on this computer, it waits.
 """
 
 import argparse
+import contextlib
+import io
 import os
 import platform
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -32,12 +37,21 @@ STEPS = [
     ("crate rules, self-test", [sys.executable, "ci/test_crate_rules.py"]),
     ("crate rules", None),
     ("measuring, self-test", [sys.executable, "ci/test_measure.py"]),
+    ("check, self-test", [sys.executable, "ci/test_check.py"]),
     ("format", ["cargo", "fmt", "--all", "--check"]),
     ("lint", ["cargo", "clippy", "--workspace", "--exclude", "cardshark-bench", "--locked", "--all-targets", "--", *CLIPPY]),
     ("tests, debug", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast"]),
     ("tests, release", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release"]),
-    ("Python tests", [sys.executable, "ci/python_tests.py"]),
+    ("Python tests", [sys.executable, "ci/python_tests.py", "--check"]),
 ]
+# Marked for the close: `#[ignore = "why"]` in Rust, python/close in Python. Charter 03.
+CLOSE = [
+    ("tests for the close", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release", "--", "--ignored"]),
+    ("Python tests, close", [sys.executable, "ci/python_tests.py", "--all-pythons", "python/close"]),
+]
+# Charter 03: seconds that the tests of a crate may run in the check, compiling not counted.
+# cardshark-core holds TreeHandle (task 5); its tests ran 1.7 to 1.9 s in debug and 0.95 s in release.
+SECONDS = {crate: {"tests, debug": 6.0, "tests, release": 2.0} for crate in ("cardshark-core", "cardshark-algos")}
 # Charter 02: with --both, the computer runs in debug only the binding's tests, because
 # the container has run all of them, and the release tests run in both places.
 BINDING_ONLY = ["cargo", "test", "-p", "cardshark-batch", "--test", "engine", "--locked", "--no-fail-fast", "--", "binding::"]
@@ -85,7 +99,31 @@ def failed(step: str, cause: str, output: str = "") -> int:
     return 1
 
 
-def check_here(place: str, all_debug: bool = True) -> int:
+def parts(name: str, command: list[str]) -> list[tuple[list[str], tuple[str, float] | None]]:
+    """The command, and a run of its own for each crate with a time limit, so that its time can be read."""
+    crates = [crate for crate in SECONDS if name in SECONDS[crate] and (ROOT / "crates" / crate).is_dir()]
+    if not crates:
+        return [(command, None)]
+    rest = command[command.index("--locked"):]
+    first = command[:command.index("--locked")] + [word for crate in crates for word in ("--exclude", crate)] + rest
+    return [(first, None)] + [(["cargo", "test", "-p", crate, *rest], (crate, SECONDS[crate][name])) for crate in crates]
+
+
+def seconds_run(output: str) -> float:
+    """How long the test programs in this output of cargo ran, without compiling.
+
+    The time of the doc-tests is left out: rustdoc compiles each one inside it, 0.8 s of the 1 s of
+    cardshark-core in release, and up to 3 s when the container runs at the same time."""
+    seconds, doc = 0.0, False
+    for line in output.splitlines():
+        if line.lstrip().startswith(("Running ", "Doc-tests ")):
+            doc = line.lstrip().startswith("Doc-tests ")
+        elif not doc and (took := re.search(r"; finished in ([\d.]+)s$", line)):
+            seconds += float(took[1])
+    return seconds
+
+
+def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
     start = time.perf_counter()
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin"
     # Cargo's own warnings, such as an unused dependency, count as errors too.
@@ -93,19 +131,27 @@ def check_here(place: str, all_debug: bool = True) -> int:
     os.environ["PATH"] += os.pathsep + str(home)
     if cause := wrong_rust():
         return failed("Rust version", cause)
-    for name, command in STEPS:
+    for name, command in CLOSE if close else STEPS:
         began = time.perf_counter()
         note = ""
         if name == "tests, debug" and not all_debug:
             name, command = "tests, debug, binding only", BINDING_ONLY
+        if name == "Python tests, close" and not (ROOT / "python/close").is_dir():
+            print(f"  --  {name:26} none yet", flush=True)
+            continue
         if command is None:
             from crate_rules import problems
 
             if found := problems(ROOT):
                 return failed(name, "\n  ".join(["", *found]))
         else:
-            done = subprocess.run(command, cwd=ROOT, text=True, encoding="utf-8", errors="replace",
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            done = subprocess.CompletedProcess(command, 0, "")
+            for part, limit in parts(name, command):
+                one = subprocess.run(part, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                done = subprocess.CompletedProcess(command, done.returncode or one.returncode, done.stdout + one.stdout)
+                if limit and not one.returncode and (took := seconds_run(one.stdout)) > limit[1]:
+                    return failed(name, f"the tests of {limit[0]} ran {took:.1f} s; the check allows {limit[1]:.0f} s. "
+                                        'Mark long ones #[ignore = "why"]; python ci/check.py --close runs them.', one.stdout)
             if done.returncode:
                 tests = sorted(set(re.findall(r"^test (.+?) \.\.\. FAILED$", done.stdout, re.M)))
                 if tests:
@@ -119,11 +165,12 @@ def check_here(place: str, all_debug: bool = True) -> int:
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
-            elif name == "Python tests":
+            elif name.startswith("Python tests"):
                 note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
         print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
-    only = "" if all_debug else ", with debug tests of the binding only; the container ran all"
-    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s{only}. Python tests in 3.11 only; 3.15 runs in ci/wheel.py at the close", flush=True)
+    only = "" if all_debug or close else ", with debug tests of the binding only; the container ran all"
+    pythons = "" if close else ". Python tests in 3.11 only; 3.15 runs in ci/wheel.py at the close"
+    print(f"PASSED{' for the close' if close else ''} on {place} in {time.perf_counter() - start:.0f} s{only}{pythons}", flush=True)
     return 0
 
 
@@ -137,15 +184,31 @@ def capital_letters(files: list[str]) -> list[str]:
     return [file for file in files if file.endswith(".rs") and file != file.lower()]
 
 
+def at_once(container: list[str], here) -> int:
+    """Both halves at the same time, each printed whole when both have ended: the container first."""
+    print("The container and this computer check at once; each result follows when both are done.", flush=True)
+    away = subprocess.Popen(container, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    heard: list[str] = []
+    listener = threading.Thread(target=lambda: heard.append(away.stdout.read()))
+    listener.start()
+    with contextlib.redirect_stdout(io.StringIO()) as kept:
+        result = here()
+    listener.join()
+    print(heard[0], kept.getvalue(), sep="", end="", flush=True)
+    return away.wait() or result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--native", action="store_true", help="on this computer")
-    choice.add_argument("--both", action="store_true", help="in the container, then on this computer")
+    choice.add_argument("--both", action="store_true", help="in the container and on this computer at once")
     choice.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--close", action="store_true", help="only the long tests that wait for the close")
+    parser.add_argument("--one-after-other", action="store_true", help="with --both: the container first, as before (for timing)")
     asked = parser.parse_args()
     if asked.inside:
-        return check_here("the container")
+        return check_here("the container", close=asked.close)
 
     def git(*words: str) -> str:
         return subprocess.run(["git", *words], cwd=ROOT, capture_output=True, text=True).stdout.strip()
@@ -154,15 +217,17 @@ def main() -> int:
     print(f"Commit {git('rev-parse', '--short', 'HEAD')}" + (f" with {changes} uncommitted changes" if changes else ""), flush=True)
     if found := capital_letters(git("ls-files", "--cached", "--others", "--exclude-standard").splitlines()):
         return failed("file names", f"Linux tells upper from lower case. Use lower case in: {', '.join(found)}")
-    result = 0
-    if not asked.native:
-        from container import main as in_container
+    from container import main as in_container
+    from machine_lock import together
 
-        result = in_container(["python", "ci/check.py", "--inside"])
-    if not result and (asked.native or asked.both):
-        from machine_lock import together
-
-        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native", all_debug=asked.native))
+    inside = ["python", "ci/check.py", "--inside", *(["--close"] if asked.close else [])]
+    here = lambda: together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native", asked.native, asked.close))  # noqa: E731
+    if asked.both and not asked.one_after_other:
+        result = at_once([sys.executable, "ci/container.py", *inside], here)
+    else:
+        result = 0 if asked.native else in_container(inside)
+        if not result and (asked.native or asked.both):
+            result = here()
     if not result and changes:
         print(f"Not in the commit: {changes} changed or new files. The result holds only with them.")
     return result
