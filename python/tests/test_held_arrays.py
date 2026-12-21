@@ -259,12 +259,13 @@ def test_arrays_outlive_their_tables():
     assert others and {name: step[name].tobytes() for name in COLUMNS} == before
 
 
-def test_a_long_rollout_is_kept_without_a_word():
-    """128 steps at 4,096 tables have 423 MB. A warning would be an error here."""
+def test_a_rollout_is_kept_without_a_word():
+    """32 steps at 4,096 tables have 106 MB. A warning would be an error here. The 128 steps of a usual
+    rollout, 423 MB, take 1 to 4 s and wait for the close: python/close/test_long_rollout.py."""
     tables = leduc(4096)
     kept = [move(tables)]
     before = {name: kept[0][name].tobytes() for name in COLUMNS}
-    kept += [move(tables) for _ in range(127)]
+    kept += [move(tables) for _ in range(31)]
     assert before == {name: kept[0][name].tobytes() for name in COLUMNS}
 
 

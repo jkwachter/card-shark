@@ -19,15 +19,23 @@ CARGO = "running 2 tests\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 meas
 
 class Limits(unittest.TestCase):
     def test_a_crate_with_a_limit_runs_apart(self):
-        with unittest.mock.patch.dict(check.SECONDS, {"cardshark-core": {"tests, release": 2.0}}, clear=True):
-            (first, none), (alone, limit) = check.parts("tests, release", TESTS)
-        self.assertEqual((none, limit), (None, ("cardshark-core", 2.0)))
+        with unittest.mock.patch.dict(check.SECONDS, {"cardshark-core": {"tests, release": 2.0}}, clear=True), unittest.mock.patch.dict(check.PATHS, clear=True):
+            (first, none, _), (alone, limit, counted) = check.parts("tests, release", TESTS)
+        self.assertEqual((none, limit, counted), (None, ("cardshark-core", 2.0), True))
         self.assertEqual(first, TESTS[:5] + ["--exclude", "cardshark-core"] + TESTS[5:])
         self.assertEqual(alone, ["cargo", "test", "-p", "cardshark-core", *TESTS[5:]])
 
     def test_without_the_crate_nothing_changes(self):
-        with unittest.mock.patch.dict(check.SECONDS, {"cardshark-gone": {"tests, release": 2.0}}, clear=True):
-            self.assertEqual(check.parts("tests, release", TESTS), [(TESTS, None)])
+        with unittest.mock.patch.dict(check.SECONDS, {"cardshark-gone": {"tests, release": 2.0}}, clear=True), unittest.mock.patch.dict(check.PATHS, {"cardshark-gone": "tree::"}, clear=True):
+            self.assertEqual(check.parts("tests, release", TESTS), [(TESTS, None, True)])
+
+    def test_a_path_with_a_limit_runs_again_alone_and_does_not_count_twice(self):
+        with unittest.mock.patch.dict(check.SECONDS, clear=True), unittest.mock.patch.dict(check.PATHS, {"cardshark-games": "tree::"}, clear=True):
+            (first, *_), (alone, limit, counted) = check.parts("tests, debug", TESTS[:-1])
+            self.assertEqual(check.parts("lint", ["cargo", "clippy", "--locked"]), [(["cargo", "clippy", "--locked"], None, True)])
+        self.assertEqual(first, TESTS[:-1])
+        self.assertEqual(alone, ["cargo", "test", "-p", "cardshark-games", "--tests", *TESTS[5:-1], "--", "tree::"])
+        self.assertEqual((limit, counted), (("cardshark-games, tree::", 6.0), False))
 
     def test_only_running_counts(self):
         self.assertEqual(check.seconds_run(CARGO * 2 + "   Compiling x\n    Finished `test` profile in 9.00s\n"), 2.5)
