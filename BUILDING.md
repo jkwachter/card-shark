@@ -37,7 +37,7 @@ This runs every check in the official container and stops at the first failure, 
 - **Some file names that Linux would not find:** `#[path = "Extra.rs"]` with a file `extra.rs`, the ending `.RS`, names with letters outside ASCII, and any name in a copy without Git.
 - **Files that are not committed.** They are checked as if they were. The last line then says so; quote it in a review.
 - **A fault that only a debug build on Windows shows,** with `--both`: there, only the binding's tests run in debug. The same tests run in release on Windows and in debug in the container. `--native` alone runs all.
-- **The other Pythons.** The Python tests run in 3.11 with NumPy 1.26 and in 3.15 with NumPy 2.5, and not in those between; `ci/wheel.py` tests them.
+- **The other Pythons.** The Python tests run in 3.11 with NumPy 1.26 only. `ci/wheel.py` runs them at the close in 3.15 with NumPy 2.5 too, and in the container in all five; `python ci/python_tests.py --all-pythons` adds 3.15 at any time.
 - **A failed debug assertion that only Python reaches.** The Python tests use the release build. Overflow checks are on.
 - **A skipped Python test,** which is counted in the output.
 - **The engine without Python installed.** The rules look at dependencies; the container itself contains Python.
@@ -58,7 +58,7 @@ Whatever concerns Python goes to `python/tests`, in any `.py` file. `cargo test`
 python ci/python_tests.py -k version
 ```
 
-This builds the install file, installs it into two environments and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15 is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
+This builds the install file, installs it into the environment of Python 3.11 (`--all-pythons`: also 3.15) and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15, when it is asked for, is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
 
 Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the check does not run them. Run them after the check, when the engine is built, or the build itself may hit the limit:
 

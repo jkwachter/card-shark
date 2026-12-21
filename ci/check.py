@@ -123,7 +123,7 @@ def check_here(place: str, all_debug: bool = True) -> int:
                 note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
         print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
     only = "" if all_debug else ", with debug tests of the binding only; the container ran all"
-    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s{only}", flush=True)
+    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s{only}. Python tests in 3.11 only; 3.15 runs in ci/wheel.py at the close", flush=True)
     return 0
 
 
