@@ -32,6 +32,11 @@ class Limits(unittest.TestCase):
     def test_only_running_counts(self):
         self.assertEqual(check.seconds_run(CARGO * 2 + "   Compiling x\n    Finished `test` profile in 9.00s\n"), 2.5)
 
+    def test_doc_tests_do_not_count(self):
+        output = "     Running unittests src/lib.rs (x)\n" + CARGO + "   Doc-tests cardshark_core\n" + CARGO.replace("1.25", "3.90")
+        self.assertEqual(check.seconds_run(output), 1.25)
+        self.assertEqual(check.seconds_run(output + "     Running tests/all/main.rs (y)\n" + CARGO), 2.5)
+
     def test_a_slow_python_test_is_named(self):
         output = "== slowest durations ==\n2.31s call     python/tests/test_a.py::test_b[x y]\n0.50s call     python/tests/test_a.py::test_c\n"
         self.assertEqual(too_slow(output, 2.0), ["python/tests/test_a.py::test_b[x y] 2.31 s"])

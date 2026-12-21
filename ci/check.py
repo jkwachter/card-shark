@@ -108,8 +108,17 @@ def parts(name: str, command: list[str]) -> list[tuple[list[str], tuple[str, flo
 
 
 def seconds_run(output: str) -> float:
-    """How long the test programs in this output of cargo ran, without compiling."""
-    return sum(map(float, re.findall(r"; finished in ([\d.]+)s$", output, re.M)))
+    """How long the test programs in this output of cargo ran, without compiling.
+
+    The time of the doc-tests is left out: rustdoc compiles each one inside it, 0.8 s of the 1 s of
+    cardshark-core in release, and up to 3 s when the container runs at the same time."""
+    seconds, doc = 0.0, False
+    for line in output.splitlines():
+        if line.lstrip().startswith(("Running ", "Doc-tests ")):
+            doc = line.lstrip().startswith("Doc-tests ")
+        elif not doc and (took := re.search(r"; finished in ([\d.]+)s$", line)):
+            seconds += float(took[1])
+    return seconds
 
 
 def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
