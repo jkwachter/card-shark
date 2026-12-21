@@ -7,13 +7,14 @@
 use cardshark_algos::best_response::*;
 use cardshark_algos::cfr::solve;
 use cardshark_algos::policy::{Algorithm, PolicyError, TabularPolicy};
-use cardshark_core::cards::Deck;
 use cardshark_core::game::*;
 use cardshark_core::tree::{NodeId, NodeKind, TreeHandle};
 use cardshark_core::variant::{Value, Variant};
-use cardshark_core::view::{Knowledge, SeatView, ViewWriter, Viewer};
-use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker, State};
+use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker};
 use serde_json::Value as Json;
+
+mod common;
+use common::Weighted;
 
 fn variant(game: &str) -> Variant {
     match game {
@@ -197,62 +198,6 @@ fn three_player_kuhn_has_its_exact_nash_conv() {
     }
 }
 
-/// Kuhn whose chance outcomes come in reverse order, the i-th with its weight
-/// times i (the Auditor's `Reordered`, AUD-12), as in task 7's tests.
-struct Weighted(SmallPoker);
-
-impl Game for Weighted {
-    type State = State;
-    type Undo = State;
-    fn deck(&self) -> &Deck {
-        self.0.deck()
-    }
-    fn seats(&self) -> usize {
-        self.0.seats()
-    }
-    fn action_count(&self) -> usize {
-        self.0.action_count()
-    }
-    fn names(&self) -> &Names {
-        self.0.names()
-    }
-    fn start(&self, carried: &[i64]) -> Result<State, CarriedInError> {
-        self.0.start(carried)
-    }
-    fn node(&self, state: &State) -> Node {
-        self.0.node(state)
-    }
-    fn outcomes(&self, state: &State, mut each: impl FnMut(Action, u32)) {
-        let mut all = vec![];
-        self.0
-            .outcomes(state, |action, weight| all.push((action, weight)));
-        for (i, (action, weight)) in (1..).zip(all.into_iter().rev()) {
-            each(action, weight * i);
-        }
-    }
-    fn apply(&self, state: &mut State, by: Actor, action: Action) -> Result<State, Illegal> {
-        self.0.apply(state, by, action)
-    }
-    fn undo(&self, state: &mut State, undo: State) {
-        self.0.undo(state, undo);
-    }
-    fn returns(&self, state: &State, out: &mut [i64]) {
-        self.0.returns(state, out);
-    }
-    fn view(&self, state: &State, viewer: Viewer, out: &mut ViewWriter<'_>) {
-        self.0.view(state, viewer, out);
-    }
-    fn facts(&self, known: &Knowledge, out: &mut Vec<i64>) {
-        self.0.facts(known, out);
-    }
-    fn mask(&self, view: &SeatView, out: &mut Mask) {
-        self.0.mask(view, out);
-    }
-    fn action_name(&self, by: Actor, action: Action, out: &mut String) {
-        self.0.action_name(by, action, out);
-    }
-}
-
 /// The value of `probs` for `seat` by walking the whole tree.
 fn value(tree: &TreeHandle, probs: &[f64], node: NodeId, seat: usize) -> f64 {
     let kids = tree.children(node).iter();
@@ -287,13 +232,13 @@ fn with(tree: &TreeHandle, probs: &[f64], seat: usize, choice: impl Fn(u32) -> A
 }
 
 /// Essential (charter: one game with unequal chance weights; the Auditor's
-/// certificate). On Kuhn with unequal chance weights and two units to a chip,
-/// for each seat and policy: the response value is the best of all 64 pure
+/// certificate). On task 7's `Weighted` Kuhn with two units to a chip: uniform
+/// play's NashConv is the Auditor's exact 37/36 in chips, so 37/72 here; for
+/// each seat and policy the response value is the best of all 64 pure
 /// strategies; the returned actions, played, give that value; the gain is it
 /// less the policy's value. Where nobody else can lead (seat 1 facing a bet that
 /// always-fold never makes) every action is worth 0, and the lowest, fold, is
-/// taken. Only it
-/// catches: chance as 1/(number of outcomes); returns not divided by
+/// taken. Only it catches: chance as 1/(number of outcomes); returns not divided by
 /// `return_scale`; ties not to the lowest action; no action where the response
 /// never goes.
 #[test]
@@ -304,6 +249,12 @@ fn response_is_the_best_pure_strategy_under_unequal_weights() {
     let game = Weighted(SmallPoker::new(&variant));
     let tree = TreeHandle::build(&game, variant.clone(), chips, &[], 1_000_000).unwrap();
     assert!(tree.weights(0).windows(2).any(|w| w[0] != w[1]));
+    let uniform = TabularPolicy::uniform(&tree);
+    near(
+        nash_conv(&tree, &uniform).unwrap().value,
+        37. / 72.,
+        "Auditor's 37/36",
+    );
     for (name, policy) in policies(&tree) {
         for seat in 0..2 {
             let states = tree.info_states_of(Seat::new(seat));
