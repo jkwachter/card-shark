@@ -117,6 +117,8 @@ def check_here(place: str, all_debug: bool = True) -> int:
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
+                if not counts[0] and command is BINDING_ONLY:
+                    return failed(name, "no test of the binding ran. Its tests moved: change BINDING_ONLY.")
             elif name == "Python tests":
                 note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
         print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
