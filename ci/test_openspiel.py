@@ -13,7 +13,17 @@ sys.dont_write_bytecode = True
 import openspiel  # noqa: E402
 
 ROOT = openspiel.ROOT
-CHECK = ["ci/check.py", "ci/container.py", "ci/python_tests.py", "ci/wheel.py", "ci/Dockerfile", "ci/python.txt", "pyproject.toml"]
+OWN = {"ci/openspiel.Dockerfile", "ci/openspiel.py", "ci/openspiel.txt", "ci/test_openspiel.py"}
+# Lines that name it only to refuse it: the import ban of the wheel and its test.
+REFUSALS = {"ci/wheel_check.py": 1, "ci/test_wheel.py": 1}
+
+
+def naming(root: Path) -> list[str]:
+    """Files of the check, the tests or the package that name OpenSpiel more often than to refuse it."""
+    files = [file for file in sorted((root / "ci").rglob("*")) + sorted((root / "python").rglob("*.py")) + [root / "pyproject.toml"]
+             if file.is_file() and "__pycache__" not in file.parts and file.relative_to(root).as_posix() not in OWN]
+    found = {file.relative_to(root).as_posix(): len(re.findall(r"^.*(?:open_?spiel|pyspiel)", file.read_text(encoding="utf-8"), re.I | re.M)) for file in files}
+    return [name for name, count in found.items() if count > REFUSALS.get(name, 0)]
 
 
 class Apart(unittest.TestCase):
@@ -32,9 +42,17 @@ class Apart(unittest.TestCase):
         self.assertRegex(before, r"^cardshark-openspiel:[0-9a-f]{12}$")
 
     def test_neither_the_check_nor_the_package_names_it(self):
-        files = [ROOT / name for name in CHECK] + sorted((ROOT / "python/cardshark").rglob("*.py"))
-        for file in files:
-            self.assertIsNone(re.search(r"open_?spiel|pyspiel", file.read_text(encoding="utf-8"), re.I), file)
+        self.assertEqual(naming(ROOT), [])
+
+    def test_a_planted_import_anywhere_is_found(self):
+        planted = {"ci/crate_rules.py": "import openspiel\n", "ci/machine_lock.py": "import pyspiel\n", "python/tests/test_a.py": "import pyspiel\n",
+                   "ci/wheel_check.py": "{'pyspiel', 'open_spiel'}\nimport open_spiel\n", "ci/test_wheel.py": "'import pyspiel'\n", "ci/openspiel.py": "import pyspiel\n",
+                   "pyproject.toml": ""}
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in planted.items():
+                (Path(folder) / name).parent.mkdir(parents=True, exist_ok=True)
+                (Path(folder) / name).write_text(text)
+            self.assertEqual(naming(Path(folder)), ["ci/crate_rules.py", "ci/machine_lock.py", "ci/wheel_check.py", "python/tests/test_a.py"])
 
 
 if __name__ == "__main__":

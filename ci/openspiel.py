@@ -27,7 +27,7 @@ PLATFORMS = ["manylinux_2_28_x86_64", "manylinux2014_x86_64", "manylinux_2_17_x8
 
 def image() -> str:
     """Named after its pins, its Dockerfile and the build image, so that an old one is never reused."""
-    digest = hashlib.sha256(PINS.read_bytes() + (ROOT / "ci/openspiel.Dockerfile").read_bytes() + image_tag().encode())
+    digest = hashlib.sha256((PINS.read_bytes() + (ROOT / "ci/openspiel.Dockerfile").read_bytes()).replace(b"\r\n", b"\n") + image_tag().encode())
     return f"cardshark-openspiel:{digest.hexdigest()[:12]}"
 
 
