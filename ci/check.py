@@ -51,7 +51,11 @@ CLOSE = [
 ]
 # Charter 03: seconds that the tests of a crate may run in the check, compiling not counted.
 # cardshark-core holds TreeHandle (task 5); its tests ran 1.7 to 1.9 s in debug and 0.95 s in release.
-SECONDS = {crate: {"tests, debug": 6.0, "tests, release": 2.0} for crate in ("cardshark-core", "cardshark-algos")}
+TEST_SECONDS = {"tests, debug": 6.0, "tests, release": 2.0}
+SECONDS = {crate: TEST_SECONDS for crate in ("cardshark-core", "cardshark-algos")}
+# Tests limited by path in a crate that has no limit: they run with the rest, and again alone under it.
+# The tree of task 5 is tested in cardshark-games, whose tests ran 5.2 to 6.0 s in debug: too close to 6 s.
+PATHS = {"cardshark-games": "tree::"}
 # Charter 02: with --both, the computer runs in debug only the binding's tests, because
 # the container has run all of them, and the release tests run in both places.
 BINDING_ONLY = ["cargo", "test", "-p", "cardshark-batch", "--test", "engine", "--locked", "--no-fail-fast", "--", "binding::"]
@@ -99,14 +103,17 @@ def failed(step: str, cause: str, output: str = "") -> int:
     return 1
 
 
-def parts(name: str, command: list[str]) -> list[tuple[list[str], tuple[str, float] | None]]:
-    """The command, and a run of its own for each crate with a time limit, so that its time can be read."""
+def parts(name: str, command: list[str]) -> list[tuple[list[str], tuple[str, float] | None, bool]]:
+    """The command, and a run of its own for each crate and path with a time limit, so that its time can be read.
+    The last of each: whether its tests count; those of a path ran with the rest already."""
     crates = [crate for crate in SECONDS if name in SECONDS[crate] and (ROOT / "crates" / crate).is_dir()]
-    if not crates:
-        return [(command, None)]
+    paths = [(crate, path) for crate, path in PATHS.items() if name in TEST_SECONDS and (ROOT / "crates" / crate).is_dir()]
+    if not crates and not paths:
+        return [(command, None, True)]
     rest = command[command.index("--locked"):]
     first = command[:command.index("--locked")] + [word for crate in crates for word in ("--exclude", crate)] + rest
-    return [(first, None)] + [(["cargo", "test", "-p", crate, *rest], (crate, SECONDS[crate][name])) for crate in crates]
+    return ([(first, None, True)] + [(["cargo", "test", "-p", crate, *rest], (crate, SECONDS[crate][name]), True) for crate in crates]
+            + [(["cargo", "test", "-p", crate, "--tests", *rest, "--", path], (f"{crate}, {path}", TEST_SECONDS[name]), False) for crate, path in paths])
 
 
 def seconds_run(output: str) -> float:
@@ -146,9 +153,11 @@ def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
                 return failed(name, "\n  ".join(["", *found]))
         else:
             done = subprocess.CompletedProcess(command, 0, "")
-            for part, limit in parts(name, command):
+            for part, limit, counted in parts(name, command):
                 one = subprocess.run(part, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                done = subprocess.CompletedProcess(command, done.returncode or one.returncode, done.stdout + one.stdout)
+                done = subprocess.CompletedProcess(command, done.returncode or one.returncode, done.stdout + (one.stdout if counted or one.returncode else ""))
+                if limit and not counted and not one.returncode and not re.search(r"^test result: ok\. [1-9]", one.stdout, re.M):
+                    return failed(name, f"no test of {limit[0]} ran. It moved: change PATHS in ci/check.py.", one.stdout)
                 if limit and not one.returncode and (took := seconds_run(one.stdout)) > limit[1]:
                     return failed(name, f"the tests of {limit[0]} ran {took:.1f} s; the check allows {limit[1]:.0f} s. "
                                         'Mark long ones #[ignore = "why"]; python ci/check.py --close runs them.', one.stdout)
