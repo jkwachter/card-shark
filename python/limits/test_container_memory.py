@@ -2,7 +2,7 @@
 
 Not part of the check. Run it after the check, when the engine is built:
 
-    python ci/container.py --memory 1g python ci/python_tests.py python/limits
+    python ci/container.py --memory 1g python ci/python_tests.py --all-pythons python/limits
 """
 
 import warnings
