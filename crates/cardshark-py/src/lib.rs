@@ -2,6 +2,7 @@
 
 mod columns;
 mod pool;
+mod solver;
 mod spec;
 
 use std::ffi::{c_int, CString};
@@ -362,6 +363,12 @@ fn words<'py>(py: Python<'py>, legal: &[LegalAction]) -> PyResult<Bound<'py, PyD
 mod _native {
     #[pymodule_export]
     use super::spec::{describe, games};
+
+    #[pymodule_export]
+    use super::solver::{algorithms, evaluate, solve, tree};
+
+    #[pymodule_export]
+    const MAX_NODES: usize = super::solver::MAX_NODES;
 
     #[pymodule_export]
     use super::Tables;
