@@ -4,7 +4,6 @@
 //! It is for training only. It keeps every card that chance dealt, so it must
 //! never reach a table or a player.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
@@ -48,17 +47,16 @@ struct Nodes {
     actions: Vec<Action>,
     /// 0 below a decision.
     weights: Vec<u32>,
-    /// The information state of a decision, or where an end's returns start.
+    /// The information state of a decision, or the how-manieth end this is.
     slots: Vec<u32>,
     returns: Vec<i64>,
 }
 
-/// Information state i: its key is `keys[key_starts[i]..key_starts[i + 1]]`,
-/// and likewise its actions and its nodes.
+/// Information state i: its key is `keys[i]`, its actions are
+/// `actions[action_starts[i]..action_starts[i + 1]]`, and likewise its nodes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct InfoStates {
-    keys: Vec<u8>,
-    key_starts: Vec<usize>,
+    keys: Vec<Box<[u8]>>,
     seats: Vec<Seat>,
     actions: Vec<Action>,
     action_starts: Vec<u32>,
@@ -133,13 +131,8 @@ impl TreeHandle {
     }
 
     /// The number of nodes.
-    pub fn len(&self) -> usize {
+    pub fn node_count(&self) -> usize {
         self.nodes.kinds.len()
-    }
-
-    /// Never true: every tree has a root.
-    pub fn is_empty(&self) -> bool {
-        self.nodes.kinds.is_empty()
     }
 
     pub fn seats(&self) -> usize {
@@ -184,9 +177,11 @@ impl TreeHandle {
     /// One for each seat at an end, in whole units as [`Game::returns`] gives
     /// them. Empty elsewhere.
     pub fn returns(&self, node: NodeId) -> &[i64] {
-        let start = at(self.nodes.slots[at(node)]);
+        let seats = self.seats();
         match self.kind(node) {
-            NodeKind::Terminal => &self.nodes.returns[start..start + self.seats()],
+            NodeKind::Terminal => {
+                &self.nodes.returns[at(self.nodes.slots[at(node)]) * seats..][..seats]
+            }
             _ => &[],
         }
     }
@@ -207,8 +202,7 @@ impl TreeHandle {
 
     /// The frozen key. Keys are sorted, so index order is key order.
     pub fn info_state_key(&self, index: InfoStateIndex) -> &[u8] {
-        let starts = &self.states.key_starts[at(index)..];
-        &self.states.keys[starts[0]..starts[1]]
+        &self.states.keys[at(index)]
     }
 
     pub fn info_state_seat(&self, index: InfoStateIndex) -> Seat {
@@ -232,16 +226,11 @@ impl TreeHandle {
 
     /// A binary search. None for a key that is not in this tree.
     pub fn info_state_of_key(&self, key: &[u8]) -> Option<InfoStateIndex> {
-        let (mut low, mut high) = (0, number(self.info_state_count()));
-        while low < high {
-            let middle = low + (high - low) / 2;
-            match self.info_state_key(middle).cmp(key) {
-                Ordering::Less => low = middle + 1,
-                Ordering::Greater => high = middle,
-                Ordering::Equal => return Some(middle),
-            }
-        }
-        None
+        let found = self
+            .states
+            .keys
+            .binary_search_by(|known| (**known).cmp(key));
+        found.ok().map(number)
     }
 }
 
@@ -287,7 +276,11 @@ impl Walk {
                 let start = nodes.returns.len();
                 nodes.returns.resize(start + game.seats(), 0);
                 game.returns(state, &mut nodes.returns[start..]);
-                (NodeKind::Terminal, Actor::Chance, number(start))
+                (
+                    NodeKind::Terminal,
+                    Actor::Chance,
+                    number(start / game.seats()),
+                )
             }
             Node::Chance => {
                 game.outcomes(state, |action, weight| {
@@ -341,7 +334,6 @@ impl Walk {
         let mut keys: Vec<_> = self.found.into_iter().collect();
         keys.sort_unstable();
         let mut out = InfoStates {
-            key_starts: vec![0],
             action_starts: vec![0],
             node_starts: vec![0],
             of_seat: vec![0..0; seats],
@@ -352,8 +344,7 @@ impl Walk {
             for &node in &found {
                 nodes.slots[at(node)] = index;
             }
-            out.keys.extend(key);
-            out.key_starts.push(out.keys.len());
+            out.keys.push(key.into_boxed_slice());
             out.seats.push(seat);
             out.actions.extend(actions);
             out.action_starts.push(number(out.actions.len()));
