@@ -20,6 +20,7 @@ GOOD = {
     "cardshark/_native.pyd": "binary",
     f"{INFO}/METADATA": "Name: cardshark\nRequires-Dist: numpy>=1.26\n",
     f"{INFO}/licenses/LICENSE": "text",
+    f"{INFO}/licenses/NOTICE": "text",
     f"{INFO}/licenses/licenses/pyo3-0.30.1_LICENSE-MIT": "text",
     f"{INFO}/licenses/licenses/rust-library_COPYRIGHT.html": "text",
 }
@@ -42,13 +43,14 @@ class Content(unittest.TestCase):
             ("contains tests/test_native.py", {"tests/test_native.py": ""}),
             ("contains cardshark/notes.txt", {"cardshark/notes.txt": ""}),
             ("no licence text of LICENSE", {f"{INFO}/licenses/LICENSE": None}),
+            ("no licence text of NOTICE", {f"{INFO}/licenses/NOTICE": None}),
             ("no licence text of pyo3-0.30.1", {f"{INFO}/licenses/licenses/pyo3-0.30.1_LICENSE-MIT": None}),
             ("no licence text of pyo3-0.30.1", {f"{INFO}/licenses/licenses/pyo3-0.30.1_LICENSE-MIT": None, f"{INFO}/licenses/licenses/pyo3-0.30.1_COPYRIGHT": "see LICENSE"}),
             ("no licence text of rust-library", {f"{INFO}/licenses/licenses/rust-library_COPYRIGHT.html": None}),
             ("folder of this computer in cardshark/_native.pyd", {"cardshark/_native.pyd": r"at c:\users\Somebody\x.rs"}),
             (f"folder of this computer in {INFO}/sbom.json", {f"{INFO}/sbom.json": "file:///C:/Users/somebody/x"}),
-            ("need only NumPy", {f"{INFO}/METADATA": "Requires-Dist: numpy>=1.26\nRequires-Dist: torch\n"}),
-            ("need only NumPy", {f"{INFO}/METADATA": "Name: cardshark\n"}),
+            ("need only RUNTIME", {f"{INFO}/METADATA": "Requires-Dist: numpy>=1.26\nRequires-Dist: torch\n"}),
+            ("need only RUNTIME", {f"{INFO}/METADATA": "Name: cardshark\n"}),
         ):
             with self.subTest(word), self.assertRaises(Stop) as caught:
                 self.check(changes)
@@ -94,6 +96,12 @@ class Licences(unittest.TestCase):
     def test_only_licences_that_fit_ours(self):
         with self.tree("cardshark-py v0.1.0 (C:/here)|Apache-2.0\nstrict v1.0.0|GPL-3.0-only\n"), self.assertRaisesRegex(Stop, "strict has the licence GPL-3.0-only"):
             wheel.shipped()
+
+    def test_the_list_of_p29_and_how_expressions_combine(self):
+        for expression in ("MIT", "(MIT OR Apache-2.0) AND Unicode-3.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause OR GPL-2.0", "Zlib"):
+            self.assertTrue(wheel.permitted(expression), expression)
+        for expression in ("GPL-3.0-only", "MIT AND GPL-3.0", "MPL-2.0", "(MIT OR Apache-2.0) AND LGPL-2.1", "", "__import__"):
+            self.assertFalse(wheel.permitted(expression), expression)
 
     def test_every_crate_needs_a_source(self):
         with self.tree("gone v9.9.9|MIT\n"), contextlib.suppress(ValueError):

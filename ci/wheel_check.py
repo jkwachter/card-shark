@@ -8,6 +8,10 @@ from pathlib import Path
 
 from python_tests import Stop
 
+# What users get with cardshark (P29). A new line here is reviewed for its licence (PERMITTED),
+# for what it does that cardshark itself should not, and for the time of `import cardshark`.
+RUNTIME = [b"numpy>=1.26"]
+
 # Runs in an empty environment. Python reports what it starts, connects to and tries to import, but not what Rust does.
 PROBE = """
 import sys, time
@@ -49,7 +53,7 @@ def check_content(wheel: Path, crates: list[str], home: Path) -> None:
     if odd := [name for name in inside if not re.match(r"cardshark/[\w/]+\.(py|pyi|pyd|so|abi3\.so|typed)$|cardshark-[\d.]+\.dist-info/", name)]:
         raise Stop(f"{wheel.name} contains {', '.join(odd)}")
     # A COPYRIGHT or NOTICE often only points to the text, so each crate needs one named LICENSE or COPYING.
-    wanted = {"LICENSE": "LICENSE$", "rust-library": "licenses/rust-library_"} | {crate: f"licenses/{re.escape(crate)}_(LICEN[CS]E|COPYING)" for crate in crates}
+    wanted = {"LICENSE": "LICENSE$", "NOTICE": "NOTICE$", "rust-library": "licenses/rust-library_"} | {crate: f"licenses/{re.escape(crate)}_(LICEN[CS]E|COPYING)" for crate in crates}
     for crate, pattern in wanted.items():
         if not any(re.search(f"/licenses/{pattern}", name, re.I) for name in inside):
             raise Stop(f"{wheel.name} has no licence text of {crate}")
@@ -57,5 +61,5 @@ def check_content(wheel: Path, crates: list[str], home: Path) -> None:
     if named := [name for name, content in inside.items() if here.search(content)]:
         raise Stop(f"{wheel.name} names a folder of this computer in {', '.join(named)}")
     needs = re.findall(rb"^Requires-Dist: (.*)$", next(text for name, text in inside.items() if name.endswith("/METADATA")), re.M)
-    if needs != [b"numpy>=1.26"] or "-cp311-abi3-" not in wheel.name:
-        raise Stop(f"{wheel.name} needs {needs}. It must serve every Python from 3.11, and need only NumPy")
+    if needs != RUNTIME or "-cp311-abi3-" not in wheel.name:
+        raise Stop(f"{wheel.name} needs {needs}. It must serve every Python from 3.11, and need only RUNTIME of ci/wheel_check.py")
