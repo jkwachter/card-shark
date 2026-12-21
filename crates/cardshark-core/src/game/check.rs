@@ -66,6 +66,7 @@ pub fn all<G: Game>(
         weights_and_returns_are_sound(game, carried, choose)?;
         own_choices_are_kept(game, carried, choose)?;
         nothing_is_forgotten(game, carried, choose)?;
+        events_fit_the_game(game, carried, choose)?;
     }
     Ok(())
 }
@@ -162,6 +163,45 @@ pub fn mask_equals_rules<G: Game>(
         for action in (0..=last.max(game.deck().type_count())).map(Action::new) {
             let listed = outcomes.iter().any(|entry| entry.0 == action);
             try_action(game, state, Actor::Chance, action, listed)?;
+        }
+        Ok(())
+    })
+}
+
+/// In every state of one game, every event in every view is of a kind that the
+/// game names, and its places, its seat and its action exist. Otherwise whoever
+/// puts the event into words finds none.
+pub fn events_fit_the_game<G: Game>(
+    game: &G,
+    carried: &[i64],
+    choose: &mut dyn FnMut(usize) -> usize,
+) -> Result<(), Fault> {
+    let names = game.names();
+    walk(game, carried, choose, &mut |state| {
+        for viewer in viewers(game) {
+            for event in view(game, state, viewer).knowledge().events() {
+                let head = event.head;
+                let kind = match head.kind {
+                    EventKind::Dealt => None,
+                    EventKind::Named(kind) => Some(usize::from(kind)),
+                };
+                for (index, count, what) in [
+                    (kind, names.events.len(), "kinds of event"),
+                    (head.from.map(Place::index), names.places.len(), "places"),
+                    (head.to.map(Place::index), names.places.len(), "places"),
+                    (head.decided_by.map(Seat::index), game.seats(), "seats"),
+                    (
+                        head.action.map(Action::index),
+                        game.action_count(),
+                        "actions",
+                    ),
+                ] {
+                    require!(
+                        index.is_none_or(|index| index < count),
+                        "{viewer:?} sees {event:?}, but there are only {count} {what}"
+                    );
+                }
+            }
         }
         Ok(())
     })
@@ -404,8 +444,8 @@ pub fn weights_and_returns_are_sound<G: Game>(
 }
 
 /// In every state of one game, each choice open to the seat that moves next
-/// leads to another key for this seat. Otherwise the seat could not know later
-/// what it did itself, and solvers rely on that.
+/// changes the key of this seat, and each in another way. Otherwise the seat
+/// could not know later what it did itself, and solvers rely on that.
 ///
 /// A choice that is still secret is in no key. It is compared once the others
 /// have chosen too, or as soon as the seat must decide again. Several picks for
@@ -420,7 +460,8 @@ pub fn own_choices_are_kept<G: Game>(
     while let Some((by, action)) = any_action(game, &state, choose) {
         if let Actor::Seat(seat) = by {
             let viewer = Viewer::Seat(seat);
-            legal_actions(game, &view(game, &state, viewer), &mut mask);
+            let before = view(game, &state, viewer);
+            legal_actions(game, &before, &mut mask);
             let actions: Vec<_> = mask.iter().collect();
             let mut after = vec![state; actions.len()];
             for (state, &action) in after.iter_mut().zip(&actions) {
@@ -441,7 +482,13 @@ pub fn own_choices_are_kept<G: Game>(
             }
             let views = after.iter().map(|one| view(game, one, viewer));
             let keys: Vec<_> = views.map(|view| view.knowledge().key()).collect();
+            let before = before.knowledge().key();
             for (i, key) in keys.iter().enumerate() {
+                require!(
+                    *key != before,
+                    "{viewer:?} cannot tell from its key that it chose {:?}",
+                    actions[i]
+                );
                 if let Some(same) = keys[..i].iter().position(|other| other == key) {
                     let (one, two) = (actions[same], actions[i]);
                     return Err(Fault(format!(

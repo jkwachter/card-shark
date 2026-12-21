@@ -1,0 +1,32 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "cardshark"
+description = "Card games for research on imperfect information"
+dynamic = ["version"]
+license = "Apache-2.0"
+# ci/wheel.py puts the texts of everything that is compiled in into licenses/.
+license-files = ["LICENSE", "licenses/*"]
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26"]
+
+[tool.maturin]
+manifest-path = "crates/cardshark-py/Cargo.toml"
+module-name = "cardshark._native"
+python-source = "python"
+# It would name folders of the computer that builds. licenses/ names every crate.
+sbom = { rust = false }
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+# Every file there, whatever its name, so that none is left out quietly.
+python_files = ["*.py"]
+norecursedirs = []
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-p", "no:cacheprovider"]
+filterwarnings = ["error"]
+xfail_strict = true
+# A test that hangs would keep the lock of this computer for ever.
+faulthandler_timeout = 60
+faulthandler_exit_on_timeout = true

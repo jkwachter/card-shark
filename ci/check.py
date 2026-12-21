@@ -2,7 +2,8 @@
 
     python ci/check.py            in the official container
     python ci/check.py --native   on this computer, with the tools installed here
-    python ci/check.py --both     one after the other, as a review needs it
+    python ci/check.py --both     one after the other, as a review needs it; the second
+                                  runs in debug only the tests of the binding
 
 It stops at the first failure and names the cause. While somebody measures speed
 on this computer, it waits.
@@ -26,15 +27,26 @@ from container import pinned_rust  # noqa: E402
 CASTS = ["cast_possible_truncation", "cast_sign_loss", "cast_possible_wrap"]
 # An exception to a rule must say why.
 CLIPPY = ["-D", "warnings", "-D", "clippy::allow_attributes_without_reason", *(word for lint in CASTS for word in ("-D", f"clippy::{lint}"))]
+# ci/measure.py lints cardshark-bench before it measures. Here it would compile criterion in every check.
 STEPS = [
     ("crate rules, self-test", [sys.executable, "ci/test_crate_rules.py"]),
     ("crate rules", None),
     ("measuring, self-test", [sys.executable, "ci/test_measure.py"]),
     ("format", ["cargo", "fmt", "--all", "--check"]),
-    ("lint", ["cargo", "clippy", "--workspace", "--locked", "--all-targets", "--", *CLIPPY]),
-    ("tests, debug", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast"]),
-    ("tests, release", ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--release"]),
+    ("lint", ["cargo", "clippy", "--workspace", "--exclude", "cardshark-bench", "--locked", "--all-targets", "--", *CLIPPY]),
+    ("tests, debug", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast"]),
+    ("tests, release", ["cargo", "test", "--workspace", "--exclude", "cardshark-py", "--locked", "--no-fail-fast", "--release"]),
+    ("Python tests", [sys.executable, "ci/python_tests.py"]),
 ]
+# Charter 02: with --both, the computer runs in debug only the binding's tests, because
+# the container has run all of them, and the release tests run in both places.
+BINDING_ONLY = ["cargo", "test", "-p", "cardshark-batch", "--test", "engine", "--locked", "--no-fail-fast", "--", "binding::"]
+# These tests show that a wrong number stops the build. Without its checks a
+# debug build would leave the second one out, and Cargo would not say so.
+SAFE_BUILD = {
+    "tests, debug": ["a_sum_that_does_not_fit_stops_every_build", "debug_assertions_stop_the_debug_build"],
+    "tests, release": ["a_sum_that_does_not_fit_stops_every_build"],
+}
 HINTS = {
     "format": "Run: cargo fmt --all",
     "tests, release": "The debug tests passed, so the two builds behave differently.",
@@ -71,7 +83,7 @@ def failed(step: str, cause: str, output: str = "") -> int:
     return 1
 
 
-def check_here(place: str) -> int:
+def check_here(place: str, all_debug: bool = True) -> int:
     start = time.perf_counter()
     home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin"
     # Cargo's own warnings, such as an unused dependency, count as errors too.
@@ -82,6 +94,8 @@ def check_here(place: str) -> int:
     for name, command in STEPS:
         began = time.perf_counter()
         note = ""
+        if name == "tests, debug" and not all_debug:
+            name, command = "tests, debug, binding only", BINDING_ONLY
         if command is None:
             from crate_rules import problems
 
@@ -98,11 +112,18 @@ def check_here(place: str) -> int:
                     badly_formatted = name == "format" and not re.search(r"^error", done.stdout, re.M)
                     cause = HINTS["format"] if badly_formatted else first_complaint(done.stdout)
                 return failed(name, cause, done.stdout)
+            if missing := [test for test in SAFE_BUILD.get(name, []) if f"safe_build::{test} - should panic ... ok" not in done.stdout]:
+                return failed(name, f"{', '.join(missing)} did not run. Either the build has no overflow checks or debug assertions, or the test is gone.")
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
-        print(f"  ok  {name:24} {time.perf_counter() - began:6.1f} s{note}", flush=True)
-    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s", flush=True)
+                if not counts[0] and command is BINDING_ONLY:
+                    return failed(name, "no test of the binding ran. Its tests moved: change BINDING_ONLY.")
+            elif name == "Python tests":
+                note = "  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M))
+        print(f"  ok  {name:26} {time.perf_counter() - began:6.1f} s{note}", flush=True)
+    only = "" if all_debug else ", with debug tests of the binding only; the container ran all"
+    print(f"PASSED on {place} in {time.perf_counter() - start:.0f} s{only}. Python tests in 3.11 only; 3.15 runs in ci/wheel.py at the close", flush=True)
     return 0
 
 
@@ -141,7 +162,7 @@ def main() -> int:
     if not result and (asked.native or asked.both):
         from machine_lock import together
 
-        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native"))
+        result = together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native", all_debug=asked.native))
     if not result and changes:
         print(f"Not in the commit: {changes} changed or new files. The result holds only with them.")
     return result

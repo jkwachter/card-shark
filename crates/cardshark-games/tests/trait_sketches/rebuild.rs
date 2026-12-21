@@ -5,10 +5,10 @@ use cardshark_core::cards::CardType;
 use cardshark_core::game::{Actor, Game, Place, Seat};
 use cardshark_core::view::{EventKind, SeatView, Viewer};
 
-use crate::bridge::{self, Bridge};
-use crate::expected::{bridge, case, data, hearts, seat};
-use crate::hearts::{self, Hearts};
-use crate::{act, deal, numbers, view_of};
+use super::bridge::{self, Bridge};
+use super::expected::{bridge, case, data, hearts, seat};
+use super::hearts::{self, Hearts};
+use super::{act, deal, numbers, view_of};
 
 fn set(cards: &[CardType]) -> Vec<usize> {
     cards.iter().map(|card| card.index()).collect()

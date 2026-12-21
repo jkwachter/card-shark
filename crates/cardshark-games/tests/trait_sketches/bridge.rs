@@ -5,7 +5,7 @@ use cardshark_core::game::*;
 use cardshark_core::view::{EventHead, EventKind, SeatView, ViewWriter, Viewer};
 use cardshark_games::decks::french_52;
 
-use crate::bits;
+use super::bits;
 
 // Actions: the 52 cards, then the calls.
 pub const PASS: usize = 52;

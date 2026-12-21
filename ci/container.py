@@ -1,12 +1,14 @@
 """Run a command in cardshark's official build container.
 
     python ci/container.py cargo test --workspace --locked
+    python ci/container.py --memory 1g python ci/python_tests.py --all-pythons python/limits
 
 The image is built on first use, and again when one of its pins changes. While
 somebody measures speed on this computer, it waits.
 """
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -30,10 +32,15 @@ def pinned_rust() -> str:
 def image_tag() -> str:
     """Name the image after what goes into it, so an old one is never reused."""
     digest = hashlib.sha256()
-    for name in ("ci/Dockerfile", "ci/tools.txt"):
+    for name in ("ci/Dockerfile", "ci/tools.txt", "ci/python.txt"):
         digest.update((ROOT / name).read_bytes())
     digest.update(pinned_rust().encode())
     return f"cardshark-build:{digest.hexdigest()[:12]}"
+
+
+def checkout() -> str:
+    """The name of this folder, as Docker allows it."""
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", ROOT.name)
 
 
 def target_volume() -> str:
@@ -43,18 +50,20 @@ def target_volume() -> str:
     path in the container. In a shared volume it could take the output of one
     checkout for that of another.
     """
-    name = re.sub(r"[^A-Za-z0-9_.-]", "-", ROOT.name)
-    return f"cardshark-target-{name}-{hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]}"
+    return f"cardshark-target-{checkout()}-{hashlib.sha256(str(ROOT).encode()).hexdigest()[:8]}"
 
 
 def main(command: list[str]) -> int:
     if not command:
         print(__doc__)
         return 2
-    return together(f"container of {ROOT.name}", lambda: run(command))
+    memory = []
+    if command[0] == "--memory" and len(command) > 2:  # no swap either, so that the limit holds
+        memory, command = ["--memory", command[1], "--memory-swap", command[1]], command[2:]
+    return together(f"container of {ROOT.name}", lambda: run(command, memory))
 
 
-def run(command: list[str]) -> int:
+def run(command: list[str], memory: list[str]) -> int:
     if shutil.which("docker") is None:
         print("Docker is not installed, or not on the PATH.", file=sys.stderr)
         return 1
@@ -71,7 +80,7 @@ def run(command: list[str]) -> int:
             return 1
     terminal = ["--interactive", "--tty"] if sys.stdin.isatty() and sys.stdout.isatty() else []
     return subprocess.run(
-        ["docker", "run", "--rm", "--init", *terminal]
+        ["docker", "run", "--rm", "--init", "--name", f"cardshark-{checkout()}-{os.getpid()}", *terminal, *memory]
         + ["--mount", f"type=bind,source={ROOT},target=/cardshark"]
         + ["--mount", f"type=volume,source={target_volume()},target=/target"]
         + ["--mount", "type=volume,source=cardshark-cargo-home,target=/cargo"]

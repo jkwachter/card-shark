@@ -1,0 +1,89 @@
+{
+ "date": "2026-12-20T17:37:58-05:00",
+ "computer": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD, 16 processors, Windows 10.0.26300",
+ "tool": "1820b5fa9e8b",
+ "python": "3.11.2",
+ "command": [
+  "target/release/examples/leduc_speed.exe",
+  "recorded"
+ ],
+ "unit": "steps/s",
+ "verdicts": [],
+ "builds": {
+  "build": {
+   "program": "~/Development/cardshark/.claude/worktrees/ENV-01-speed/target/release/examples/leduc_speed.exe",
+   "sha256": "26e2c796ade7e5523381b9ce731e88ab88217d037ae90d953832870a79d96b50",
+   "commit": "799daf99c273348a36f3d78fd2d48a1428a32b3cd490e5db67b0b34a6f907b71",
+   "changed files": [],
+   "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25), x86_64-pc-windows-msvc",
+   "profile": "release",
+   "warnings": [],
+   "commit taken from": "~/Development/cardshark/.claude/worktrees/ENV-01-speed/target/release/examples/leduc_speed.exe"
+  }
+ },
+ "conditions": {
+  "mains power": true,
+  "power plan": "Legion Balance Mode (85d583c5-cf2e-4197-80fd-3789a227a72c)",
+  "docker": "engine 29.6.1, 0 containers",
+  "containers": [],
+  "building": [],
+  "slept": 9680,
+  "load of others before": 0.48,
+  "load of others": 0.51,
+  "other half of our core": 0.13,
+  "processor": 12,
+  "highest load of others in a run": 0.81,
+  "calibration s": [
+   0.10391040000104113,
+   0.10369760000321548,
+   0.10444089999509742
+  ],
+  "calibration drift %": 0.7167957521281965,
+  "best calibration before": {
+   "seconds": 0.1022255999268964,
+   "date": "2026-12-19T17:13:14"
+  },
+  "speed, % of best": 98.4
+ },
+ "series": {
+  "build": {
+   "median": 2162075.5,
+   "lowest": 2097721.0,
+   "highest": 2181935.0,
+   "spread %": 3.895053618617851,
+   "runs": [
+    2181935.0,
+    2162006.0,
+    2160883.0,
+    2150331.0,
+    2176314.0,
+    2174800.0,
+    2171672.0,
+    2162145.0,
+    2150734.0,
+    2097721.0
+   ]
+  },
+  "again": {
+   "median": 2160630.0,
+   "lowest": 2040094.0,
+   "highest": 2198660.0,
+   "spread %": 7.338878012431558,
+   "runs": [
+    2137767.0,
+    2198660.0,
+    2193263.0,
+    2171848.0,
+    2185120.0,
+    2040094.0,
+    2098214.0,
+    2149412.0,
+    2185875.0,
+    2129650.0
+   ]
+  }
+ },
+ "difference of one build against itself %": 0.06685705471431991,
+ "difference expected by chance %": 1.3683820170120597,
+ "margin %": 1.3683820170120597
+}

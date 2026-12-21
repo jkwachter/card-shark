@@ -3,8 +3,8 @@
 
 use std::ops::Range;
 
-use cardshark_batch::{one_seed, Batch};
-use cardshark_core::game::{play, Action, Game, GameNumber, Mask, Seat};
+use cardshark_batch::{one_seed, Batch, LegalAction};
+use cardshark_core::game::{play, Action, Actor, Game, GameNumber, Mask, Seat};
 use cardshark_core::rng::{GameAddress, Origin, RootKey};
 use cardshark_core::view::{Encoder, SeatView, Viewer};
 use cardshark_games::small_poker::{kuhn, SmallPoker};
@@ -12,9 +12,11 @@ use cardshark_games::small_poker::{kuhn, SmallPoker};
 use crate::hearts::Hearts;
 use crate::{leduc_batch, leduc_game, random_step, KeyBytes, SEED, SIZE};
 
-/// What the row of a table shows while one seat decides, and what it does.
+/// What a table shows while one seat decides, and what it does.
 struct Turn {
     seat: usize,
+    key: Vec<u8>,
+    legal: Vec<LegalAction>,
     observation: Vec<f32>,
     mask: Vec<bool>,
     action: usize,
@@ -31,6 +33,13 @@ fn observation<G: Game>(game: &G, view: &SeatView, size: usize) -> Vec<f32> {
     let mut out = vec![0.0; size];
     KeyBytes([size]).encode(game, view.knowledge(), &mut out);
     out
+}
+
+fn in_words<G: Game>(game: &G, seat: usize, action: Action) -> LegalAction {
+    let mut name = String::new();
+    game.action_name(Actor::Seat(Seat::new(seat)), action, &mut name);
+    let number = i64::try_from(action.index()).unwrap();
+    LegalAction { number, name }
 }
 
 /// One whole game with random actions, without the batch.
@@ -52,6 +61,11 @@ fn by_play<G: Game>(game: &G, carried: &[i64], size: usize, env: u32, number: u6
         let action = legal[usize::try_from(r).unwrap()];
         turns.push(Turn {
             seat,
+            key: view.knowledge().key(),
+            legal: legal
+                .iter()
+                .map(|&action| in_words(game, seat, action))
+                .collect(),
             observation: observation(game, view, size),
             mask: (0..game.action_count())
                 .map(|i| mask.contains(Action::new(i)))
@@ -106,7 +120,9 @@ fn compare<G: Game>(
         for (table, (number, turn, played)) in at.iter().enumerate() {
             let turn = &played.turns[*turn];
             assert_eq!(batch.number(table).game, *number);
-            assert_eq!(usize::from(rows.seats[table]), turn.seat);
+            assert_eq!(usize::try_from(rows.seats[table]).unwrap(), turn.seat);
+            assert_eq!(batch.info_state_key(table).unwrap(), turn.key);
+            assert_eq!(batch.legal_actions(table).unwrap(), turn.legal);
             assert_eq!(rows.masks[table * count..][..count], turn.mask);
             assert_eq!(rows.observations[table * size..][..size], turn.observation);
             assert_eq!(usize::try_from(actions[table]).unwrap(), turn.action);

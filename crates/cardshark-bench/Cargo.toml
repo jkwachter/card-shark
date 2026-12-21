@@ -1,0 +1,19 @@
+[package]
+name = "cardshark-bench"
+description = "Speed of the engine without Python. Not part of what users get"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# A crate of its own, so that no other crate compiles criterion for its tests.
+[dev-dependencies]
+cardshark-batch = { path = "../cardshark-batch" }
+cardshark-core = { path = "../cardshark-core" }
+cardshark-games = { path = "../cardshark-games" }
+criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "leduc"
+harness = false

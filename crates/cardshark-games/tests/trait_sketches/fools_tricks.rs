@@ -21,7 +21,7 @@ use cardshark_core::cards::{Attribute, CardType, Deck, Value};
 use cardshark_core::game::*;
 use cardshark_core::view::{Event, EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 
-use crate::invented::invented_deck;
+use crate::decks::invented::invented_deck;
 
 const SEATS: usize = 3;
 const HAND: usize = 4;

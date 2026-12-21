@@ -5,7 +5,7 @@ use cardshark_core::game::*;
 use cardshark_core::view::{EventHead, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 use cardshark_games::decks::french_52;
 
-use crate::bits;
+use super::bits;
 
 const STOCK: usize = 4;
 const PLAYED: usize = 5;

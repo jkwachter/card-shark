@@ -19,7 +19,7 @@ use std::ops::RangeInclusive;
 
 /// Everything there is to say about the options and rules of one game. It can
 /// be used once [`Schema::new`] has checked it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Definition {
     /// Short and fixed: it identifies the game in variants.
     pub id: &'static str,
@@ -27,6 +27,9 @@ pub struct Definition {
     pub name: &'static str,
     pub sources: Vec<Source>,
     pub options: Vec<OptionDefinition>,
+    /// What is wrong with values that are each allowed but do not fit together,
+    /// in one sentence for each problem. It sees every option with its value.
+    pub misfits: fn(&Variant) -> Vec<String>,
     /// Rules that cannot be changed.
     pub rules: Vec<Rule>,
 }
@@ -105,18 +108,23 @@ impl Allowed {
 }
 
 /// A checked [`Definition`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Schema(Definition);
 
 impl Schema {
     /// Refuses empty texts, names that occur twice, citations of unknown
-    /// sources and defaults that are not allowed. Reports all of them at once.
+    /// sources and defaults that are not allowed or do not fit together. Reports
+    /// all of them at once.
     pub fn new(definition: Definition) -> Result<Schema, DefinitionError> {
-        let problems = check::problems(&definition);
+        let mut problems = check::problems(&definition);
+        let schema = Schema(definition);
         if problems.is_empty() {
-            Ok(Schema(definition))
+            problems = (schema.0.misfits)(&schema.default_variant());
+        }
+        if problems.is_empty() {
+            Ok(schema)
         } else {
-            let game = definition.id;
+            let game = schema.0.id;
             Err(DefinitionError { game, problems })
         }
     }
@@ -168,6 +176,9 @@ impl Schema {
             }
         }
         if problems.is_empty() {
+            problems = (self.0.misfits)(&variant);
+        }
+        if problems.is_empty() {
             Ok(variant)
         } else {
             let game = self.0.id;
@@ -207,6 +218,11 @@ pub struct Metadata {
     /// Id and version of the deck.
     pub deck: (String, u32),
     pub seats: usize,
+    /// Rises when the number of an action gets another meaning, or when there
+    /// are more or fewer numbers. Whoever stores numbers of actions, as in a
+    /// trained policy, stores this beside them. A better word for the same action
+    /// changes nothing.
+    pub action_version: u32,
     pub payoff: Payoff,
     /// Returns are whole numbers. This many make one chip or point.
     pub return_scale: u32,
@@ -240,11 +256,16 @@ impl fmt::Display for Allowed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Allowed::Number(range) => {
-                write!(f, "a number from {} to {}", range.start(), range.end())
+                write!(
+                    f,
+                    "a whole number from {} to {}",
+                    range.start(),
+                    range.end()
+                )
             }
             Allowed::Numbers { each, count } => write!(
                 f,
-                "a list of {} to {} numbers, each from {} to {}",
+                "a list of {} to {} whole numbers, each from {} to {}",
                 count.start(),
                 count.end(),
                 each.start(),

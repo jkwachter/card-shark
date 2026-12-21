@@ -1,11 +1,13 @@
 use std::sync::LazyLock;
 
 use cardshark_core::variant::{
-    Allowed, Citation, Definition, OptionDefinition, Rule, Schema, Source, Value,
+    Allowed, Citation, Definition, OptionDefinition, Rule, Schema, Source, Value, Variant,
 };
 
-pub(super) const KUHN: &str = "kuhn";
-pub(super) const LEDUC: &str = "leduc";
+use super::number;
+
+pub const KUHN: &str = "kuhn";
+pub const LEDUC: &str = "leduc";
 
 const KUHN_1950: Source = Source {
     key: "Kuhn",
@@ -22,8 +24,17 @@ const SOUTHEY_2005: Source = Source {
     accessed: "2026-12-19",
 };
 
-/// The options and rules of Kuhn poker. Only the defaults, which are the game
-/// of the paper, can be played yet.
+const SZAFRON_2013: Source = Source {
+    key: "Szafron",
+    title: "D. Szafron, R. Gibson and N. Sturtevant, \"A Parameterized Family of Equilibrium \
+            Profiles for Three-Player Kuhn Poker\", AAMAS 2013",
+    address: Some("https://poker.cs.ualberta.ca/publications/AAMAS13-3pkuhn.pdf"),
+    accessed: "2026-12-20",
+};
+
+/// The options and rules of Kuhn poker. The defaults are the game of its paper.
+/// Three players with four ranks are the game of Szafron et al. Nothing else
+/// can be played yet.
 pub fn kuhn() -> &'static Schema {
     static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
         let rules = "p. 97, third paragraph";
@@ -35,26 +46,43 @@ pub fn kuhn() -> &'static Schema {
             (list(&[1]), kuhn_at(rules)),
             (list(&[1]), kuhn_at(rules)),
         ];
+        let mut options = options(defaults);
+        for (option, allowed) in options.iter_mut().zip([2..=3, 3..=4]) {
+            option.allowed = Allowed::Number(allowed);
+            option.only_default_yet = false;
+        }
         checked(Definition {
             id: KUHN,
             name: "Kuhn poker",
-            sources: vec![KUHN_1950],
-            options: options(defaults),
+            sources: vec![KUHN_1950, SZAFRON_2013],
+            options,
+            misfits: kuhn_misfits,
             rules: vec![
                 rule(
                     "Each player gets one card, which nobody else sees.",
                     kuhn_at("p. 97, third paragraph, and p. 98, coding of the strategies"),
                 ),
                 rule(
-                    "The cards are called jack, queen and king, in rising order.",
-                    our_choice("Kuhn numbers them 1, 2 and 3."),
+                    "There are more cards than players, so that nobody can work out the cards of \
+                     the others from the own one.",
+                    our_choice("In both papers, one card stays unseen."),
+                ),
+                rule(
+                    "The cards are called jack, queen, king and, if there are four, ace, in \
+                     rising order.",
+                    our_choice("Kuhn numbers them 1 to 3, and Szafron et al. 1 to 4."),
                 ),
                 rule(
                     "The first player begins, and the players take turns. Without a bet to \
                      answer, a player checks, which costs nothing, or bets. A bet is answered \
-                     with a call, which pays the same, or with a fold, which gives up. Two \
-                     checks, a call or a fold end the betting.",
+                     with a call, which pays the same, or with a fold, which gives up. With two \
+                     players, two checks, a call or a fold end the betting.",
                     kuhn_at("p. 97, third paragraph, and p. 98, diagram"),
+                ),
+                rule(
+                    "With three players, each of the other two answers a bet once, in turn. The \
+                     second answer or three checks end the betting.",
+                    szafron_at("section 2"),
                 ),
                 rule(
                     "\"Pass\" is called \"check\" when there is no bet and \"fold\" after one. \
@@ -65,13 +93,22 @@ pub fn kuhn() -> &'static Schema {
                     ),
                 ),
                 rule(
-                    "A player who folds loses the ante to the other. Otherwise the higher card \
-                     wins what the other player has paid.",
+                    "With two players, one who folds loses the ante to the other. Otherwise the \
+                     higher card wins what the other player has paid.",
                     kuhn_at(rules),
                 ),
                 rule(
-                    "If nobody folds, both players show their cards.",
-                    our_choice("Kuhn says only that the higher card wins."),
+                    "With three players, the highest card that has not folded wins all that the \
+                     others have paid. If both others fold, the player who bet wins it.",
+                    szafron_at("section 2"),
+                ),
+                rule(
+                    "If two or more players have not folded at the end, they show their cards. A \
+                     folded card is never shown.",
+                    our_choice(
+                        "Kuhn says only that the higher card wins, and Szafron et al. do not \
+                         mention showing cards.",
+                    ),
                 ),
             ],
         })
@@ -102,6 +139,7 @@ pub fn leduc() -> &'static Schema {
                 name: "Leduc hold'em",
                 sources: vec![SOUTHEY_2005],
                 options: options(defaults),
+                misfits: |_| vec![],
                 rules: vec![
                 rule(
                     "Each player gets one card, which nobody else sees. Before the second \
@@ -217,6 +255,22 @@ fn options(defaults: [(Value, Citation); 6]) -> Vec<OptionDefinition> {
         .collect()
 }
 
+/// The options stand as a user writes them, since this is what to change.
+fn kuhn_misfits(variant: &Variant) -> Vec<String> {
+    let problem = match ["players", "ranks"].map(|name| number(variant, name)) {
+        [3, 3] => {
+            "3 players need at least 4 cards, so that one stays unseen, but \"ranks\": 3 (the \
+             default) gives only 3; set \"ranks\": 4"
+        }
+        [2, 4] => {
+            "\"ranks\": 4 is supported only with \"players\": 3 so far, but \"players\" is 2 (the \
+             default); set \"players\": 3, or \"ranks\": 3"
+        }
+        _ => return vec![],
+    };
+    vec![problem.to_owned()]
+}
+
 fn checked(definition: Definition) -> Schema {
     Schema::new(definition).expect("the definition is constant and tested")
 }
@@ -235,6 +289,13 @@ fn rule(text: &'static str, citation: Citation) -> Rule {
 
 fn kuhn_at(place: &'static str) -> Citation {
     Citation::Source { key: "Kuhn", place }
+}
+
+fn szafron_at(place: &'static str) -> Citation {
+    Citation::Source {
+        key: "Szafron",
+        place,
+    }
 }
 
 fn southey_at(place: &'static str) -> Citation {

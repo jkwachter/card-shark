@@ -15,6 +15,10 @@ use crate::decks;
 pub use encoder::SmallPokerEncoder;
 pub use rules::{SmallPoker, State};
 pub use schema::{kuhn, leduc};
+pub(crate) use schema::{KUHN, LEDUC};
+
+/// Seats for which the rules have room.
+const MOST_SEATS: usize = 3;
 
 /// A variant in the form the rules need.
 #[derive(Clone, Debug)]
@@ -50,18 +54,14 @@ impl Stakes {
     /// # Panics
     /// If the variant belongs to another game.
     fn of(variant: &Variant) -> Stakes {
-        let number = |option| match variant.get(option) {
-            Some(Value::Number(n)) => *n,
-            _ => panic!("{:?} has no number {option:?}", variant.game()),
-        };
         let numbers = |option| match variant.get(option) {
             Some(Value::Numbers(list)) => list.iter().copied(),
             _ => panic!("{:?} has no list {option:?}", variant.game()),
         };
         let rounds = numbers("raise_sizes").zip(numbers("raise_caps"));
         Stakes {
-            players: count(number("players")),
-            ante: number("ante"),
+            players: count(number(variant, "players")),
+            ante: number(variant, "ante"),
             rounds: rounds.map(|(raise, cap)| Round { raise, cap }).collect(),
         }
     }
@@ -71,11 +71,23 @@ fn count(n: i64) -> usize {
     usize::try_from(n).expect("the schema allows no negative number")
 }
 
+/// The number an option is set to.
+///
+/// # Panics
+/// If the variant has no such option.
+fn number(variant: &Variant, option: &str) -> i64 {
+    match variant.get(option) {
+        Some(Value::Number(n)) => *n,
+        _ => panic!("{:?} has no number {option:?}", variant.game()),
+    }
+}
+
 fn deck(variant: &Variant) -> Deck {
-    match variant.game() {
-        schema::KUHN => decks::kuhn_3(),
-        schema::LEDUC => decks::leduc_6(),
-        game => panic!("{game:?} is another game"),
+    match (variant.game(), number(variant, "ranks")) {
+        (KUHN, 3) => decks::kuhn_3(),
+        (KUHN, 4) => decks::kuhn_4(),
+        (LEDUC, 3) => decks::leduc_6(),
+        _ => panic!("there is no deck for {variant:?}"),
     }
 }
 
@@ -95,6 +107,7 @@ pub fn metadata(variant: &Variant) -> Metadata {
     Metadata {
         deck: (deck.id().to_owned(), deck.version()),
         seats: players,
+        action_version: betting::ACTION_VERSION,
         payoff: Payoff::ZeroSum,
         return_scale: 1,
         return_bounds: vec![-most_paid..=most_paid * opponents; players],

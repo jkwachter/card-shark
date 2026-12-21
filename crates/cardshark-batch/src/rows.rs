@@ -10,7 +10,7 @@ pub struct Out<'a> {
     /// checks actions with a copy of its own, so a change here allows nothing.
     pub masks: &'a mut [bool],
     /// Who decides now.
-    pub seats: &'a mut [u8],
+    pub seats: &'a mut [i64],
     /// Whether this step ended a game. The columns above then already show the
     /// next one.
     pub done: &'a mut [bool],
@@ -29,7 +29,7 @@ pub struct Out<'a> {
 pub struct Rows {
     pub observations: Vec<f32>,
     pub masks: Vec<bool>,
-    pub seats: Vec<u8>,
+    pub seats: Vec<i64>,
     pub done: Vec<bool>,
     pub returns: Vec<i64>,
     /// Set it to `None` if you do not need it. That saves one view for each seat
@@ -62,7 +62,7 @@ pub(crate) struct Sizes {
 pub(crate) struct Row<'a> {
     pub observation: &'a mut [f32],
     pub mask: &'a mut [bool],
-    pub seat: &'a mut u8,
+    pub seat: &'a mut i64,
     pub done: &'a mut bool,
     pub returns: &'a mut [i64],
     pub finals: Option<&'a mut [f32]>,

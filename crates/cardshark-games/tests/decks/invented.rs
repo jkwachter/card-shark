@@ -1,6 +1,6 @@
 use cardshark_core::cards::{Deck, Label};
 
-use crate::checks::{check_deck, Expected};
+use super::checks::{check_deck, Expected};
 
 /// A deck that nobody plays with, made to break habits: five suits, four
 /// ranks, every card twice, and a fool that has no suit and no rank and comes

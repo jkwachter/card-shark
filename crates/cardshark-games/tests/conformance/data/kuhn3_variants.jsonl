@@ -1,0 +1,5 @@
+{"options":{"players":3,"ranks":4},"playable":true,"seats":3,"cards":{"J":1,"Q":1,"K":1,"A":1},"deals":24,"payoff":"zero-sum","units_per_chip":1,"returns":[[-2,4],[-2,4],[-2,4]],"most_decisions":5,"most_legal_actions":2,"most_chance_actions":3,"cites":"Section 2; KL-7; the rest counted from the histories"}
+{"options":{"players":3},"playable":false,"message_names":["ranks","4"],"cites":"KL-9: more cards than players, and three ranks are the default"}
+{"options":{"players":3,"ranks":3},"playable":false,"message_names":["ranks","4"],"cites":"KL-9: more cards than players"}
+{"options":{"players":2,"ranks":2},"playable":false,"message_names":["ranks"],"cites":"KL-9: more cards than players"}
+{"options":{"players":2,"ranks":4},"playable":false,"message_names":["ranks"],"cites":"Our choice, for now: nothing speaks against this game, but nobody has tested it"}

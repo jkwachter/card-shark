@@ -7,6 +7,15 @@ use cardshark_core::view::{Encoder, SeatView, Viewer};
 use crate::rows::{Row, Sizes};
 use crate::{BatchError, Refusal};
 
+/// An action that the deciding seat may take now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegalAction {
+    /// What [`step`](crate::Batch::step) takes.
+    pub number: i64,
+    /// The word for it. Programs may rely on it, so it is not a text for a screen.
+    pub name: String,
+}
+
 /// What all tables share. Nothing here ever changes, so several threads may use
 /// it at once.
 pub(crate) struct Rules<G, E> {
@@ -154,7 +163,7 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
 
     /// Writes who decides, what that seat may do, and what it knows.
     fn show(&self, table: &Table<G>, view: &SeatView, row: Row<'_>) {
-        *row.seat = u8::try_from(table.seat.index()).expect("a seat is a small number");
+        *row.seat = number(table.seat.index());
         row.mask.fill(false);
         for action in table.mask.iter() {
             row.mask[action.index()] = true;
@@ -204,21 +213,40 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
     }
 
     pub fn refusal(&self, table: &Table<G>, number: i64) -> Refusal {
-        let name = |action: Action| {
-            let mut text = String::new();
-            let by = Actor::Seat(table.seat);
-            self.game.action_name(by, action, &mut text);
-            text
-        };
+        let name = table.action(number).map(|action| self.name(table, action));
         Refusal {
             table: table.at,
             seat: table.seat,
             action: number,
-            name: match table.action(number) {
-                Some(action) => format!("{:?}", name(action)),
-                None => format!("number {number}"),
-            },
-            legal: table.mask.iter().map(name).collect(),
+            name,
+            legal: self.legal_actions(table),
         }
     }
+
+    /// What the deciding seat may do, by number.
+    pub fn legal_actions(&self, table: &Table<G>) -> Vec<LegalAction> {
+        let legal = table.mask.iter().map(|action| LegalAction {
+            number: number(action.index()),
+            name: self.name(table, action),
+        });
+        legal.collect()
+    }
+
+    fn name(&self, table: &Table<G>, action: Action) -> String {
+        let mut name = String::new();
+        let by = Actor::Seat(table.seat);
+        self.game.action_name(by, action, &mut name);
+        name
+    }
+
+    /// The key of what the deciding seat knows.
+    pub fn info_state_key(&self, table: &Table<G>, view: &mut SeatView) -> Vec<u8> {
+        view.fill(&self.game, &table.state, Viewer::Seat(table.seat));
+        view.knowledge().key()
+    }
+}
+
+/// A seat or an action, as the caller gets it.
+pub(crate) fn number(index: usize) -> i64 {
+    i64::try_from(index).expect("there are few seats and actions")
 }

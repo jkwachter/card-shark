@@ -9,19 +9,22 @@ use cardshark_core::variant::Schema;
 use cardshark_core::view::{CardsSeen, Event, EventKind, Knowledge, SeatView, ViewWriter, Viewer};
 use cardshark_games::small_poker::{kuhn, leduc, SmallPoker, State};
 
-use crate::{game, numbers, play, view, walk, Step};
+use super::{game, numbers, play, three, view, walk, Step};
 
+/// In the games for two.
 const STOCK: usize = 2;
 const BOARD: usize = 3;
 
 /// All that happened, as the viewer may know it, worked out from the actions
-/// alone: the first two cards go to the seats and the third lies open. Cards
-/// in the hands show at the end, unless somebody folded (action 0).
-fn known(viewer: Viewer, path: &[Step], end: bool) -> Vec<Option<Step>> {
-    let showdown = end && path.last().unwrap().1.index() != 0;
+/// alone: each seat gets a card, and one more may lie open. At the end, whoever
+/// has not folded (action 0) shows the card, unless only one seat is left.
+pub fn known(viewer: Viewer, path: &[Step], end: bool, seats: usize) -> Vec<Option<Step>> {
+    let folded = |seat| path.contains(&(Actor::Seat(Seat::new(seat)), Action::new(0)));
+    let left = (0..seats).filter(|&seat| !folded(seat)).count();
     let mut known: Vec<_> = path.iter().copied().map(Some).collect();
-    for (seat, card) in known.iter_mut().take(2).enumerate() {
-        if !showdown && viewer != Viewer::Seat(Seat::new(seat)) {
+    for (seat, card) in known.iter_mut().take(seats).enumerate() {
+        let shows = end && left > 1 && !folded(seat);
+        if !shows && viewer != Viewer::Seat(Seat::new(seat)) {
             *card = None;
         }
     }
@@ -41,11 +44,8 @@ fn nothing_hidden_shows<G: Game>(game: &G) -> Result<usize, String> {
     let mut result = Ok(());
     let mut check = |state: &G::State, path: &[Step]| {
         let end = game.node(state) == Node::Terminal;
-        for viewer in [
-            Viewer::Seat(Seat::new(0)),
-            Viewer::Seat(Seat::new(1)),
-            Viewer::Public,
-        ] {
+        let seats = (0..game.seats()).map(|seat| Viewer::Seat(Seat::new(seat)));
+        for viewer in seats.chain([Viewer::Public]) {
             let seen = view(game, state, viewer);
             let mut mask = Mask::new();
             legal_actions(game, &seen, &mut mask);
@@ -57,7 +57,10 @@ fn nothing_hidden_shows<G: Game>(game: &G) -> Result<usize, String> {
                     }
                 }
             }
-            let (key, knows) = (seen.knowledge().key(), known(viewer, path, end));
+            let (key, knows) = (
+                seen.knowledge().key(),
+                known(viewer, path, end, game.seats()),
+            );
             let situation = (viewer, knows);
             if *keys.entry(key.clone()).or_insert(situation.clone()) != situation {
                 return Err(format!("{viewer:?}: one key for two situations, {state:?}"));
@@ -80,9 +83,9 @@ fn nothing_hidden_shows<G: Game>(game: &G) -> Result<usize, String> {
 
 #[test]
 fn no_view_key_or_mask_depends_on_a_hidden_card() {
-    for schema in [kuhn(), leduc()] {
-        let situations = nothing_hidden_shows(&game(schema)).unwrap();
-        println!("{}: {situations} situations", schema.definition().id);
+    for game in [game(kuhn()), game(leduc()), three()] {
+        let situations = nothing_hidden_shows(&game).unwrap();
+        println!("{}: {situations} situations", game.deck().id());
     }
 }
 
@@ -239,6 +242,32 @@ fn chips_and_moves_are_right_from_the_first_round_on() {
     ] {
         let expected = [places, events, paid];
         assert_eq!(in_words(game, deal, viewer), expected, "{deal}, {viewer:?}");
+    }
+}
+
+/// Written by hand. Seat 2 folds the ace, and only the other two show.
+#[test]
+fn with_three_players_a_folded_card_stays_hidden_at_the_showdown() {
+    let game = three();
+    let seats = [0, 1, 2].map(|seat| Viewer::Seat(Seat::new(seat)));
+    for (viewer, before, dealt, after) in [
+        (seats[0], "Q|?|?|?", "0=Q|1=?|2=?", "Q|K|?|?"),
+        (seats[1], "?|K|?|?", "0=?|1=K|2=?", "Q|K|?|?"),
+        (seats[2], "?|?|A|?", "0=?|1=?|2=A", "Q|K|A|?"),
+        (Viewer::Public, "?|?|?|?", "0=?|1=?|2=?", "Q|K|?|?"),
+    ] {
+        let moves = format!("{dealt}|0 check|1 bet|2 fold");
+        let expected = [before.into(), moves.clone(), "[1, 2, 1, 0]".into()];
+        assert_eq!(in_words(&game, "Q K A check bet fold", viewer), expected);
+        let called = [
+            after.into(),
+            moves.clone() + "|0 call|0=Q|1=K",
+            "[2, 2, 1, 0]".into(),
+        ];
+        assert_eq!(in_words(&game, "Q K A check bet fold call", viewer), called);
+        // If seat 0 folds as well, nobody shows.
+        let won = [before.into(), moves + "|0 fold", "[1, 2, 1, 0]".into()];
+        assert_eq!(in_words(&game, "Q K A check bet fold fold", viewer), won);
     }
 }
 
