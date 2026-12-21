@@ -106,8 +106,8 @@ class Licences(unittest.TestCase):
             self.assertFalse(wheel.permitted(expression), expression)
 
     def test_a_licence_that_cannot_be_read_is_refused_by_name(self):
-        for licence in ("MIT or Apache-2.0", "MIT AND", "(MIT", "MIT Apache-2.0"):
-            with self.tree(f"odd v1.0.0|{licence}\n"), self.assertRaisesRegex(Stop, f"odd has the licence '{re.escape(licence)}', which is no SPDX"):
+        for licence in ("MIT or Apache-2.0", "MIT AND", "(MIT", "MIT Apache-2.0", "MIT (Apache-2.0)", "MIT OR ()", "__import__('os')"):
+            with self.tree(f"odd v1.0.0|{licence}\n"), self.assertRaisesRegex(Stop, f"odd has the licence {re.escape(repr(licence))}, which is no SPDX"):
                 wheel.shipped()
         self.assertFalse(wheel.permitted("MIT/Apache-2.0"))
 

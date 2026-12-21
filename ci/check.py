@@ -184,6 +184,20 @@ def capital_letters(files: list[str]) -> list[str]:
     return [file for file in files if file.endswith(".rs") and file != file.lower()]
 
 
+LIMITS = "python/limits, 1 GB"
+
+
+def limits() -> int:
+    """The tests of python/limits in the container under a limit of memory, with a line like every step."""
+    began = time.perf_counter()
+    command = [sys.executable, "ci/container.py", "--memory", "1g", "python", "ci/python_tests.py", "--all-pythons", "python/limits"]
+    done = subprocess.run(command, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if done.returncode:
+        return failed(LIMITS, (re.findall(r"^error: .+", done.stdout, re.M) or [f"exit code {done.returncode}"])[-1], done.stdout)
+    print(f"  ok  {LIMITS:26} {time.perf_counter() - began:6.1f} s  " + "; ".join(re.findall(r"^Python .+", done.stdout, re.M)), flush=True)
+    return 0
+
+
 def at_once(containers: list[list[str]], here) -> int:
     """Both halves at the same time, each printed whole when both have ended: the container first.
     The commands of the container half run one after the other, until one fails."""
@@ -205,7 +219,9 @@ def at_once(containers: list[list[str]], here) -> int:
         result = here()
     listener.join()
     print(*heard, kept.getvalue(), sep="", end="", flush=True)
-    return next(filter(None, codes), 0) or result
+    if lost := [half for half, code in (("the container", next(filter(None, codes), 0)), ("this computer", result)) if code]:
+        print(f"\nFAILED in {' and in '.join(lost)}; the lines above say where.", flush=True)
+    return 1 if lost else 0
 
 
 def main() -> int:
@@ -215,10 +231,13 @@ def main() -> int:
     choice.add_argument("--both", action="store_true", help="in the container and on this computer at once")
     choice.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--close", action="store_true", help="only the long tests that wait for the close")
+    parser.add_argument("--limits", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--one-after-other", action="store_true", help="with --both: the container first, as before (for timing)")
     asked = parser.parse_args()
     if asked.inside:
         return check_here("the container", close=asked.close)
+    if asked.limits:
+        return limits()
 
     def git(*words: str) -> str:
         return subprocess.run(["git", *words], cwd=ROOT, capture_output=True, text=True).stdout.strip()
@@ -232,12 +251,12 @@ def main() -> int:
 
     inside = ["python", "ci/check.py", "--inside", *(["--close"] if asked.close else [])]
     # The close also runs the tests of python/limits, under a limit of memory; after the rest, when the engine is built.
-    halves = [inside] + ([["--memory", "1g", "python", "ci/python_tests.py", "--all-pythons", "python/limits"]] if asked.close else [])
+    halves = [[sys.executable, "ci/container.py", *inside]] + ([[sys.executable, "ci/check.py", "--limits"]] if asked.close else [])
     here = lambda: together(f"check in {ROOT.name}", lambda: check_here(f"{platform.system()}, native", asked.native, asked.close))  # noqa: E731
     if asked.both and not asked.one_after_other:
-        result = at_once([[sys.executable, "ci/container.py", *half] for half in halves], here)
+        result = at_once(halves, here)
     else:
-        result = 0 if asked.native else next(filter(None, map(in_container, halves)), 0)
+        result = 0 if asked.native else in_container(inside) or (asked.close and limits())
         if not result and (asked.native or asked.both):
             result = here()
     if not result and changes:

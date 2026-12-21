@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,11 +29,16 @@ def permitted(expression: str) -> bool:
     """Whether an SPDX expression such as "(MIT OR Apache-2.0) AND Unicode-3.0" leaves only licences of the list.
     ValueError if it is no expression, such as "MIT or Apache-2.0"."""
     words = re.findall(r"[()]|[^\s()]+", re.sub(r" WITH [\w.-]+", "", expression))
-    known = {"AND": "and", "OR": "or", "(": "(", ")": ")"}
+    known = {"AND": "&", "OR": "|", "(": "(", ")": ")"}  # & and | bind as AND and OR do in SPDX
     try:
-        return bool(words) and eval(" ".join(known.get(word) or str(word.removesuffix("+") in PERMITTED) for word in words), {"__builtins__": {}})
-    except SyntaxError:
-        raise ValueError(expression) from None
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)  # "True (True)": 'bool' object is not callable
+            found = eval(" ".join(known.get(word) or str(word.removesuffix("+") in PERMITTED) for word in words), {"__builtins__": {}}) if words else False
+    except (SyntaxError, TypeError):
+        found = None
+    if not isinstance(found, bool):  # "MIT OR ()"
+        raise ValueError(expression)
+    return found
 
 
 def shipped() -> dict[str, Path]:
