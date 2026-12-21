@@ -50,7 +50,8 @@ CLOSE = [
     ("Python tests, close", [sys.executable, "ci/python_tests.py", "--all-pythons", "python/close"]),
 ]
 # Charter 03: seconds that the tests of a crate may run in the check, compiling not counted.
-SECONDS = {"cardshark-algos": {"tests, debug": 6.0, "tests, release": 2.0}}
+# cardshark-core holds TreeHandle (task 5); its tests ran 1.7 to 1.9 s in debug and 0.95 s in release.
+SECONDS = {crate: {"tests, debug": 6.0, "tests, release": 2.0} for crate in ("cardshark-core", "cardshark-algos")}
 # Charter 02: with --both, the computer runs in debug only the binding's tests, because
 # the container has run all of them, and the release tests run in both places.
 BINDING_ONLY = ["cargo", "test", "-p", "cardshark-batch", "--test", "engine", "--locked", "--no-fail-fast", "--", "binding::"]

@@ -94,25 +94,29 @@ def main(words: list[str]) -> None:
     test(pythons, wheel, uv, words, limit)
 
 
-def too_slow(output: str) -> list[str]:
-    """The tests that pytest's --durations lists, with their seconds."""
-    return [f"{test} {seconds} s" for seconds, test in re.findall(r"^(\d+\.\d+)s (?:setup|call|teardown) +(.+)$", output, re.M)]
+def too_slow(output: str, limit: float) -> list[str]:
+    """The tests whose setup, call and teardown, as pytest's --durations lists them, take longer together."""
+    total: dict[str, float] = {}
+    for seconds, test in re.findall(r"^(\d+\.\d+)s (?:setup|call|teardown) +(.+)$", output, re.M):
+        total[test] = total.get(test, 0) + float(seconds)
+    return [f"{test} {seconds:.2f} s" for test, seconds in total.items() if seconds > limit]
 
 
 def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str], limit: float | None = None) -> None:
     for python, inside in pythons.items():
         run(uv, "pip", "install", "--python", inside, "--offline", "--no-index", "--no-deps", "--reinstall", wheel, what=f"Installing into Python {python}")
         # -I: neither this folder nor the user's own packages can get in.
-        timed = ["--durations=0", f"--durations-min={limit}"] if limit else []
+        timed = ["--durations=0", "--durations-min=0.01"] if limit else []
         done = subprocess.run([str(inside), "-I", "-B", "-m", "pytest", *timed, *words], cwd=ROOT, text=True, encoding="utf-8", errors="replace",
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         last = (done.stdout.splitlines() or [""])[-1]
-        if done.returncode or not re.search(" (passed|skipped)", last):  # a test that ends Python with 0 leaves no summary
+        # A test that ends Python with 0 leaves no summary. Only python/close may skip all, for a system it does not concern.
+        if done.returncode or not re.search(" passed" + ("| skipped" if any(word.startswith("python/close") for word in words) else ""), last):
             print(done.stdout)
             bad = re.findall(r"^(?:FAILED|ERROR) (\S+)", done.stdout, re.M)
-            why = "there is no test" if done.returncode == 5 else ", ".join(dict.fromkeys(bad)) or f"pytest ended without a result, code {done.returncode}"
+            why = "there is no test" if done.returncode == 5 else "every test was skipped" if " skipped" in last and not done.returncode else ", ".join(dict.fromkeys(bad)) or f"pytest ended without a result, code {done.returncode}"
             raise Stop(f"in Python {python}: {why}")
-        if limit and (slow := too_slow(done.stdout)):
+        if limit and (slow := too_slow(done.stdout, limit)):
             raise Stop(f"in Python {python}, longer than {limit:.0f} s, which the check allows: {', '.join(slow)}. Move them to python/close")
         count = {word: sum(map(int, re.findall(rf"(\d+) {word}", last))) for word in ("passed", "skipped")}
         print(f"Python {python}: {count['passed']} passed, {count['skipped']} skipped")

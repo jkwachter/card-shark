@@ -33,9 +33,13 @@ class Limits(unittest.TestCase):
         self.assertEqual(check.seconds_run(CARGO * 2 + "   Compiling x\n    Finished `test` profile in 9.00s\n"), 2.5)
 
     def test_a_slow_python_test_is_named(self):
-        output = "== slowest durations ==\n2.31s call     python/tests/test_a.py::test_b[x y]\n\n(3 durations < 2s hidden.)\n"
-        self.assertEqual(too_slow(output), ["python/tests/test_a.py::test_b[x y] 2.31 s"])
-        self.assertEqual(too_slow("1 passed in 0.10s\n"), [])
+        output = "== slowest durations ==\n2.31s call     python/tests/test_a.py::test_b[x y]\n0.50s call     python/tests/test_a.py::test_c\n"
+        self.assertEqual(too_slow(output, 2.0), ["python/tests/test_a.py::test_b[x y] 2.31 s"])
+        self.assertEqual(too_slow("1 passed in 0.10s\n", 2.0), [])
+
+    def test_setup_call_and_teardown_count_together(self):
+        output = "1.50s setup    python/tests/a.py::slow\n1.50s call     python/tests/a.py::slow\n0.05s teardown python/tests/a.py::slow\n"
+        self.assertEqual(too_slow(output, 2.0), ["python/tests/a.py::slow 3.05 s"])
 
 
 class AtOnce(unittest.TestCase):
