@@ -1,0 +1,44 @@
+{
+ "date": "2026-12-20T17:32:35-05:00",
+ "computer": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD, 16 processors, Windows 10.0.26300",
+ "tool": "918e683405ef",
+ "python": "3.11.2",
+ "command": [
+  "~/Development/cardshark/.claude/worktrees/ENV-01-speed/target/release/build/cardshark-bench/fed843f0b02d3cdb/out/leduc-fed843f0b02d3cdb.exe",
+  "--bench",
+  "--output-format",
+  "bencher"
+ ],
+ "program": {
+  "program": "~/Development/cardshark/.claude/worktrees/ENV-01-speed/target/release/build/cardshark-bench/fed843f0b02d3cdb/out/leduc-fed843f0b02d3cdb.exe",
+  "sha256": "b4cb293b4597c696519f1f0817be035f2d53856be421ae8f9344de16b956033d",
+  "commit": "799daf99c273348a36f3d78fd2d48a1428a32b3cd490e5db67b0b34a6f907b71",
+  "changed files": [],
+  "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "profile": "release"
+ },
+ "conditions": {
+  "mains power": true,
+  "power plan": "Legion Balance Mode (85d583c5-cf2e-4197-80fd-3789a227a72c)",
+  "docker": "engine 29.6.1, 0 containers",
+  "containers": [],
+  "building": [],
+  "slept": 9680,
+  "load of others before": 0.96,
+  "load of others": 1.04,
+  "other half of our core": 0.15,
+  "processor": 12,
+  "calibration s": [
+   0.11021400000026915,
+   0.10680830000637798
+  ],
+  "best calibration before": {
+   "seconds": 0.1022255999268964,
+   "date": "2026-12-19T17:13:14"
+  },
+  "speed, % of best": 94.2
+ },
+ "void": [
+  "The processor changed its speed by 3.2%; allowed are 3%. Seconds for the fixed work: 0.1102, 0.1068."
+ ]
+}

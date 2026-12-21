@@ -108,6 +108,8 @@ python ci/measure.py -- target/python/3.11-.../Scripts/python.exe -I -B -m pytes
 
 The first line builds and installs the binding. The report says which one was measured. A debug build is refused, and so is one from another source, setting or compiler than the present ones. `test_nothing` shows what a benchmark of nothing takes.
 
+`test_leduc` times one step of 256 Leduc tables in four kinds, ten runs each, and ends with the median of the runs. A fast step counts only if it is right: before the runs, every column of every step is compared with a fingerprint, and the last step of each run with those steps. If a change of the columns is intended, the check says so too, in `test_speed_fingerprint`; pin the new fingerprint in `test_leduc.py`.
+
 `cargo bench` builds with the settings of `release`. The crate rules refuse a `[profile.bench]` that would change that. Put `python ci/machine_lock.py` in front of other heavy work, such as `cargo build`, so that it waits for a measurement.
 
 It works on Windows only, because speed is measured there. Every result goes to `C:\ProgramData\cardshark\measurements`, with commit, changed files, compiler, profile, power plan, load and Docker state, and without the names of user and computer.

@@ -1,0 +1,50 @@
+{
+ "date": "2026-12-20T17:35:10-05:00",
+ "computer": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD, 16 processors, Windows 10.0.26300",
+ "tool": "1820b5fa9e8b",
+ "python": "3.11.2",
+ "command": [
+  "target/release/examples/leduc_speed.exe"
+ ],
+ "unit": "steps/s",
+ "verdicts": [],
+ "builds": {
+  "build": {
+   "program": "~/Development/cardshark/.claude/worktrees/ENV-01-speed/target/release/examples/leduc_speed.exe",
+   "sha256": "26e2c796ade7e5523381b9ce731e88ab88217d037ae90d953832870a79d96b50",
+   "commit": "799daf99c273348a36f3d78fd2d48a1428a32b3cd490e5db67b0b34a6f907b71",
+   "changed files": [],
+   "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25), x86_64-pc-windows-msvc",
+   "profile": "release",
+   "warnings": [],
+   "commit taken from": "~/Development/cardshark/.claude/worktrees/ENV-01-speed/target/release/examples/leduc_speed.exe"
+  }
+ },
+ "conditions": {
+  "mains power": true,
+  "power plan": "Legion Balance Mode (85d583c5-cf2e-4197-80fd-3789a227a72c)",
+  "docker": "engine 29.6.1, 0 containers",
+  "containers": [],
+  "building": [],
+  "slept": 9680,
+  "load of others before": 0.97,
+  "load of others": 1.42,
+  "other half of our core": 0.15,
+  "processor": 12,
+  "highest load of others in a run": 3.72,
+  "calibration s": [
+   0.10962110000400571,
+   0.11715600000025006,
+   0.11122969999996712
+  ],
+  "calibration drift %": 6.873585464813803,
+  "best calibration before": {
+   "seconds": 0.1022255999268964,
+   "date": "2026-12-19T17:13:14"
+  },
+  "speed, % of best": 91.9
+ },
+ "void": [
+  "The processor changed its speed by 6.9%; allowed are 3%. Seconds for the fixed work: 0.1096, 0.1172, 0.1112."
+ ]
+}
