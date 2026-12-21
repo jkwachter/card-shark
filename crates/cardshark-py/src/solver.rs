@@ -48,16 +48,19 @@ pub fn algorithms() -> (Vec<&'static str>, Vec<&'static str>) {
 
 /// The tree, built without the GIL; the keys of its information states in
 /// ascending order; which actions are legal at each, one byte per action, row
-/// by row; and the number of nodes. `name` is the game as texts write it.
+/// by row; and the number of nodes. `name` is the game as texts write it;
+/// `max_nodes` is for tests.
 #[pyfunction]
+#[pyo3(signature = (game_id, options, name, max_nodes=MAX_NODES))]
 pub fn tree<'py>(
     py: Python<'py>,
     game_id: &str,
     options: &Bound<'py, PyDict>,
     name: &str,
+    max_nodes: usize,
 ) -> PyResult<Built<'py>> {
     let (_, variant) = choose(game_id, options)?;
-    let built = py.detach(|| cardshark_games::tree(&variant, MAX_NODES));
+    let built = py.detach(|| cardshark_games::tree(&variant, max_nodes));
     let tree = built.map_err(|error| match error {
         TreeError::TooLarge { max_nodes } => PyValueError::new_err(format!(
             "the game tree of {name} has more than {max_nodes} nodes; exact solving works only on small games"
@@ -91,22 +94,29 @@ pub fn evaluate(
 ) -> PyResult<Vec<Figure>> {
     let tree = &tree.get().0;
     let policy = TabularPolicy::new(tree, probs.to_vec(py)?).map_err(refuse)?;
-    let figures = py.detach(|| -> Result<Vec<Evaluation>, EvaluationError> {
-        Ok(match what {
-            "values" => exact::policy_values(tree, &policy)?,
-            "best_response" => {
-                let found = exact::best_response(tree, &policy, Seat::new(seat))?;
-                vec![found.response_value, found.policy_value, found.gain]
-            }
-            "nash_conv" => vec![exact::nash_conv(tree, &policy)?],
-            _ => unreachable!("Python asks for nothing else"),
-        })
-    });
     let figure = |e: Evaluation| -> Figure {
         let seat = e.seat.map(Seat::index);
         (e.value, e.unit.as_str(), e.measure.as_str(), seat, e.exact)
     };
-    Ok(figures.map_err(refuse)?.into_iter().map(figure).collect())
+    let figures = figures(tree, &policy, what, seat).map_err(refuse)?;
+    Ok(figures.into_iter().map(figure).collect())
+}
+
+fn figures(
+    tree: &TreeHandle,
+    policy: &TabularPolicy,
+    what: &str,
+    seat: usize,
+) -> Result<Vec<Evaluation>, EvaluationError> {
+    Ok(match what {
+        "values" => exact::policy_values(tree, policy)?,
+        "best_response" => {
+            let found = exact::best_response(tree, policy, Seat::new(seat))?;
+            vec![found.response_value, found.policy_value, found.gain]
+        }
+        "nash_conv" => vec![exact::nash_conv(tree, policy)?],
+        _ => unreachable!("Python asks for nothing else"),
+    })
 }
 
 /// Runs `algorithm` for `iterations` iterations, or until a check finds the

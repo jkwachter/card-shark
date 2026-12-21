@@ -107,10 +107,12 @@ def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
     assert stopped - sent[0] < 0.25 and before > 1000
 
 
-def test_the_largest_tree_lies_far_above_leduc():
-    leduc = cardshark.solver._tree(make_vec("leduc", 1).spec)
-    print(f"leduc has {leduc.nodes} nodes; the limit is {MAX_NODES}")
-    assert leduc.nodes * 50 < MAX_NODES
+def test_the_limit_on_nodes_lies_far_above_leduc_and_is_named_when_reached():
+    assert cardshark.solver._tree(make_vec("leduc", 1).spec).nodes == 9457 and 9457 * 100 < MAX_NODES
+    with pytest.raises(ValueError) as refused:
+        cardshark._native.tree("leduc", {}, "leduc", 9456)
+    assert str(refused.value) == ("the game tree of leduc has more than 9456 nodes; exact solving works only on "
+                                  "small games")
 
 
 SPEC = make_vec("leduc", 1).spec

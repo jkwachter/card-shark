@@ -105,28 +105,23 @@ class TabularPolicy:
 
     def __init__(self, spec, keys, probs, *, algorithm=None, iterations=None, seed=None):
         if not isinstance(spec, GameSpec):
-            raise ValueError(f"spec is {spec!r}, but must be a GameSpec, such as env.spec or "
-                             "policy.spec")
+            raise ValueError(f"spec is {spec!r}, but must be a GameSpec, such as env.spec or policy.spec")
         tree, order, seen = _tree(spec), [], {}
         for j, key in enumerate(keys):
             if not isinstance(key, bytes):
-                raise ValueError(f"keys[{j}] is {key!r}, but must be bytes, such as "
-                                 "step.info_state_key")
+                raise ValueError(f"keys[{j}] is {key!r}, but must be bytes, such as step.info_state_key")
             if key not in tree.rows:
-                raise ValueError(f"keys[{j}] is no information state of {tree.name} where a seat "
-                                 "decides. Keys come from step.info_state_key, or from a policy of "
-                                 "the same game")
+                raise ValueError(f"keys[{j}] is no information state of {tree.name} where a seat decides. Keys "
+                                 "come from step.info_state_key, or from a policy of the same game")
             if key in seen:
-                raise ValueError(f"keys[{j}] repeats keys[{seen[key]}], but each key may appear "
-                                 "only once")
+                raise ValueError(f"keys[{j}] repeats keys[{seen[key]}], but each key may appear only once")
             seen[key] = j
             order.append(tree.rows[key])
         if len(order) < len(tree.keys):
             missing = [key for key in tree.keys if key not in seen]
             more = f", and {len(missing) - 1} more" if len(missing) > 1 else ""
-            raise ValueError(f"the policy has {len(order)} keys, but {tree.name} has "
-                             f"{len(tree.keys)} information states. Missing: key "
-                             f"{missing[0].hex()}{more}")
+            raise ValueError(f"the policy has {len(order)} keys, but {tree.name} has {len(tree.keys)} "
+                             f"information states. Missing: key {missing[0].hex()}{more}")
         self.probs = _rows(np.array(probs), tree, order, spec.action_spec.names)
         self.spec, self.keys, self.legal, self._tree = spec, tree.keys, tree.legal, tree
         self.algorithm = None if algorithm is None else _algorithm(algorithm)
@@ -145,11 +140,10 @@ class TabularPolicy:
         The key must come from a table of the policy's own game: keys of different games can be equal.
         """
         if key is None:
-            raise ValueError("key is None, which a step has after the end of a game. Check "
-                             "terminated first")
+            raise ValueError("key is None, which a step has after the end of a game. Check terminated first")
         if not isinstance(key, bytes) or key not in self._tree.rows:
-            raise KeyError(f"no row for this key: it is no information state of {self._tree.name} "
-                           "where a seat decides")
+            raise KeyError(f"no row for this key: it is no information state of {self._tree.name} where a "
+                           "seat decides")
         return self._tree.rows[key]
 
     def __len__(self):
@@ -183,14 +177,14 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
         if isinstance(target, bool) or not isinstance(target, Real) or not target > 0:
             raise ValueError(f"target is {target!r}, but must be a number above 0, in chips per game")
         if not _two_zero_sum(spec):
-            raise ValueError(f"target is an exploitability, which only two-player zero-sum games "
-                             f"have, but {tree.name} has {spec.num_seats} seats. Give iterations "
-                             "alone, then read nash_conv of the result")
+            raise ValueError(f"target is an exploitability, which only two-player zero-sum games have, but "
+                             f"{tree.name} has {spec.num_seats} seats. Give iterations alone, then read "
+                             "nash_conv of the result")
         target = float(target)
     if seed is not None:
         seed = checked("seed", seed, 0, 2**64 - 1)
-        raise ValueError(f"seed is {seed}, but {algorithm} uses no random numbers, so it would "
-                         "change nothing. Leave seed out")
+        raise ValueError(f"seed is {seed}, but {algorithm} uses no random numbers, so it would change "
+                         "nothing. Leave seed out")
     probs, done = _native.solve(tree.handle, algorithm, iterations, target)
     probs = np.frombuffer(probs, np.float64).reshape(tree.legal.shape)
     policy = TabularPolicy(spec, tree.keys, probs, algorithm=algorithm, iterations=done)
@@ -208,8 +202,8 @@ def best_response(policy, seat) -> BestResponse:
     _check(policy)
     seats, number = policy.spec.num_seats, whole(seat)
     if number is None or not 0 <= number < seats:
-        raise ValueError(f"seat is {seat!r}, but must be {_or(range(seats))}: {policy._tree.name} "
-                         f"has {seats} seats")
+        raise ValueError(f"seat is {seat!r}, but must be {_or(range(seats))}: {policy._tree.name} has {seats} "
+                         "seats")
     return BestResponse(number, *_evaluate(policy, "best_response", number))
 
 
@@ -230,9 +224,8 @@ def exploitability(policy) -> Evaluation:
     """
     _check(policy)
     if not _two_zero_sum(policy.spec):
-        raise ValueError(f"exploitability is defined for two-player zero-sum games, but "
-                         f"{policy._tree.name} has {policy.spec.num_seats} seats. Use "
-                         "nash_conv(policy), the sum of the seats' gains")
+        raise ValueError(f"exploitability is defined for two-player zero-sum games, but {policy._tree.name} "
+                         f"has {policy.spec.num_seats} seats. Use nash_conv(policy), the sum of the seats' gains")
     return _halve(nash_conv(policy))
 
 
@@ -263,9 +256,10 @@ def _tree(spec):
     """The tree of the spec's game, refused if this version of cardshark plays it otherwise."""
     tree = _built(spec.game_id, tuple(spec.variant.items()))
     if spec != tree.spec:
-        raise ValueError(f"the spec is for another version of {spec.game_id}: its deck is "
-                         f"{_deck(spec)}, but this version of cardshark plays {_deck(tree.spec)}. "
-                         "Use the version of cardshark that made the policy, or solve again")
+        deck = [f'("{name}", {version})' for name, version in (spec.deck, tree.spec.deck)]
+        raise ValueError(f"the spec is for another version of {spec.game_id}: its deck is {deck[0]}, but this "
+                         f"version of cardshark plays {deck[1]}. Use the version of cardshark that made the "
+                         "policy, or solve again")
     return tree
 
 
@@ -278,15 +272,14 @@ def _rows(probs, tree, order, names):
                          "one row for each key and one column for each action")
     probs, legal = probs.astype(np.float64), tree.legal[order]
     for j, a in np.argwhere(~((probs >= 0) & (probs <= 1)))[:1]:
-        raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 "
-                         "to 1")
+        raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 to 1")
     for j, a in np.argwhere((probs != 0) & ~legal)[:1]:
-        raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be 0: {names[a]} is "
-                         f"not legal there (key {tree.keys[order[j]].hex()})")
+        raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be 0: {names[a]} is not legal "
+                         f"there (key {tree.keys[order[j]].hex()})")
     sums = probs.sum(axis=1)
     for j in np.flatnonzero(np.abs(sums - 1) > 1e-9)[:1]:
-        raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within "
-                         f"1e-9 (key {tree.keys[order[j]].hex()})")
+        raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within 1e-9 (key "
+                         f"{tree.keys[order[j]].hex()})")
     rows = np.empty_like(probs)
     rows[order] = probs
     rows.flags.writeable = False
@@ -295,8 +288,7 @@ def _rows(probs, tree, order, names):
 
 def _spec(game_id, variant):
     if not isinstance(variant, Mapping | None):
-        raise ValueError(f"variant is {variant!r}, but must be a mapping such as "
-                         '{"players": 3, "ranks": 4}')
+        raise ValueError(f'variant is {variant!r}, but must be a mapping such as {{"players": 3, "ranks": 4}}')
     return read(_native.describe(str(game_id), dict(variant or {})))
 
 
@@ -305,8 +297,7 @@ def _algorithm(name):
     if isinstance(name, str) and name in RUNNING:
         return name
     if isinstance(name, str) and name in KNOWN:
-        raise ValueError(f"algorithm is {shown}, which is planned but not available yet. Use "
-                         f"{_or(names)}")
+        raise ValueError(f"algorithm is {shown}, which is planned but not available yet. Use {_or(names)}")
     must = "one of " + ", ".join(names) if len(names) > 2 else _or(names)
     raise ValueError(f"algorithm is {shown}, but must be {must}")
 
@@ -321,9 +312,8 @@ def _iterations(iterations):
 def _check(policy):
     if not isinstance(policy, TabularPolicy):
         kind = type(policy).__name__
-        raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a "
-                         "TabularPolicy. A mapping of keys to probabilities becomes one with "
-                         "TabularPolicy(spec, keys, probs)")
+        raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. "
+                         "A mapping of keys to probabilities becomes one with TabularPolicy(spec, keys, probs)")
 
 
 def _evaluate(policy, what, seat=0):
@@ -343,6 +333,3 @@ def _or(items):
     items = [str(item) for item in items]
     return ", ".join(items[:-1]) + " or " + items[-1]
 
-
-def _deck(spec):
-    return f'("{spec.deck[0]}", {spec.deck[1]})'
