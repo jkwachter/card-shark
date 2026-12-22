@@ -4,7 +4,7 @@ Three scripts show what cardshark can do so far, on Windows:
 
 - `demo.py`: Kuhn and Leduc poker, played from Python at many tables at once;
 - `solve.py`: how good a policy is. Solvers compute an equilibrium, and an exact best response measures any policy. It needs no OpenSpiel: OpenSpiel's figures come from a file in the repository;
-- `train.py`: how to train a learner of your own until it is good enough, and how to repeat a solver that samples.
+- `train.py`: how to train a learner of your own until it is good enough, how to go on with an interrupted run, and how to repeat a solver that samples.
 
 There is no release yet, so you build the install file yourself.
 
@@ -39,7 +39,7 @@ You need what [BUILDING.md](../BUILDING.md#what-you-need) lists under "What you 
    demo-env\Scripts\python examples/solve.py
    ```
 
-5. **Run the third demonstration.** It takes about 3 seconds:
+5. **Run the third demonstration.** It takes about 5 seconds and leaves no files behind:
 
    ```
    demo-env\Scripts\python examples/train.py
@@ -88,6 +88,9 @@ Exploitability is explained in the section above. Lower is better, and 0 is an e
   - Look 0 is before training: every legal move is equally likely, so the exploitability is 11/24, shown as 0.458333. Then it falls.
   - The line `stopped by` names the part of the rule that stopped the run. It should be `exploitability at most 0.05`, usually after 500,000 to 1,300,000 steps. The number of steps and the last digits can differ on another system or computer, because it may round differently: look 7 showed 0.0492002 on Windows and 0.04924 on Linux.
   - The run stops at the first look that meets the rule. This does not mean that the learner has settled: trained further, its exploitability can rise above 0.05 again.
+- **A run interrupted and resumed.** The same learner trains twice for 409,600 steps. The second run saves itself at each look. The script sends itself a Ctrl-C at look 3, before that look is saved, and `Trainer.resume` goes on from look 2 with a new learner.
+  - Both runs end alike: all looks are equal, except for their times, and all weights are equal bit for bit.
+  - This holds on the same machine with the same NumPy and the same number of threads, if all chance in the learner comes from what its `state_dict` saves, and no limit of time stops the run.
 - **ES-MCCFR twice,** a solver that deals cards at random instead of walking the whole game. Both runs have seed 7, so they print the same exploitability, and all probabilities of their policies are equal bit for bit. It was `0.0032215455952810113` on Windows and on Linux, both on an x86-64 processor. Another seed gives another policy.
 
 To start again, delete the folder `demo-env`.

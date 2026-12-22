@@ -1,15 +1,16 @@
 """The training demonstration in examples/ prints what the charter promises. In short: python/close runs it in full."""
 
+import dataclasses
 import importlib.util
 import re
 from pathlib import Path
 
 import pytest
 
-from cardshark import StepLimit, Trainer, solve
+from cardshark import LinearPolicy, StepLimit, Trainer, solve
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/train.py"
-SHORT = {"limit": 0.3, "updates_per_look": 5, "iterations": 1_000}
+SHORT = {"limit": 0.3, "updates_per_look": 3, "iterations": 1_000}
 
 
 def load():
@@ -31,6 +32,8 @@ def check(shown, limit):
     assert "This look met the limit." in shown and "The time ran out" not in shown
     first, *between, last = [float(value) for value in re.findall(r"look \d+: .* exploitability (\S+) chips", shown)]
     assert first == pytest.approx(11 / 24, abs=1e-6) and last <= limit < min([first, *between])
+    whole, resumed = re.findall(r"^  (?:no pause|resumed): +(\S+ steps, exploitability \S+) chips", shown, re.M)
+    assert whole == resumed and "All looks are equal, times apart. All weights are equal, bit for bit.\n" in shown
     one, other = re.findall(r"^  run \d: exploitability (\S+) chips per game$", shown, re.M)
     assert one == other and "policies are equal, bit for bit.\n" in shown
 
@@ -45,6 +48,22 @@ def test_a_run_that_only_the_time_stopped_does_not_claim_the_limit(demo, capsys)
     shown = capsys.readouterr().out
     assert "  stopped by: 0.006 s\n  The time ran out before a look met the limit.\n" in shown
     assert "This look met" not in shown
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda run: {"looks": run.looks[1:]}, "looks are NOT equal, times apart. All weights are equal, bit for bit."),
+    (lambda run: {"policy": LinearPolicy(run.policy.weights + 1e-9)},
+     "looks are equal, times apart. All weights are NOT equal."),
+])
+def test_a_resumed_run_that_differs_is_not_called_equal(demo, capsys, monkeypatch, change, said):
+    class Changed(Trainer):
+        def run(self):
+            resumed, result = bool(self.looks), super().run()
+            return dataclasses.replace(result, **change(result)) if resumed else result
+
+    monkeypatch.setattr(demo, "Trainer", Changed)
+    demo.interrupt(updates_per_look=1)
+    assert said in capsys.readouterr().out
 
 
 def test_two_policies_that_differ_are_not_called_equal(demo, capsys, monkeypatch):

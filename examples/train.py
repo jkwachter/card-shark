@@ -1,14 +1,20 @@
-"""Train a learner of your own until it is good enough, and solve by sampling.
+"""Train a learner of your own until it is good enough, interrupt and resume a run, and solve by sampling.
 
     python examples/train.py
 
 Read examples/README.md first: it says how to install cardshark and what to expect.
 """
 
+import signal
+import tempfile
+
 import numpy as np
 
 import cardshark
-from cardshark import ExploitabilityAtMost, LinearPolicy, TimeLimit, Trainer, solve
+from cardshark import (ExploitabilityAtMost, LinearPolicy, StepLimit, TabularPolicy, TimeLimit, Trainer, exploitability,
+                       make, solve)
+
+TABLES, STEPS = 256, 16  # a learner learns from 16 steps at each of 256 tables at a time
 
 
 class Reinforce:
@@ -48,15 +54,15 @@ class Reinforce:
 
 
 def learn(limit, updates_per_look, minutes=10):
-    enough, tables, steps = ExploitabilityAtMost(limit), 256, 16
+    enough = ExploitabilityAtMost(limit)
     rule = enough | TimeLimit(minutes=minutes)
     print("\nA learner written in this script (class Reinforce) plays Kuhn poker against itself.\n"
           "A step is one decision at one table. A look measures the present policy, every "
-          f"{tables * steps * updates_per_look:,} steps.\n"
+          f"{TABLES * STEPS * updates_per_look:,} steps.\n"
           "Look 0 is before training, when every legal move is equally likely.\n"
           f"Training stops at the first look that meets the rule:\n  {rule}")
     learner = Reinforce(longest=3)  # the most decisions in one game: 3 in Kuhn, but 8 in Leduc
-    trainer = Trainer(learner, "kuhn", seed=1, num_envs=tables, steps_per_env=steps, updates_per_look=updates_per_look,
+    trainer = Trainer(learner, "kuhn", seed=1, num_envs=TABLES, steps_per_env=STEPS, updates_per_look=updates_per_look,
                       stop=rule, on_evaluate=lambda look: print(f"  {look}"))
     result = trainer.run()
     print("  stopped by:", *result.stopped_by)
@@ -64,6 +70,32 @@ def learn(limit, updates_per_look, minutes=10):
         print("  This look met the limit. Trained further, it can rise above the limit again.")
     else:
         print("  The time ran out before a look met the limit.")
+
+
+def press_ctrl_c(look):
+    if look.number == 3:
+        signal.raise_signal(signal.SIGINT)
+
+
+def interrupt(updates_per_look):
+    print("\nInterrupt and resume: the same training twice, once without a pause, once stopped by Ctrl-C.")
+    settings = {"seed": 1, "num_envs": TABLES, "steps_per_env": STEPS, "updates_per_look": updates_per_look,
+                "stop": StepLimit(4 * TABLES * STEPS * updates_per_look)}  # four looks after the one at the start
+    whole = Trainer(Reinforce(longest=3), "kuhn", **settings).run()
+    with tempfile.TemporaryDirectory() as folder:
+        stopped = Trainer(Reinforce(longest=3), "kuhn", checkpoint_dir=folder, on_evaluate=press_ctrl_c, **settings)
+        try:
+            stopped.run()
+        except KeyboardInterrupt:
+            resumed = Trainer.resume(folder, Reinforce(longest=3)).run()
+    pause = f" (Ctrl-C at {stopped.looks[-1].steps:,} steps)"
+    for name, result, more in ("no pause:", whole, ""), ("resumed: ", resumed, pause):
+        value = exploitability(TabularPolicy.from_policy(make("kuhn").spec, result.policy)).value
+        print(f"  {name} {result.looks[-1].steps:,} steps, exploitability {value:.6g} chips per game{more}")
+    looks = "equal" if resumed.looks == whole.looks else "NOT equal"  # their times are not compared
+    same = resumed.policy.weights.tobytes() == whole.policy.weights.tobytes()
+    print(f"  All looks are {looks}, times apart. All weights are", "equal, bit for bit." if same else "NOT equal.")
+    print("  This holds on the same machine, with the same NumPy and the same number of threads.")
 
 
 def sample(iterations):
@@ -81,6 +113,7 @@ def main(limit=0.05, updates_per_look=25, iterations=100_000):
           "Exploitability is what an opponent who knows the policy and plays best against it wins per\n"
           "game, in chips, averaged over both seats. Lower is better; 0 is an equilibrium.")
     learn(limit, updates_per_look)
+    interrupt(updates_per_look)
     sample(iterations)
 
 
