@@ -20,8 +20,8 @@ TABLES, STEPS = 256, 16  # a learner learns from 16 steps at each of 256 tables 
 class Reinforce:
     """REINFORCE with an entropy bonus: actions that won become more likely, and none dies out too early.
 
-    Plain REINFORCE, without the bonus, does not solve Kuhn: 2 of 10 runs reached an exploitability of
-    0.05 within 10 minutes, with it 10 of 10. See examples/README.md for what was measured."""
+    Plain REINFORCE, without the bonus, does not solve Kuhn: 0 of 10 runs reached an exploitability of
+    0.05 in 6,000,000 steps, with it 10 of 10. See examples/README.md for what was measured."""
 
     def __init__(self, longest, rate=1.0, entropy=0.1):  # longest: the most decisions in one game
         self.longest, self.rate, self.entropy = longest, rate, entropy
