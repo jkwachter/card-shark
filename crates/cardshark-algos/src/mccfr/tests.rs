@@ -1,7 +1,7 @@
 //! Every random number of one traversal, enumerated against a walk of the whole
-//! tree; medians over 30 seeds; and equal bits for equal seeds. All are essential
-//! (charter 04, task 3). Each finds faults that the others miss: reused numbers
-//! pass the first, a slightly loaded deal passes the second.
+//! tree; the address of every draw; medians over 30 seeds; and equal bits for equal
+//! seeds. All are essential (charter 04, task 3). Each finds faults that the others
+//! miss: the first replaces the real draws, which the second checks.
 
 #[path = "../../tests/common/mod.rs"]
 mod common;
@@ -111,7 +111,8 @@ fn full(
 }
 
 /// Starts from regrets of 0 and from uneven ones, some negative, with averages
-/// that hold something already, on Kuhn with equal and unequal chance weights.
+/// that hold something already, on Kuhn with equal and unequal chance weights and
+/// on Leduc from its first board card on, where decisions have up to three actions.
 #[test]
 #[allow(
     clippy::cast_possible_truncation,
@@ -121,42 +122,43 @@ fn full(
 fn all_random_numbers_together_give_the_full_walk() {
     let weighted = weighted();
     assert!(weighted.weights(0).windows(2).any(|w| w[0] != w[1]));
-    let uneven = [
-        [3.0, 0.0],
-        [-2.0, 1.0],
-        [2.0, 5.0],
-        [-1.0, -3.0],
-        [4.0, -6.0],
-        [0.0, 2.0],
-        [1.0, 7.0],
-    ];
-    for (t, start) in [
-        (tree("kuhn"), None),
-        (tree("kuhn"), Some(uneven)),
-        (weighted, Some(uneven)),
+    let uneven: [f64; 11] = [3.0, 0.0, -2.0, 1.0, 7.0, 2.0, 5.0, -1.0, -3.0, 4.0, -6.0];
+    let leduc = tree("leduc");
+    let board =
+        (1..).find(|&n| leduc.kind(n) == NodeKind::Chance && leduc.kind(n - 1) != NodeKind::Chance);
+    for (t, root, start) in [
+        (tree("kuhn"), 0, &[0.0][..]),
+        (tree("kuhn"), 0, &uneven),
+        (weighted, 0, &uneven),
+        (leduc, board.unwrap(), &uneven),
     ] {
         let mut solver = Solver::new(&t, 0);
         let width = solver.width;
         let (mut policy, mut cuts) = (solver.current.clone(), vec![0, NUMBERS / 2, NUMBERS]);
-        for (index, row) in (0..)
+        for (index, k) in (0..)
+            .zip((0..start.len()).cycle())
             .take(t.info_state_count())
-            .zip(start.unwrap_or([[0.0; 2]; 7]).iter().cycle())
         {
-            let slots = [0, 1]
-                .map(|k| index as usize * solver.width + t.info_state_actions(index)[k].index());
-            let positive = row.map(|r: f64| r.max(0.0));
-            let first = match positive[0] + positive[1] {
-                0.0 => 0.5,
-                sum => positive[0] / sum,
-            };
-            (policy[slots[0]], policy[slots[1]]) = (first, 1.0 - first);
-            cuts.push((first * NUMBERS as f64).ceil() as u64);
-            (solver.regret[slots[0]], solver.regret[slots[1]]) = (row[0], row[1]);
-            let (row, legal) = (
-                width * index as usize..width * (index as usize + 1),
-                t.info_state_actions(index),
+            let legal = t.info_state_actions(index);
+            let regrets = start.iter().cycle().skip(k);
+            let total: f64 = regrets.clone().take(legal.len()).map(|r| r.max(0.0)).sum();
+            let (base, mut end) = (width * index as usize, 0.0);
+            for (a, &regret) in legal.iter().zip(regrets) {
+                let slot = base + a.index();
+                solver.regret[slot] = regret;
+                policy[slot] = if total > 0.0 {
+                    regret.max(0.0) / total
+                } else {
+                    1.0 / legal.len() as f64
+                };
+                end += policy[slot];
+                cuts.push(NUMBERS.min((end * NUMBERS as f64).ceil() as u64));
+            }
+            match_regrets(
+                &solver.regret[base..base + width],
+                &mut solver.current[base..base + width],
+                legal,
             );
-            match_regrets(&solver.regret[row.clone()], &mut solver.current[row], legal);
         }
         cuts.sort_unstable();
         cuts.dedup();
@@ -166,7 +168,7 @@ fn all_random_numbers_together_give_the_full_walk() {
         let current = solver.current.clone();
         for seat in [0, 1].map(Seat::new) {
             let mut want = [vec![0.0; policy.len()], vec![0.0; policy.len()]];
-            full(&t, seat, &policy, 0, 1.0, &mut want);
+            full(&t, seat, &policy, root, 1.0, &mut want);
             let (mut got, mut mass) = ([vec![0.0; policy.len()], vec![0.0; policy.len()]], 0.0);
             let mut script = Script {
                 cuts: cuts.clone(),
@@ -175,7 +177,7 @@ fn all_random_numbers_together_give_the_full_walk() {
                 probability: 1.0,
             };
             loop {
-                solver.walk(0, seat, &mut script);
+                solver.walk(root, seat, &mut script);
                 mass += script.probability;
                 for (k, table) in [&mut solver.regret, &mut solver.sum]
                     .into_iter()
@@ -275,4 +277,49 @@ fn a_seed_fixes_every_bit() {
 #[should_panic(expected = "two seats only, but kuhn has 3")]
 fn three_seats_are_refused() {
     Solver::new(&tree("kuhn3"), 0);
+}
+
+/// Where the text at the top of `mccfr.rs` and the contract of the random
+/// numbers put every draw, written down a second time.
+struct Told(ShuffleKey, ShuffleDraws, u32);
+
+impl Numbers for Told {
+    fn chance(&mut self, weights: &[u32]) -> usize {
+        self.1.choose(weights.iter().copied())
+    }
+
+    fn decision(&mut self, seat: Seat) -> u64 {
+        self.2 += 1;
+        let seat = u32::try_from(seat.index()).unwrap();
+        self.0.agent(seat, self.2 - 1).below(1 << 53)
+    }
+}
+
+/// No two draws share an address, and none is an address of training. So the
+/// numbers are independent, which the enumeration takes for granted. The seed
+/// and the number of the iteration are above 2^32, so that none is cut short.
+#[test]
+fn every_draw_has_the_address_that_the_text_gives_it() {
+    let (seed, first) = (u64::MAX - 7, (1 << 40) + 5);
+    for t in [weighted(), tree("leduc")] {
+        let (mut solver, mut told) = (Solver::new(&t, seed), Solver::new(&t, seed));
+        solver.done = first;
+        for game in first..first + 100 {
+            solver.iterate();
+            for seat in [0, 1] {
+                let root = RootKey::from_seed(seed);
+                let game = GameAddress::new(root, Origin::Solver, 0, game).unwrap();
+                let key = game.shuffle(seat);
+                let mut numbers = Told(key, key.draws(), 0);
+                told.walk(0, Seat::new(seat as usize), &mut numbers);
+            }
+        }
+        assert!(solver.regret == told.regret && solver.sum == told.sum);
+    }
+}
+
+/// Rounding can keep the whole sum below the number.
+#[test]
+fn a_number_above_the_sum_takes_the_last_place_with_a_weight() {
+    assert_eq!(place(0.95, [0.5, 0.4, 0.0].into_iter()), 1);
 }
