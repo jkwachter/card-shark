@@ -36,7 +36,9 @@ def reachable(*given):
 
 def tells_all(found):
     """Whether the tables are there, whose actions give away every hand with the seed, or the seed."""
-    return any(isinstance(thing, Tables) or type(thing) is int and thing == SEED for thing in found)
+    return any(isinstance(thing, Tables) or isinstance(thing, (int, np.integer)) and thing == SEED
+               or isinstance(thing, np.ndarray) and SEED in thing
+               or isinstance(thing, (str, bytes)) and str(SEED) in str(thing) for thing in found)
 
 
 def taken(*given):
@@ -49,12 +51,13 @@ class Recorder(Policy):
     """An agent and its learner in one. It keeps what it is given as bytes."""
 
     def __init__(self):
-        self.acts, self.asked, self.batches = [], [], []
+        self.starts, self.acts, self.asked, self.batches = [], [], [], []
 
     def on_start(self, *given, **named):
-        taken(given, named)
+        self.starts.append(taken(given, named))
 
     def act(self, *given, **named):
+        assert set(vars(self)) == {"starts", "acts", "asked", "batches"}  # nobody put anything into the agent
         self.acts.append(taken(given, named))
         return super().act(*given, **named)
 
@@ -71,7 +74,7 @@ class Recorder(Policy):
     def policy(self):
         return self
 
-    def update(self, _=None):
+    def update(self):
         return {}
 
     state_dict = load_state_dict = update
@@ -86,11 +89,13 @@ def test_nothing_tells_hidden_cards(game, variant):
         assert tells_all(reachable(step)) and tells_all(reachable(env.seed))  # the search is not blind
         collector = Collector(recorder, env, STEPS)
         collector.start(TrainingContext(env.spec, 1, STEPS))
+        assert same.setdefault("on_start", recorder.starts) == recorder.starts
         for call in range(2 * STEPS):
             t = call % STEPS
             if t == 0:
                 collector.update()
                 batch = vars(recorder.batches[-1])
+                assert all(array.base is None for array in batch.values())  # no memory behind them
                 over = batch["terminated"] | batch["truncated"]
                 assert set(batch) == DECISION | AFTERWARDS | {"final_observation_all_seats", "env_id"}
                 assert len(batch["final_observation_all_seats"]) == over.sum() and batch["env_id"] == [0]
