@@ -142,6 +142,22 @@ def test_another_environment_goes_on_with_unfinished_games(seed, first_env):
     assert same(one.reset(), two.reset()) and same(one.reset(seed), two.reset(seed))
 
 
+def test_if_going_on_fails_at_the_end_the_old_games_go_on(monkeypatch):
+    class Full:
+        def observe(self):
+            raise MemoryError
+
+    env = make_vec("leduc", 4, seed=7)
+    env.reset()
+    saved = env._unfinished()
+    keys = env.step([1] * 4).info_state_key
+    now = env._unfinished()
+    monkeypatch.setattr(env, "_start", lambda seed, unfinished: (seed, Full()))
+    with pytest.raises(MemoryError):
+        env._go_on(saved)
+    assert env._unfinished() == now != saved and env._tables.info_state_key() == keys
+
+
 def test_a_seat_also_wins_through_the_steps_of_others():
     env, rng = make_vec("leduc", 64, seed=7), np.random.default_rng(1)
     step, running, others = env.reset(), np.zeros((64, 2), np.int64), 0

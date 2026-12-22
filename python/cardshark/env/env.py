@@ -139,10 +139,12 @@ class VecEnv(_Environment):
         """Put new tables with these games in the place of the old ones, for an environment that was
         set up like the one that gave them. Returns its last step again, without what that step ended.
 
-        If a game cannot be rebuilt, a `ValueError` says so, and nothing has changed.
+        If a game cannot be rebuilt, a `ValueError` says so. After any error, nothing has changed.
         """
-        _, self._tables = self._start(self.seed, unfinished)
-        return self._show(self._moving(self._tables.observe))
+        _, tables = self._start(self.seed, unfinished)
+        columns = self._moving(tables.observe)
+        self._tables = tables
+        return self._show(columns)
 
     def _show(self, columns):
         step, self._waiting = VecStep(**columns), None
