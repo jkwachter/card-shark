@@ -151,7 +151,7 @@ class Trainer:
         it. Deterministic means: all chance comes from generators in `state_dict`, and nothing depends on
         the order of a set. The work since the last look is done again.
 
-        The next look replaces the checkpoint. Copy the folder before you try something.
+        `run` replaces the checkpoint. Copy the folder before you try something.
         """
         folder = Folder(checkpoint_dir)
         run, looks, version, unfinished, saved = folder.read(_parse)
@@ -168,7 +168,8 @@ class Trainer:
             raise ValueError(f"the unfinished games in {folder.shown} cannot be rebuilt: this version of cardshark plays "
                              f"{env.spec.game_id} differently. Use the version that wrote it: cardshark {version}"
                              ) from problem
-        trainer._collector.start(trainer._context, unpack(*saved), looks[-1].updates, now)
+        state = unpack(saved[0], [array.copy(order="K") for array in saved[1]])  # the learner may change them
+        trainer._collector.start(trainer._context, state, looks[-1].updates, now)
         # Only now, because a `policy()` that changes the learner would make this another run.
         if place := difference(saved, pack_state(learner)):
             raise ValueError(f"after load_state_dict, {place} differs from the checkpoint. The learner must take back "
@@ -201,8 +202,8 @@ class Trainer:
         self._ran, self._began = True, time.perf_counter()
         if self._looks:  # resumed
             self._began -= self._looks[-1].seconds
-            if met := self._judge(self._looks):
-                self._save()
+            met = self._judge(self._looks)
+            self._save()  # or a new rule would be forgotten if the run stopped again before the next look
         else:
             self._collector.start(self._context)
             met = self._look({})

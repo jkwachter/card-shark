@@ -247,6 +247,7 @@ def test_a_changed_field_is_refused_or_ends_the_run_otherwise(paused, unsaved, n
         with pytest.raises(ValueError, match=refused) as error:
             Trainer.resume(folder, learner)
         gives_nothing_away(error.value)
+        assert hasattr(learner, "context") == (name == ("state",))  # touched last, not before the games are right
     else:
         assert ends(Trainer.resume(folder, learner), learner) != later(whole, 2)
 
@@ -264,7 +265,8 @@ def test_a_damaged_file_says_so_and_gives_nothing_away(paused, unsaved):
     good, parts = (folder / FILE).read_bytes(), saved(folder)
     np.savez(folder / FILE, **parts | {"text": parts["text"][:-9]})  # whole for the zip format, broken inside
     cut = [(folder / FILE).read_bytes(), good[:-30], good[: len(good) // 2], b"", b"no zip"]
-    flipped = [good[:i] + bytes([good[i] ^ 0x41]) + good[i + 1:] for i in range(0, len(good), 499)]
+    flipped = [good[:i] + bytes([good[i] ^ 0x41]) + good[i + 1:]
+               for i in (*range(0, len(good) - 22, 499), *range(len(good) - 22, len(good)))]  # the last 22 say where all lies
     refused = 0
     unsaved()
     for data in cut + flipped:
@@ -280,6 +282,10 @@ def test_a_damaged_file_says_so_and_gives_nothing_away(paused, unsaved):
         else:  # a byte without a meaning, such as one of the time in the zip format
             assert data in flipped and ends(resumed, learner) == later(whole, 2)
     assert refused >= len(cut) + len(flipped) // 2
+    (folder / FILE).unlink()
+    (folder / FILE).mkdir()  # cannot be read, and says nothing about the content
+    with pytest.raises(OSError):
+        Trainer.resume(folder, Full())
 
 
 def test_a_folder_says_what_it_holds(paused, tmp_path, monkeypatch):
@@ -323,22 +329,23 @@ def test_a_relative_folder_stays_where_it_was(tmp_path, monkeypatch):
 @pytest.mark.parametrize("after", [False, True])
 def test_whatever_happens_while_writing_a_whole_file_is_left(paused, monkeypatch, error, owner, name, after):
     folder, whole = paused
-    real, before = getattr(owner, name), (folder / FILE).read_bytes()
+    real, calls = getattr(owner, name), []
 
-    def fails(*given, **named):
-        if after:
+    def fails(*given, **named):  # at the look; the first save is the one at the start of `run`
+        calls.append(name)
+        if len(calls) == 1 or after:
             real(*given, **named)
-        raise error
+        if len(calls) == 2:
+            raise error
 
     run = Trainer.resume(folder, Full())
     with monkeypatch.context() as patch, pytest.raises(type(error)) as raised:
         patch.setattr(owner, name, fails)
         run.run()
     assert raised.value is error and os.listdir(folder) == [FILE]
-    replaced = name == "replace" and after
-    assert ((folder / FILE).read_bytes() == before) != replaced
-    learner = Full()
-    assert ends(Trainer.resume(folder, learner), learner) == later(whole, 2 + replaced)
+    learner, replaced = Full(), name == "replace" and after
+    resumed = Trainer.resume(folder, learner)
+    assert len(resumed.looks) == 3 + replaced and ends(resumed, learner) == later(whole, 2 + replaced)
 
 
 @pytest.mark.parametrize("times", [3, 99])
@@ -362,6 +369,26 @@ def test_a_file_that_somebody_reads_is_replaced_a_little_later(paused, monkeypat
         with pytest.raises(PermissionError, match="held"):
             run.run()
         assert waits == [0.1] * 10 and (folder / FILE).read_bytes() == before
+
+
+class Tied(Full):
+    """Two entries of its state are one array, and it takes them back without a thought for that."""
+
+    def on_start(self, context):
+        super().on_start(context)
+        self.slots[2] = self.weights
+
+    def update(self):
+        self.slots[2] += 0.01
+        return super().update()
+
+
+def test_an_array_that_stands_twice_comes_back_as_one(tmp_path):
+    whole, learner = Tied(), Tied()
+    end = ends(train(whole, None), whole)
+    train(Tied(), tmp_path / "run", looks=2).run()
+    assert ends(Trainer.resume(tmp_path / "run", learner, stop=StepLimit(STEPS * 4)), learner) == later(end, 2)
+    assert learner.weights is learner.slots[2] and learner.weights is not learner.slots[0]
 
 
 class Tensor:
@@ -394,7 +421,7 @@ def test_what_a_file_holds_comes_back_with_its_type():
     tree = json.loads(json.dumps(pack(state, "s", arrays)))
     back = unpack(tree, arrays)
     assert repr(back) == repr(state) and [type(v) for v in back["a"]["1"]] == [type(v) for v in state["a"]["1"]]
-    assert back["f"].flags.f_contiguous and not np.shares_memory(back["f"], arrays[3]) and back["scalar"].shape == ()
+    assert back["f"].flags.f_contiguous and back["scalar"].shape == ()
     assert difference((tree, arrays), (pack(dict(reversed(back.items())), "s", others), others)) is None
     for path, value in ((("a", 1), (1, 1, 1.0, None, "é")), (("a", 1), (True, 1.0, 1.0, None, "é")), (("zero",), 0.0),
                         (("a", 1), [True, 1, 1.0, None, "é"]), (("f",), big.astype(np.float32)), (("f",), big.reshape(3, 2)),
@@ -437,6 +464,24 @@ def test_another_rule_goes_on_from_the_same_looks(paused):
     run = unpack(json.loads(saved(folder)["text"].tobytes())["run"], [])
     assert [part["first_look"] for part in run["segments"]] == [0, 3, 3, 6]
     assert run["segments"][1]["stopped_by"] == [StepLimit(STEPS).to_dict()]
+
+
+def test_another_rule_is_kept_also_if_the_run_stops_before_the_next_look(once, tmp_path):
+    train(Full(), tmp_path / "run", looks=2).run()
+    stopped, learner = Full(), Full()
+    stopped.update = lambda: (_ for _ in ()).throw(KeyboardInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        Trainer.resume(tmp_path / "run", stopped, stop=StepLimit(STEPS * 4)).run()
+    assert ends(Trainer.resume(tmp_path / "run", learner), learner) == later(once[1], 2)
+
+
+def test_an_unknown_old_rule_does_no_harm_if_another_one_is_given(paused):
+    folder, whole = paused
+    change(folder, lambda content: content["run"]["segments"][0].update(stop={"plateau": {}}))
+    learner = Full()
+    with pytest.raises(ValueError, match='^this version of cardshark knows no stopping rule "plateau"$'):
+        Trainer.resume(folder, learner)
+    assert ends(Trainer.resume(folder, learner, stop=StepLimit(STEPS * 4)), learner) == later(whole, 2)
 
 
 def test_a_run_that_goes_on_with_something_else_says_so(paused):

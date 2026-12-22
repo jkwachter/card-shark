@@ -32,8 +32,8 @@ class Learner(Protocol):
 
         A dict with str or int keys. Its values are NumPy arrays and scalars of numbers or bools, int,
         float, bool, str, None, and lists, tuples and dicts of these. Put your random generator in it:
-        `rng.bit_generator.state`. If two entries are one array, they come back as two: make them one
-        again in `load_state_dict`. It is asked for only with a `checkpoint_dir`.
+        `rng.bit_generator.state`. An array that stands twice comes back as one. Two views or
+        copies of one memory come back as two: join them again in `load_state_dict`. It is asked for only with a `checkpoint_dir`.
         """
 
     def load_state_dict(self, state):

@@ -5,6 +5,7 @@ With the seed in it, it gives away every hand of the run. For training only.
 
 import contextlib
 import hashlib
+import io
 import json
 import os
 import platform
@@ -28,8 +29,10 @@ def pack(value, place, arrays):
     if value is None or kind in (bool, int, float, str):
         return value
     if (kind is np.ndarray or isinstance(value, np.generic)) and value.dtype.kind in "biufc":
-        arrays.append(np.asarray(value))
-        return ["array" if kind is np.ndarray else "scalar", len(arrays) - 1]
+        number = next((i for i, array in enumerate(arrays) if array is value), len(arrays))
+        if number == len(arrays):  # an array that stands twice is stored once, and comes back as one
+            arrays.append(np.asarray(value))
+        return ["array" if kind is np.ndarray else "scalar", number]
     if kind is dict:
         for key in value:
             if type(key) not in (str, int):
@@ -43,12 +46,12 @@ def pack(value, place, arrays):
 
 
 def unpack(tree, arrays):
-    """What was packed. Its arrays are new ones, so whoever gets it may change them."""
+    """What was packed. It holds `arrays` themselves: hand over copies if somebody may change them."""
     if not isinstance(tree, list):
         return tree
     kind, content = tree
     if kind == "array":
-        return arrays[content].copy(order="K")
+        return arrays[content]
     if kind == "scalar":
         return arrays[content][()]
     if kind == "dict":
@@ -147,15 +150,17 @@ class Folder:
     def read(self, parse):
         """What `parse` makes of the content and the arrays. If it fails, the file is damaged."""
         try:
-            with open(self.path / FILE, "rb") as file, np.load(file, allow_pickle=False) as parts:
+            data = (self.path / FILE).read_bytes()  # an error in here is one of the disk, not of the content
+        except (FileNotFoundError, NotADirectoryError):
+            raise ValueError(f"{self.shown} holds no checkpoint. It must be a folder that a Trainer was given as "
+                             "checkpoint_dir") from None
+        try:
+            with np.load(io.BytesIO(data), allow_pickle=False) as parts:
                 arrays = {name: parts[name] for name in parts.files}
             content = json.loads(arrays.pop("text").tobytes())
             number, version = content["format"], content["cardshark"]  # every later format keeps these two here
             found = parse(content, [arrays[str(i)] for i in range(len(arrays))]) if number == FORMAT else None
-        except (FileNotFoundError, NotADirectoryError):
-            problem = (f"{self.shown} holds no checkpoint. It must be a folder that a Trainer was given as "
-                       "checkpoint_dir")
-        except (OSError, MemoryError):
+        except MemoryError:
             raise
         except Exception:  # whatever a damaged file leads to
             problem = (f"the checkpoint in {self.shown} is damaged, so the run cannot go on from it. Start a new run "
