@@ -126,7 +126,7 @@ PLANNED = "is planned but not available yet. Use ExploitabilityAtMost, StepLimit
 
 @pytest.mark.parametrize("make_rule, text", [
     *[(lambda value=value: ExploitabilityAtMost(value), f"limit is {value!r}, {LIMIT}")
-      for value in (-1, 0, True, "0.05", float("nan"), float("inf"))],
+      for value in (-1, 0, True, "0.05", float("nan"), float("inf"), 10**400)],
     *[(lambda value=value: StepLimit(value), f"steps is {value!r}, {AT_LEAST}") for value in (0, True, 1e6)],
     (lambda: TimeLimit(), TIME_ABOVE_0), (lambda: TimeLimit(minutes=0), TIME_ABOVE_0),
     (lambda: TimeLimit(minutes=5, seconds=-1), "seconds is -1, but must be a number of at least 0"),

@@ -5,14 +5,12 @@ random number, so a resumed run is judged like one that never stopped. The Train
 `check`, `limits`, `needs` and `met` of a rule, and `rule_from_dict`; they are not for users.
 """
 
-import sys
+import math
 from dataclasses import dataclass
 from numbers import Real
 
 from cardshark.env.whole import whole
 from cardshark.solver import _tree, _two_zero_sum, _unfit
-
-LARGEST = sys.float_info.max
 
 
 class StoppingRule:
@@ -134,7 +132,7 @@ class TimeLimit(StoppingRule):
             if number is None or number < 0:
                 raise ValueError(f"{name} is {value!r}, but must be a number of at least 0")
             total += number * worth
-        if not 0 < total <= LARGEST:
+        if not 0 < total < math.inf:
             raise ValueError("TimeLimit needs a time above 0, such as TimeLimit(minutes=10)")
         object.__setattr__(self, "seconds", total)
 
@@ -243,6 +241,10 @@ def _planned(name):
 
 def _number(value) -> float | None:
     """A finite real number of Python or NumPy as a `float`. None for all else, also for True."""
-    if isinstance(value, bool) or not isinstance(value, Real) or not -LARGEST <= value <= LARGEST:
+    if isinstance(value, bool) or not isinstance(value, Real):
         return None
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # a whole number above 1e308
+        return None
+    return number if math.isfinite(number) else None
