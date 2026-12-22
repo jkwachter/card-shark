@@ -22,7 +22,7 @@ Run all commands in the top folder of the repository.
 python ci/check.py
 ```
 
-This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places, which every review needs. With `--both`, your computer runs in debug only the tests of the binding, because the container has run them all; the release tests run in both places.
+This runs every check in the official container and stops at the first failure, with its cause: which crate may depend on what, Rust files that belong to no program, format, lint, the tests in the debug and the release build, and the Python tests. Cargo's warnings count as errors. `--native` runs the same checks on your computer, and `--both` runs them in both places at once, which every review needs; each result is printed when both are done (`--one-after-other` keeps the old order). With `--both`, your computer runs in debug only the tests of the binding, because the container has run them all; the release tests run in both places.
 
 `PASSED` means no more than this list says. These things stay green:
 
@@ -60,10 +60,16 @@ python ci/python_tests.py -k version
 
 This builds the install file, installs it into the environment of Python 3.11 (`--all-pythons`: also 3.15) and runs the tests there, never against the source folder. A warning counts as an error. On Windows the environments lie in `target/python`. Python 3.15, when it is asked for, is downloaded once to `C:\ProgramData\cardshark\python`; nothing is installed into your own Python.
 
-Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the check does not run them. Run them after the check, when the engine is built, or the build itself may hit the limit:
+Tests of what happens when memory runs out go to `python/limits`. They need a container with a limit, so the regular check does not run them; `python ci/check.py --close --both` does, after the rest of its container half. To run them alone, after the check, when the engine is built, or the build itself may hit the limit:
 
 ```
 python ci/container.py --memory 1g python ci/python_tests.py --all-pythons python/limits
+```
+
+**A test may not take long.** The tests of `cardshark-algos` may run 2 s in release and 6 s in debug together, compiling not counted, and one Python test 2 s; the check is red above that and names them. A longer test is marked for the close: `#[ignore = "why"]` in Rust, a file in `python/close` in Python. This runs them, in release, and a review of such a branch quotes its last lines:
+
+```
+python ci/check.py --close --both
 ```
 
 Debug tests are lightly optimized, because without that they take most of the check. Overflow checks and debug assertions stay on, and the check is red without them.
@@ -78,7 +84,15 @@ This makes one file for Linux in the container and one for Windows, and puts bot
 
 It installs the file into empty environments, without network, with only NumPy beside it: in all five Pythons in the container, in 3.11 and 3.15 on Windows. `import cardshark` there must take at most a second, use no network, start no program and not ask for an ML library. Python reports these things about itself; what the engine in Rust does, it cannot see. Then all Python tests run.
 
-The file holds the Python package, the engine, and the licence texts of every crate in it and of Rust's library. A crate without MIT or Apache-2.0 is refused, and so is a file that names a folder of your computer.
+The file holds the Python package, the engine, `NOTICE` with the code we adapted from others, and the licence texts of every crate in it and of Rust's library. A crate whose licence leaves anything but MIT, Apache-2.0, BSD, ISC, Zlib or Unicode is refused (P29), and so is a Python dependency not listed in `RUNTIME` of `ci/wheel_check.py`, and a file that names a folder of your computer.
+
+## Comparing with OpenSpiel
+
+```
+python ci/openspiel.py <script.py>
+```
+
+This runs a script beside OpenSpiel 2.0.2, in an image of its own (`cardshark-openspiel:<hash>`), without a network, with this checkout at `/cardshark`, where the script writes its results. The first run downloads each file of `ci/openspiel.txt` without its dependencies, checks its hash and builds the image from those files. OpenSpiel serves only to compare (P28): the check never runs this, cardshark never imports it, and nothing of it ships. `ci/test_openspiel.py` keeps it so.
 
 ## How fast is it?
 

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,7 +21,24 @@ from python_tests import PACKAGES, PYTHONS, ROOT, TARGET, Stop, environment, run
 from wheel_check import check_content, probe  # noqa: E402
 
 LINUX = ["3.11", "3.12", "3.13", "3.14", "3.15.3"]
+PERMITTED = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "Unicode-DFS-2016"}  # P29, charter 03
 CARGO = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+
+
+def permitted(expression: str) -> bool:
+    """Whether an SPDX expression such as "(MIT OR Apache-2.0) AND Unicode-3.0" leaves only licences of the list.
+    ValueError if it is no expression, such as "MIT or Apache-2.0"."""
+    words = re.findall(r"[()]|[^\s()]+", re.sub(r" WITH [\w.-]+", "", expression))
+    known = {"AND": "&", "OR": "|", "(": "(", ")": ")"}  # & and | bind as AND and OR do in SPDX
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)  # "True (True)": 'bool' object is not callable
+            found = eval(" ".join(known.get(word) or str(word.removesuffix("+") in PERMITTED) for word in words), {"__builtins__": {}}) if words else False
+    except (SyntaxError, TypeError):
+        found = None
+    if not isinstance(found, bool):  # "MIT OR ()"
+        raise ValueError(expression)
+    return found
 
 
 def shipped() -> dict[str, Path]:
@@ -29,8 +47,12 @@ def shipped() -> dict[str, Path]:
     found = {}
     for name, version, licence in re.findall(r"^(\S+) v(\S+)(?: \(.*\))?\|(.*)$", tree, re.M):
         if not name.startswith("cardshark-"):
-            if not {"MIT", "Apache-2.0"} & set(licence.split(" OR ")):
-                raise Stop(f"{name} has the licence {licence}. It must offer MIT or Apache-2.0 (DC-10)")
+            try:
+                allowed = permitted(licence)
+            except ValueError:
+                raise Stop(f"{name} has the licence {licence!r}, which is no SPDX expression that ci/wheel.py can read. Ask before allowing it (P29)") from None
+            if not allowed:
+                raise Stop(f"{name} has the licence {licence}. Only these are allowed without asking the user (P29): {', '.join(sorted(PERMITTED))}")
             found[f"{name}-{version}"], = CARGO.glob(f"registry/src/*/{name}-{version}")
     return found
 

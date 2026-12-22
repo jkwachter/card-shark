@@ -1,0 +1,15 @@
+[package]
+name = "cardshark-algos"
+description = "Solvers, best response and exploitability on the flat tree of a game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+cardshark-core = { path = "../cardshark-core" }
+
+[dev-dependencies]
+cardshark-games = { path = "../cardshark-games" }
+serde_json = "1"

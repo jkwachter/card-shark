@@ -1,0 +1,11 @@
+# OpenSpiel and what it needs, only for the comparison of charter 03, task 9a (P28):
+# never shipped, never imported by cardshark, never part of the check. Each file was
+# downloaded alone (pip download --no-deps), its licence read and its hash recorded
+# before anything was installed. pip refuses a file whose hash differs.
+open_spiel==2.0.2 --hash=sha256:21f2d582e423ee2f5c8eb2119f84f8a236c04e243dce5a31be56e2a36634c92a
+numpy==1.26.4 --hash=sha256:666dbfb6ec68962c033a450943ded891bed2d54e6755e35e5835d63f4f6931d5
+scipy==1.17.1 --hash=sha256:43af8d1f3bea642559019edfe64e9b11192a8978efbd1539d7bc2aaa23d92de4
+absl-py==2.5.1 --hash=sha256:721200f2f0e9960f2ca9dc3a2a706b201f5f75d812c158f059cbbe29eeafbdb8
+attrs==26.1.0 --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+ml-collections==1.1.0 --hash=sha256:23b6fa4772aac1ae745a96044b925a5746145a70734f087eaca6626e92c05cbc
+pyyaml==6.0.5 --hash=sha256:de71486f7196b2a0300b1df9688baefd98f4795ef18d9b67d0b284a62bec6fae

@@ -8,4 +8,4 @@ pub mod decks;
 mod registry;
 pub mod small_poker;
 
-pub use registry::{find, registry, visit_game, RegisteredGame, UnknownGame};
+pub use registry::{find, registry, tree, visit_game, RegisteredGame, UnknownGame};
