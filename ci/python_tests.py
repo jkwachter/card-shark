@@ -22,6 +22,7 @@ PYTHONS = ["3.11", "3.15.3"]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
 PACKAGES = ROOT / "ci/python.txt"
 CHECK_SECONDS = 2.0  # for one Python test in the check (charter 03); longer ones go to python/close
+BUSY = "If other programs kept the computer busy, this is undecided: run the check once more while nothing else builds. That result counts; report both."
 # Outside of every checkout, because it is 64 MB. Only uv and this file look there.
 KEPT = Path(os.environ.get("ProgramData", "C:/ProgramData")) / "cardshark/python"
 
@@ -127,7 +128,7 @@ def test(pythons: dict[str, Path], wheel: Path, uv: str, words: list[str], limit
             why = "there is no test" if done.returncode == 5 else "every test was skipped" if " skipped" in last and not done.returncode else ", ".join(dict.fromkeys(bad)) or f"pytest ended without a result, code {done.returncode}"
             raise Stop(f"in Python {python}: {why}")
         if limit and (slow := too_slow(done.stdout, limit)):
-            raise Stop(f"in Python {python}, longer than {limit:.0f} s, which the check allows: {', '.join(slow)}. Move them to python/close")
+            raise Stop(f"in Python {python}, longer than {limit:.0f} s, which the check allows: {', '.join(slow)}. Move them to python/close. {BUSY}")
         count = {word: sum(map(int, re.findall(rf"(\d+) {word}", last))) for word in ("passed", "skipped")}
         print(f"Python {python}: {count['passed']} passed, {count['skipped']} skipped")
 

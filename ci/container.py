@@ -71,9 +71,13 @@ def run(command: list[str], memory: list[str]) -> int:
         print(f"Docker cannot mount a folder with a comma in its name: {ROOT}", file=sys.stderr)
         return 1
     image = image_tag()
-    if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
+    found = subprocess.run(["docker", "image", "inspect", image], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if found.returncode != 0:
         if subprocess.run(["docker", "version"], capture_output=True).returncode != 0:
             print("Docker is not running. Start Docker Desktop and try again.", file=sys.stderr)
+            return 1
+        if "no such image" not in found.stderr.lower():  # a busy Docker fails too; a build would then take minutes for nothing
+            print(f"Docker cannot say whether the image {image} exists: {found.stderr.strip()}", file=sys.stderr)
             return 1
         build = ["docker", "build", "--tag", image, "--file", str(ROOT / "ci/Dockerfile"), str(ROOT)]
         if subprocess.run(build).returncode != 0:
