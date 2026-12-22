@@ -54,20 +54,21 @@ You need what [BUILDING.md](../BUILDING.md#what-you-need) lists under "What you 
 
 ## What solve.py shows
 
-All figures are in chips per game. Exploitability is the mean of what the two seats gain with their best responses, as in OpenSpiel; it is 0 at an equilibrium.
+All figures are in chips per game. The first player is seat 0. Exploitability is what an opponent who knows the policy and answers it as well as possible wins per game, averaged over both seats: the mean of what the two seats gain with their best responses, as in OpenSpiel. It is 0 at an equilibrium.
 
 - **The source of OpenSpiel's figures:** its release, `open_spiel 2.0.2`, and the sha256 of the file, `e5ef45d7d745cef95d42e7af27f68c88c0908c1e3af97ec61e28df4997f2dbde`. If the file is missing, the script says so and goes on without OpenSpiel's figures.
 - **Kuhn poker with the three solvers,** CFR+, DCFR and PCFR+, at 30,000 iterations each:
-  - the first player's value, within 1e-6 of −1/18, the value of every equilibrium (Kuhn, 1950). PCFR+ comes within about 1e-12;
-  - the exploitability of each solution.
-- **PCFR+'s policy in words:** one line for each situation, with its probabilities. In every equilibrium (Kuhn, 1950), the first player bets with the J at some rate α from 0 to 1/3, bets with the K at 3α, and calls with the Q at α + 1/3.
+  - seat 0's value, within 1e-6 of −1/18, the value of every equilibrium (Kuhn, 1950). PCFR+ comes within about 1e-12;
+  - the exploitability of each solution. Only PCFR+ reaches an exploitability below 1e-6 in 30,000 iterations. CFR+ and DCFR stay near 1e-5, though their values are already within 1e-6 of −1/18.
+- **PCFR+'s policy in words:** one line for each situation, with its probabilities. In every equilibrium (Kuhn, 1950), seat 0 bets with the J at some rate α from 0 to 1/3, bets with the K at 3α, and calls with the Q at α + 1/3.
 - **Uniform random play,** where every seat chooses evenly among its legal moves:
-  - Kuhn: seat 0 gains 0.375000, seat 1 gains 0.541667, so the exploitability is 0.458333333333333 = 11/24. OpenSpiel: 0.458333333333;
-  - Leduc: 2.373611111111111. OpenSpiel: 2.37361111111.
+  - Kuhn: seat 0 gains 0.375000, seat 1 gains 0.541667, so the exploitability is 0.458333333333 = 11/24. OpenSpiel: 0.458333333333;
+  - Leduc: 2.37361111111. OpenSpiel: 2.37361111111;
+  - ours are shown to the 12 digits that OpenSpiel's file keeps.
 - **Leduc poker:** CFR+ runs until the exploitability is at most 0.001, which takes about 500 iterations. Its time is marked as rough, because it is one run on one computer.
 - **Kuhn poker with three players and four cards:**
   - uniform play has NashConv 2.0625 = 33/16. NashConv is the sum of what each seat gains with its best response;
-  - the equilibrium that Szafron, Gibson and Sturtevant published in 2013 has NashConv 0: no seat gains by deviating;
-  - its values match the published payoffs −7/240, −1/48 and 1/20.
+  - the equilibrium that Szafron, Gibson and Sturtevant published in 2013 has NashConv 0, within 1e-12, the rounding of floating point: no seat gains by deviating;
+  - its values for seats 0, 1 and 2 match the published payoffs −7/240, −1/48 and 1/20 within 5e-7.
 
 To start again, delete the folder `demo-env`.

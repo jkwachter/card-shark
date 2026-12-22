@@ -30,27 +30,28 @@ LETTERS = {"check": "K", "bet": "B", "fold": "F", "call": "C"}  # as Szafron et 
 def read(path, what):
     """The file's bytes, or None with a plain sentence when it is not there."""
     if not path.is_file():
-        print(f"  {what} is not shown: the file {path.relative_to(TOP).as_posix()} is missing. It is part of "
-              "the repository, so run this script in a complete copy of it.")
+        print(f"  {what} is not shown, because this file is missing:\n  {path.relative_to(TOP).as_posix()}\n"
+              "  It is part of the repository: run this script in a complete copy of it.")
         return None
     return path.read_bytes()
 
 
 def kuhn(iterations):
-    print(f"\nKuhn poker, two players. Each solver runs {iterations:,} iterations:")
-    print("  solver   first player's value   distance from -1/18   exploitability")
+    print("\nExploitability: what an opponent who knows the policy and answers it as well\n"
+          "as possible wins per game, averaged over both seats; 0 at an equilibrium.")
+    print(f"\nKuhn poker, two players; the first player is seat 0. {iterations:,} iterations:")
+    print("  solver  value of seat 0     distance from -1/18  exploitability")
     for algorithm in ("cfr+", "dcfr", "pcfr+"):
         solution = solve("kuhn", algorithm, iterations=iterations)
         value = solution.values[0].value
-        print(f"  {algorithm:<8} {value:.15f}   {abs(value + 1 / 18):.1e}               "
-              f"{solution.exploitability.value:.1e}")
-    print("  Every equilibrium of Kuhn poker is worth -1/18 to the first player. PCFR+'s policy, each row "
-          "in words:")
+        print(f"  {algorithm:<6}  {value:.15f}  {abs(value + 1 / 18):<19.1e}  {solution.exploitability.value:.1e}")
+    print("  Every equilibrium of Kuhn poker is worth -1/18 to seat 0. PCFR+'s policy:")
     policy, names = solution.average_policy, solution.average_policy.spec.action_spec.names
+    width = max(len(str(policy.situation(i))) for i in range(len(policy)))
     for i in range(len(policy)):
         chosen = ", ".join(f"{names[a]} {policy.probs[i, a]:.3f}" for a in np.flatnonzero(policy.legal[i]))
-        print(f"    {policy.situation(i)}: {chosen}")
-    print("  With J the first player bets with some probability from 0 to 1/3; equilibria differ in it.")
+        print(f"    {str(policy.situation(i)):<{width}} -> {chosen}")
+    print("  With J, seat 0 bets at some rate from 0 to 1/3; equilibria differ in it.")
 
 
 def uniform(reference):
@@ -60,9 +61,9 @@ def uniform(reference):
         gains = [best_response(policy, seat).gain.value for seat in (0, 1)]
         theirs = "" if reference is None else (f"; OpenSpiel: "
                                                f"{reference['games'][game]['policies']['uniform']['exploitability']}")
-        print(f"  {game}: seat 0 gains {gains[0]:.6f}, seat 1 gains {gains[1]:.6f}; exploitability, their mean: "
-              f"{exploitability(policy).value:.15f}{theirs}")
-    print("  In Kuhn it is 11/24 = 0.458333333333333.")
+        print(f"  {game}: seat 0 gains {gains[0]:.6f}, seat 1 gains {gains[1]:.6f}")
+        print(f"    exploitability, their mean: {exploitability(policy).value:.12g}{theirs}")
+    print("  In Kuhn it is 11/24. Ours are shown to the 12 digits that OpenSpiel's file keeps.")
 
 
 def leduc(target):
@@ -70,15 +71,15 @@ def leduc(target):
     start = time.perf_counter()
     solution = solve("leduc", "cfr+", iterations=100_000, target=target)
     seconds = time.perf_counter() - start
-    print(f"  after {solution.iterations:,} iterations: exploitability {solution.exploitability.value:.6f}, the first "
-          f"player's value {solution.values[0].value:.6f}")
+    print(f"  after {solution.iterations:,} iterations: exploitability {solution.exploitability.value:.6f}, "
+          f"seat 0's value {solution.values[0].value:.6f}")
     print(f"  {seconds:.2f} s (rough, one {platform.system()} computer, not a measurement)")
 
 
 def three_players(published):
     print("\nKuhn poker with three players and four cards (Szafron et al. 2013):")
     policy = TabularPolicy.uniform("kuhn", THREE)
-    print(f"  uniform random play: NashConv {nash_conv(policy).value:.15f} (33/16 = 2.0625)")
+    print(f"  uniform random play: NashConv {nash_conv(policy).value:.12g} (33/16)")
     if published is None:
         return
     line = json.loads(published.decode("utf-8").splitlines()[0])  # the line of the equilibrium
@@ -92,17 +93,18 @@ def three_players(published):
                      for name in policy.spec.action_spec.names]
     published = TabularPolicy.from_mapping(policy.spec, rows)
     values = [f"{best_response(published, seat).policy_value.value:.6f}" for seat in range(3)]
-    print(f"  the published equilibrium: NashConv {nash_conv(published).value:.15f}, so no seat gains by "
-          f"deviating; values {', '.join(values)} (published: {', '.join(line['payoffs'])})")
+    print(f"  the published equilibrium: NashConv {nash_conv(published).value:.1e}, which is 0 within\n"
+          "  1e-12, the rounding of floating point: no seat gains by deviating.")
+    print(f"  values for seats 0, 1, 2: {', '.join(values)}\n  published: {', '.join(line['payoffs'])}")
 
 
 def main(iterations=30_000, target=1e-3):
-    print(f"cardshark {cardshark.__version__}: how good is a policy?")
+    print(f"cardshark {cardshark.__version__}: how good is a policy? All figures in chips per game.")
     found = read(OPENSPIEL, "OpenSpiel's figure")
     reference = None if found is None else json.loads(found)
     if reference is not None:
-        print(f"OpenSpiel's figures: {reference['source']['release']}, from "
-              f"{OPENSPIEL.relative_to(TOP).as_posix()}, sha256 {hashlib.sha256(found).hexdigest()}")
+        print(f"OpenSpiel's figures: {reference['source']['release']}, from\n"
+              f"  {OPENSPIEL.relative_to(TOP).as_posix()}\n  sha256 {hashlib.sha256(found).hexdigest()}")
     kuhn(iterations)
     uniform(reference)
     leduc(target)
