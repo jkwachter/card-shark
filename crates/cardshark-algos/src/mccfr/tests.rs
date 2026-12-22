@@ -300,7 +300,7 @@ impl Numbers for Told {
 /// and the number of the iteration are above 2^32, so that none is cut short.
 #[test]
 fn every_draw_has_the_address_that_the_text_gives_it() {
-    let (seed, first) = (u64::MAX - 7, (1 << 40) + 5);
+    let (seed, first) = (0x9E37_79B9_7F4A_7C15, (1 << 40) + 5);
     for t in [weighted(), tree("leduc")] {
         let (mut solver, mut told) = (Solver::new(&t, seed), Solver::new(&t, seed));
         solver.done = first;

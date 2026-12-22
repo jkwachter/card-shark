@@ -121,6 +121,30 @@ def test_hs_dcfr_runs_every_iteration_of_its_schedule():
     assert solution.exploitability.value == pytest.approx(4.352889157735e-5, abs=1e-9)  # as in tests/solvers.rs
 
 
+@pytest.mark.parametrize("game, digest", [("kuhn", 12_356_695_907_009_974_063), ("leduc", 18_193_533_611_333_677_896)])
+def test_a_seed_gives_es_mccfr_the_bits_that_rust_pins(game, digest):
+    solution, found = solve(game, "es-mccfr", iterations=1000, seed=7), 0xCBF2_9CE4_8422_2325
+    for byte in solution.average_policy.probs.astype("<f8").tobytes():  # FNV-1a, as in crates/.../mccfr/tests.rs
+        found = (found ^ byte) * 0x0100_0000_01B3 % 2**64
+    assert found == digest and (solution.seed, solution.average_policy.seed, solution.iterations) == (7, 7, 1000)
+
+
+def test_without_a_seed_es_mccfr_says_which_one_the_system_chose():
+    first, second = (solve("kuhn", "es-mccfr", iterations=100) for _ in range(2))
+    assert first.seed != second.seed and max(first.seed, second.seed) < 2**64
+    again = solve("kuhn", "es-mccfr", iterations=100, seed=first.seed)
+    assert np.array_equal(again.average_policy.probs, first.average_policy.probs)
+    top, cut = (solve("kuhn", "es-mccfr", iterations=100, seed=seed) for seed in (2**64 - 7, 2**32 - 7))
+    assert not np.array_equal(top.average_policy.probs, cut.average_policy.probs)  # no high bit of a seed is lost
+
+
+def test_es_mccfr_checks_its_target_after_every_10_000th_iteration_and_the_last():
+    reached = solve("kuhn", "es-mccfr", iterations=100_000, seed=7, target=0.05)
+    assert reached.iterations == 10_000 and reached.exploitability.value <= 0.05
+    missed, plain = (solve("kuhn", "es-mccfr", iterations=15_000, seed=7, target=target) for target in (1e-9, None))
+    assert missed.iterations == 15_000 and np.array_equal(missed.average_policy.probs, plain.average_policy.probs)
+
+
 def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
     counted, stop = [0], threading.Event()
 
@@ -148,7 +172,8 @@ def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
 # Every call that lets go of the GIL, as the comments at py.detach in crates/cardshark-py name it. A new
 # one gets a row here.
 LETS_GO = {
-    "solve": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "cfr+", 20, None),
+    "solve": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "cfr+", 20, None, None),
+    "solve, sampled": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "es-mccfr", 1000, None, 7),
     "evaluate": lambda: cardshark._native.evaluate(UNIFORM_LEDUC._tree.handle, PROBS, "nash_conv", 0),
     "tree": lambda: cardshark._native.tree("leduc", {}, "leduc"),
     "situations": lambda: cardshark._native.situations("leduc", {}),
@@ -196,9 +221,11 @@ UNIFORM_LEDUC = TabularPolicy.uniform("leduc")
 KEYS, PROBS = UNIFORM_LEDUC.keys, UNIFORM_LEDUC.probs
 REFUSED = [
     (lambda: solve("kuhn", "cfr", iterations=1), 'algorithm is "cfr", but must be one of "cfr+", "dcfr", '
-     '"pcfr+", "hs-dcfr-30"'),
-    (lambda: solve("kuhn", "es-mccfr", iterations=1), 'algorithm is "es-mccfr", which is planned '
-     'but not available yet. Use "cfr+", "dcfr", "pcfr+" or "hs-dcfr-30"'),
+     '"pcfr+", "hs-dcfr-30", "es-mccfr"'),
+    (lambda: solve("kuhn", "es-mccfr", iterations=1, target=1, variant=THREE), "es-mccfr runs with two seats "
+     'only, but kuhn with {"players": 3, "ranks": 4} has 3. Use "cfr+", "dcfr", "pcfr+" or "hs-dcfr-30"'),
+    (lambda: solve("kuhn", "es-mccfr", iterations=1, seed=2**64), "seed is 18446744073709551616, but must be a "
+     "whole number from 0 to 18446744073709551615"),
     (lambda: solve("kuhn", "hs-dcfr-30", iterations=9, target=0.001), "target is 0.001, but hs-dcfr-30 "
      "fixes its schedule by iterations and must run all of them. Leave target out"),
     (lambda: solve("kuhn", "cfr+", iterations=0), "iterations is 0, but must be a whole number of at "

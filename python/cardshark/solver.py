@@ -1,5 +1,6 @@
 """Exact solving of small games: tabular solvers, best response, NashConv and exploitability."""
 
+import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
@@ -11,7 +12,7 @@ from cardshark import _native
 from cardshark.env.spec import GameSpec, read
 from cardshark.env.whole import checked, whole
 
-RUNNING, KNOWN = _native.algorithms()
+ALGORITHMS = _native.algorithms()
 
 
 @dataclass(frozen=True)
@@ -70,7 +71,7 @@ class Solution:
     average_policy  The average strategy over all iterations, which is what approaches an equilibrium.
     algorithm       The algorithm as given.
     iterations      How many iterations ran; fewer than asked if `target` was reached.
-    seed            The seed in use; None for algorithms without random numbers.
+    seed            The seed in use, also if the system chose it; None for algorithms without random numbers.
     values          What each seat wins on average when every seat follows `average_policy`.
     nash_conv       NashConv of `average_policy`.
     exploitability  Exploitability of `average_policy`; None unless the game is two-player zero-sum.
@@ -204,26 +205,35 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
     """Compute an approximate equilibrium of a game such as "leduc" with a tabular solver, and return
     its average policy.
 
-    The algorithm has no default, so the same call gives the same policy in every later version. The
-    average policy, not the last iterate, is what converges. With three seats the solver runs, but
-    nothing guarantees that it approaches an equilibrium: read `nash_conv` of the result. Other
-    Python threads run during a solve; Ctrl-C stops it within about 0.1 s and keeps nothing.
+    The algorithm has no default, so the same call gives the same policy in every later version; for
+    "es-mccfr" that takes a `seed`. The average policy, not the last iterate, is what converges. With
+    three seats the solver runs, but nothing guarantees that it approaches an equilibrium: read
+    `nash_conv` of the result. Other Python threads run during a solve; Ctrl-C stops it within about
+    0.1 s and keeps nothing.
 
-    algorithm   "cfr+", "dcfr", "pcfr+" or "hs-dcfr-30". Each name fixes the method and its parameters
-                for good. "hs-dcfr-30" (Zhang, McAleer and Sandholm, arXiv:2404.09097v2) spreads its
+    algorithm   "cfr+", "dcfr", "pcfr+", "hs-dcfr-30" or "es-mccfr". Each name fixes the method and its
+                parameters for good.
+                "hs-dcfr-30" (Zhang, McAleer and Sandholm, arXiv:2404.09097v2) spreads its
                 schedule over `iterations`, so it takes no `target`. Its average weights iteration t by
                 t^gamma, which reproduces the paper's figures, not by the step-by-step discount that
                 the paper prints (Eq. 3). The paper's proof of convergence covers only the latter.
+                "es-mccfr" samples cards and the other seat's actions instead of walking the whole game:
+                cheaper, less exact iterations. Two seats only.
     iterations  How many iterations at most, at least 1.
     variant     As in `make`.
     target      None, or stop at the first check whose exploitability is at most `target`, in chips
-                per game. Checked after every 100th iteration and after the last. Checking draws no
-                random numbers and changes no iterate. Two-player zero-sum games only. See
-                `exploitability`.
-    seed        Only for algorithms that draw random numbers; none of those runs yet.
+                per game. Checked after every 100th iteration, for "es-mccfr" after every 10,000th, and
+                after the last. Checking draws no random numbers and changes no iterate. Two-player
+                zero-sum games only. See `exploitability`.
+    seed        Only for "es-mccfr". The same seed, `iterations` and `target` give the same policy bit
+                for bit, on Windows and Linux. Without a seed the system chooses, and `Solution.seed`
+                says what it chose.
     """
     spec = _spec(game_id, variant)
     tree, algorithm, iterations = _tree(spec), _algorithm(algorithm), _iterations(iterations)
+    if algorithm == "es-mccfr" and spec.num_seats != 2:
+        others = _or(f'"{name}"' for name in ALGORITHMS if name != algorithm)
+        raise ValueError(f"es-mccfr runs with two seats only, but {tree.name} has {spec.num_seats}. Use {others}")
     if target is not None:
         if isinstance(target, bool) or not isinstance(target, Real) or not target > 0:
             raise ValueError(f"target is {target!r}, but must be a number above 0, in chips per game")
@@ -237,13 +247,16 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
         target = float(target)
     if seed is not None:
         seed = checked("seed", seed, 0, 2**64 - 1)
-        raise ValueError(f"seed is {seed}, but {algorithm} uses no random numbers, so it would change "
-                         "nothing. Leave seed out")
-    probs, done = _native.solve(tree.handle, algorithm, iterations, target)
+        if algorithm != "es-mccfr":
+            raise ValueError(f"seed is {seed}, but {algorithm} uses no random numbers, so it would change "
+                             "nothing. Leave seed out")
+    elif algorithm == "es-mccfr":
+        seed = secrets.randbits(64)
+    probs, done = _native.solve(tree.handle, algorithm, iterations, target, seed)
     probs = np.frombuffer(probs, np.float64).reshape(tree.legal.shape)
-    policy = TabularPolicy(spec, tree.keys, probs, algorithm=algorithm, iterations=done)
+    policy = TabularPolicy(spec, tree.keys, probs, algorithm=algorithm, iterations=done, seed=seed)
     conv = nash_conv(policy)
-    return Solution(policy, algorithm, done, None, tuple(_evaluate(policy, "values")), conv,
+    return Solution(policy, algorithm, done, seed, tuple(_evaluate(policy, "values")), conv,
                     _halve(conv) if _two_zero_sum(spec) else None)
 
 
@@ -378,13 +391,10 @@ def _spec(game_id, variant):
 
 
 def _algorithm(name):
-    shown, names = f'"{name}"' if isinstance(name, str) else repr(name), [f'"{n}"' for n in RUNNING]
-    if isinstance(name, str) and name in RUNNING:
+    shown, names = f'"{name}"' if isinstance(name, str) else repr(name), [f'"{n}"' for n in ALGORITHMS]
+    if isinstance(name, str) and name in ALGORITHMS:
         return name
-    if isinstance(name, str) and name in KNOWN:
-        raise ValueError(f"algorithm is {shown}, which is planned but not available yet. Use {_or(names)}")
-    must = "one of " + ", ".join(names) if len(names) > 2 else _or(names)
-    raise ValueError(f"algorithm is {shown}, but must be {must}")
+    raise ValueError(f"algorithm is {shown}, but must be one of {', '.join(names)}")
 
 
 def _iterations(iterations):
