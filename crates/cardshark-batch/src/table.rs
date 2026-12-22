@@ -1,7 +1,9 @@
 use cardshark_core::game::{
     draw_outcome, legal_actions, Action, Actor, Game, GameNumber, Mask, Node, Seat,
 };
-use cardshark_core::rng::{DecisionDraws, GameAddress, GameCounter, ShuffleDraws, ShuffleKey};
+use cardshark_core::rng::{
+    DecisionDraws, GameAddress, GameCounter, Origin, ShuffleDraws, ShuffleKey,
+};
 use cardshark_core::view::{Encoder, SeatView, Viewer};
 
 use crate::rows::{Row, Sizes};
@@ -40,6 +42,9 @@ pub(crate) struct Table<G: Game> {
     state: G::State,
     /// How many actions each seat has decided in this deal.
     decided: Vec<u32>,
+    /// What the seats have chosen in this deal, one after the other. With the
+    /// address it says all that has happened, so it is as secret as the state.
+    made: Vec<Action>,
     seat: Seat,
     mask: Mask,
 }
@@ -51,6 +56,14 @@ impl<G: Game> Table<G> {
             game: self.address.game(),
             shuffle: 0,
         }
+    }
+
+    pub fn origin(&self) -> Origin {
+        self.address.origin()
+    }
+
+    pub fn made(&self) -> &[Action] {
+        &self.made
     }
 
     /// The numbers for the decision that the table waits for.
@@ -103,6 +116,7 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
             dealer: key.draws(),
             state: self.game.start(&self.carried)?,
             decided: vec![0; self.sizes.seats],
+            made: Vec::new(),
             seat: Seat::new(0),
             mask: Mask::new(),
         };
@@ -118,6 +132,7 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
         table.dealer = table.key.draws();
         table.state = self.game.start(&self.carried)?;
         table.decided.fill(0);
+        table.made.clear();
         self.reach_first_decision(table, view)
     }
 
@@ -180,6 +195,38 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
         self.show(table, view, row);
     }
 
+    /// Carries out a legal action, and lets chance act until a seat has to decide.
+    /// Returns false if the deal is over instead.
+    fn decide(&self, table: &mut Table<G>, view: &mut SeatView, action: Action) -> bool {
+        let by = Actor::Seat(table.seat);
+        let done = self.game.apply(&mut table.state, by, action);
+        done.expect("the game accepts what its mask allows");
+        table.decided[table.seat.index()] += 1;
+        table.made.push(action);
+        self.go_on(table, view)
+    }
+
+    /// Carries out the actions of a game that was not finished. Each of them must
+    /// be legal in its turn, and the game must still run after the last one.
+    pub fn replay(
+        &self,
+        table: &mut Table<G>,
+        view: &mut SeatView,
+        actions: &[i64],
+    ) -> Result<(), BatchError> {
+        for (turn, &action) in actions.iter().enumerate() {
+            let legal = table.legal(action);
+            if !legal.is_some_and(|action| self.decide(table, view, action)) {
+                return Err(BatchError::Replay {
+                    table: table.at,
+                    number: table.number(),
+                    turn,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Carries out a legal action and writes the row. If that ends the game, the
     /// row tells how, and the next game is dealt.
     pub fn step(
@@ -189,11 +236,7 @@ impl<G: Game, E: Encoder<G>> Rules<G, E> {
         action: Action,
         mut row: Row<'_>,
     ) -> Result<(), BatchError> {
-        let by = Actor::Seat(table.seat);
-        let done = self.game.apply(&mut table.state, by, action);
-        done.expect("the game accepts what its mask allows");
-        table.decided[table.seat.index()] += 1;
-        *row.done = !self.go_on(table, view);
+        *row.done = !self.decide(table, view, action);
         if *row.done {
             self.game.returns(&table.state, row.returns);
             if let Some(finals) = row.finals.as_deref_mut() {
