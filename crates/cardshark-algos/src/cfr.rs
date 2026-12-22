@@ -289,7 +289,7 @@ impl<'t> Solver<'t> {
 
 /// Divides the legal entries of a row by their sum, or makes them uniform if
 /// the sum is not positive.
-fn normalise(row: &mut [f64], legal: &[Action]) {
+pub(crate) fn normalise(row: &mut [f64], legal: &[Action]) {
     let total: f64 = legal.iter().map(|a| row[a.index()]).sum();
     for a in legal {
         row[a.index()] = if total > 0.0 {
