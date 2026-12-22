@@ -9,6 +9,7 @@ Card games from Python, for research on games with hidden cards.
 - **Games:** Kuhn poker for two or three players, Leduc hold'em for two.
 - **One table or many at once:** `make` sets up one, `make_vec` hundreds side by side, with NumPy arrays.
 - **Repeatable:** the same seed deals the same cards.
+- **Solving these small games:** `solve` approaches an equilibrium with CFR+, DCFR or PCFR+. `exploitability`, computed exactly over the whole game, says what an opponent who knows a policy and answers it as well as possible wins per game, averaged over both seats. [examples/](examples/) shows both.
 - **Systems:** x86-64 with Python 3.11 to 3.15. The build in a Linux container is the official one; Windows 11 is tested too. Nobody has tried macOS.
 
 ## Build and install
@@ -35,4 +36,4 @@ while not step.terminated:
 print("Chips won or lost by each seat:", step.rewards)
 ```
 
-`help(cardshark.make)` and `help(cardshark.VecStep)` explain the rest. **Planned:** solvers, training, more games, and a lobby to play against models. Licence: [Apache-2.0](LICENSE).
+`help(cardshark.make)`, `help(cardshark.VecStep)` and `help(cardshark.solve)` explain the rest. **Planned:** training, more games, and a lobby to play against models. Licence: [Apache-2.0](LICENSE).
