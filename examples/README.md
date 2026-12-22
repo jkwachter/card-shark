@@ -1,9 +1,10 @@
 # The demonstrations
 
-Two scripts show what cardshark can do so far, on Windows:
+Three scripts show what cardshark can do so far, on Windows:
 
 - `demo.py`: Kuhn and Leduc poker, played from Python at many tables at once;
-- `solve.py`: how good a policy is. Solvers compute an equilibrium, and an exact best response measures any policy. It needs no OpenSpiel: OpenSpiel's figures come from a file in the repository.
+- `solve.py`: how good a policy is. Solvers compute an equilibrium, and an exact best response measures any policy. It needs no OpenSpiel: OpenSpiel's figures come from a file in the repository;
+- `train.py`: how to train a learner of your own until it is good enough, and how to repeat a solver that samples.
 
 There is no release yet, so you build the install file yourself.
 
@@ -38,6 +39,12 @@ You need what [BUILDING.md](../BUILDING.md#what-you-need) lists under "What you 
    demo-env\Scripts\python examples/solve.py
    ```
 
+5. **Run the third demonstration.** It takes about 3 seconds:
+
+   ```
+   demo-env\Scripts\python examples/train.py
+   ```
+
 ## What demo.py shows
 
 - **Three hands in words:** two of Leduc and one of Kuhn with three players. Each line names the seat, its card and its move; the end names each seat's card and its result. To check them:
@@ -70,5 +77,16 @@ All figures are in chips per game. The first player is seat 0. Exploitability is
   - uniform play has NashConv 2.0625 = 33/16. NashConv is the sum of what each seat gains with its best response;
   - the equilibrium that Szafron, Gibson and Sturtevant published in 2013 has NashConv 0, within 1e-12, the rounding of floating point: no seat gains by deviating;
   - its values for seats 0, 1 and 2 match the published payoffs −7/240, −1/48 and 1/20 within 5e-7.
+
+## What train.py shows
+
+Exploitability is explained in the section above. It is in chips per game, and 0 at an equilibrium.
+
+- **A learner of your own.** The class `Reinforce` in the script is all that a user writes: REINFORCE with an entropy bonus, in fewer than 30 lines. It plays Kuhn poker against itself at 256 tables.
+  - The rule is `exploitability at most 0.05 or 600 s`. It is judged only at a look, a measurement of the present policy, here every 102,400 steps. One step is one decision at one table.
+  - Look 0 is before training: every legal move is equally likely, so the exploitability is 11/24, shown as 0.458333. Then it falls.
+  - The last line names the part of the rule that stopped the run. It should be `exploitability at most 0.05`, usually after 500,000 to 1,300,000 steps. The number of steps and the digits can differ on another computer, because its processor may round differently.
+  - The run stops at the first look that meets the rule. This does not mean that the learner has settled: trained further, its exploitability can rise above 0.05 again.
+- **ES-MCCFR twice,** a solver that deals cards at random instead of walking the whole game. Both runs have seed 7, so they print the same exploitability, `0.0032215455952810113`, and all probabilities of their policies are equal bit for bit. Another seed gives another policy.
 
 To start again, delete the folder `demo-env`.

@@ -1,0 +1,55 @@
+"""The training demonstration in examples/ prints what the charter promises. In short: python/close runs it in full."""
+
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+
+from cardshark import StepLimit, Trainer, solve
+
+SCRIPT = Path(__file__).resolve().parents[2] / "examples/train.py"
+SHORT = {"limit": 0.3, "updates_per_look": 5, "iterations": 1_000}
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("train_demo", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture(scope="module")
+def demo():
+    return load()
+
+
+def check(shown, limit):
+    """The run starts at 11/24, stops by itself at the first look within the limit, and sampling repeats itself."""
+    rule = f"exploitability at most {limit}"
+    assert f"  {rule} or 600 s\n" in shown and f"  stopped by: {rule}\n" in shown
+    first, *between, last = [float(value) for value in re.findall(r"look \d+: .* exploitability (\S+) chips", shown)]
+    assert first == pytest.approx(11 / 24, abs=1e-6) and last <= limit < min([first, *between])
+    one, other = re.findall(r"^  exploitability (\d\S+)$", shown, re.M)
+    assert one == other and "policies are equal, bit for bit.\n" in shown
+
+
+def test_the_demonstration_prints_what_is_promised(demo, capsys):
+    demo.main(**SHORT)
+    check(capsys.readouterr().out, SHORT["limit"])
+
+
+def test_two_policies_that_differ_are_not_called_equal(demo, capsys, monkeypatch):
+    seeds = iter((7, 8))
+    monkeypatch.setattr(demo, "solve", lambda game, *, seed, **settings: solve(game, seed=next(seeds), **settings))
+    demo.sample(1_000)
+    assert "policies are NOT equal.\n" in capsys.readouterr().out
+
+
+def test_the_learner_is_short_and_refuses_too_few_steps_before_the_first_game(demo):
+    source = re.search(r"^class Reinforce:.*?\n(?=\n\n)", SCRIPT.read_text(encoding="utf-8"), re.M | re.S)[0]
+    assert "def load_state_dict" in source and len([line for line in source.splitlines() if line.strip()]) <= 30
+    trainer = Trainer(demo.Reinforce(), "kuhn", num_envs=4, steps_per_env=2, updates_per_look=1, stop=StepLimit(1))
+    with pytest.raises(ValueError, match="^steps_per_env is 2, but Reinforce needs at least 3: "):
+        trainer.run()
+    assert trainer.looks == ()
