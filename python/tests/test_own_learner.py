@@ -9,8 +9,8 @@ from cardshark.train.collect import Collector
 
 
 class Reinforce:
-    def __init__(self, rate=1.0, entropy=0.1):
-        self.rate, self.entropy = rate, entropy
+    def __init__(self, rate=1.0, entropy=0.1, longest=3):  # the most decisions in one game
+        self.rate, self.entropy, self.longest = rate, entropy, longest
 
     def on_start(self, context):
         spec = context.spec
@@ -20,7 +20,8 @@ class Reinforce:
         self.batch = batch
 
     def update(self):
-        b, use = self.batch, self.batch.finished
+        b, use = self.batch, self.batch.finished.copy()
+        use[len(use) - self.longest + 1:] = False  # of these rows, only some are finished: a bias
         seen, action, rows = b.observation[use], b.action[use], np.arange(use.sum())
         chances = self.policy().probabilities(seen, b.action_mask[use])
         won = b.returns[use] - self.entropy * np.log(chances[rows, action])
@@ -32,10 +33,10 @@ class Reinforce:
         return LinearPolicy(self.weights)
 
     def state_dict(self):
-        return {"weights": self.weights, "rate": self.rate, "entropy": self.entropy}
+        return {"weights": self.weights, "rate": self.rate, "entropy": self.entropy, "longest": self.longest}
 
     def load_state_dict(self, state):
-        self.weights, self.rate, self.entropy = state["weights"], state["rate"], state["entropy"]
+        vars(self).update(state)
 
 
 def test_the_learner_has_at_most_30_lines_and_learns():

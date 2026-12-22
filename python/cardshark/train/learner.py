@@ -71,7 +71,8 @@ class Batch:
     action          (T, N) What it chose. int64.
     rewards         (T, N, S) What each seat won through this action. float32.
     terminated, truncated
-                    (T, N) True if this action ended the game by its rules, or cut it off.
+                    (T, N) True if this action ended the game by its rules, or cut it off. No game is
+                    cut off yet; one that is will count as finished, with `returns` only up to the cut.
     returns         (T, N) What the deciding seat won from this action to the end of the game, not
                     discounted. NaN where the end lies outside the batch. float32.
     finished        (T, N) True where the end lies inside the batch, so that `returns` is a number.
@@ -82,9 +83,13 @@ class Batch:
     policy_version  (T, N) How many updates that policy had seen.
     env_id          (N,) The number of each table.
 
-    A learner that uses only finished rows sees long games a little too rarely, so choose T well above
-    the length of a game. With T = 16 and random play, 4% of the rows are not finished in Kuhn and 11%
-    in Leduc.
+    Learning from all finished rows is biased: an action that ends its game always has a finished row,
+    others do not. This shifts what is learned, the more the smaller T is. The first T - L + 1 rows are
+    free of it, because they are always finished. L is the most decisions in one game: 3 in Kuhn for
+    two, 5 for three, 8 in Leduc.
+
+    The next row of a table is usually the decision of another seat, or of the next game. So the value
+    at [t + 1, n] is not the next value of the seat at [t, n].
     """
 
     observation: np.ndarray

@@ -11,25 +11,30 @@ from cardshark import LinearPolicy, Policy, TrainingContext, make_vec
 from cardshark.train.collect import Collector, agent_rng
 
 GAMES = [("kuhn", None), ("kuhn", {"players": 3, "ranks": 4}), ("leduc", None)]
+LONGEST = [3, 5, 8]  # the most decisions in one game, as the text of Batch says
 
 
 class Null:
     """Learns nothing. `agent` is the policy it always returns."""
 
     def __init__(self, agent=None):
-        self.agent, self.batches = agent, []
+        self.agent, self.batches, self.order = agent, [], []
 
     def on_start(self, context):
+        self.order.append("on_start")
         shape = context.spec.observation_spec.shape[0], context.spec.action_spec.num_actions
         self.agent = self.agent or LinearPolicy(np.zeros(shape))
 
     def observe(self, batch):
         self.batches.append(batch)
+        self.order.append("observe")
 
     def update(self):
+        self.order.append("update")
         return {"batches": np.int64(len(self.batches))}
 
     def policy(self):
+        self.order.append("policy")
         return self.agent
 
     def state_dict(self):
@@ -46,6 +51,7 @@ def play(learner, game="kuhn", variant=None, tables=64):
         learner.agent.collector = collector
     collector.start(TrainingContext(env.spec, tables, 16))
     assert [collector.update() for _ in range(3)] == [{"batches": n + 1.0} for n in range(3)]
+    assert learner.order == ["on_start", "policy", *["observe", "update", "policy"] * 3]
     return learner.batches
 
 
@@ -102,6 +108,7 @@ def test_a_batch_holds_the_games_of_the_engine(game, variant):
         assert np.array_equal(batch.final_observation_all_seats, finals)
         assert (batch.policy_id == 0).all() and (batch.policy_version == number).all()
         assert batch.env_id.tolist() == list(range(64)) and 0 < batch.finished.mean() < 1
+        assert batch.finished[:16 - LONGEST[GAMES.index((game, variant))] + 1].all()
         for t, n in np.ndindex(16, 64):  # `returns` once more, slowly
             ends = np.flatnonzero(batch.terminated[t:, n])
             won = batch.rewards[t:t + ends[0] + 1, n, batch.current_player[t, n]].sum() if len(ends) else np.nan
