@@ -103,6 +103,15 @@ def change(folder, how, parts=None):
     np.savez(folder / FILE, text=np.frombuffer(json.dumps(content).encode(), np.uint8), **parts)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def no_wait_for_the_disk():
+    """While another program writes, one flush can take over a second. It helps only if the power fails, which no
+    test here can see; that a save asks for it, `test_whatever_happens_while_writing...` sees."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, "fsync", lambda _file: None)
+        yield
+
+
 @pytest.fixture(scope="module")
 def once(tmp_path_factory):
     folder, whole = tmp_path_factory.mktemp("once") / "run", Full()
