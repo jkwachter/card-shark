@@ -14,7 +14,7 @@ import pytest
 
 import cardshark
 from cardshark import TabularPolicy, best_response, exploitability, make_vec, nash_conv, solve
-from cardshark._native import MAX_NODES
+from cardshark._native import MAX_NODES, Tables
 
 THREE = {"players": 3, "ranks": 4}
 CODES = {"kuhn": ("J", "Q", "K", "A"), "leduc": ("Jh", "Js", "Qh", "Qs", "Kh", "Ks")}  # by card type
@@ -177,7 +177,12 @@ LETS_GO = {
     "evaluate": lambda: cardshark._native.evaluate(UNIFORM_LEDUC._tree.handle, PROBS, "nash_conv", 0),
     "tree": lambda: cardshark._native.tree("leduc", {}, "leduc"),
     "situations": lambda: cardshark._native.situations("leduc", {}),
+    "Tables": lambda: Tables("leduc", {}, 4096, [7], "training", 0, 0, unfinished=UNFINISHED),
+    "unfinished": lambda: TABLES.unfinished(),
 }
+TABLES = Tables("leduc", {}, 4096, [7], "training", 0, 0)
+TABLES.step(TABLES.random_actions())
+UNFINISHED = TABLES.unfinished()
 
 
 @pytest.mark.parametrize("call", LETS_GO)

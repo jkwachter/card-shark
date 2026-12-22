@@ -198,6 +198,45 @@ impl<G: Game, E: Encoder<G>> Batch<G, E> {
         Ok(())
     }
 
+    /// The actions of the game that is being played at a table, one after the
+    /// other, as [`step`](Batch::step) took them. With the [`number`](Batch::number)
+    /// of the game they rebuild the table, see [`replay`](Batch::replay).
+    ///
+    /// **For training only.** With the seed they give away every hand, and some
+    /// are secret themselves, such as the cards that a seat passes. So they are
+    /// for the checkpoint of a run and for no player, learner, log or model, and
+    /// those of a [`Lobby`](BatchError::Lobby) game are refused.
+    ///
+    /// # Panics
+    /// If there is no such table.
+    pub fn unfinished(&self, table: usize) -> Result<Vec<i64>, BatchError> {
+        self.unbroken()?;
+        let table = &self.tables[table];
+        if table.origin() == Origin::Lobby {
+            return Err(BatchError::Lobby);
+        }
+        let made = table.made().iter();
+        Ok(made.map(|action| number(action.index())).collect())
+    }
+
+    /// Carries out actions at one table and writes no rows. Right after a deal,
+    /// what [`unfinished`](Batch::unfinished) gave brings the table back to where
+    /// it was, with the same random numbers for everything that follows.
+    ///
+    /// If one of them is not legal or ends the game, the batch is
+    /// [`Broken`](BatchError::Broken) afterwards.
+    ///
+    /// # Panics
+    /// If there is no such table.
+    pub fn replay(&mut self, table: usize, actions: &[i64]) -> Result<(), BatchError> {
+        self.unbroken()?;
+        self.broken = true;
+        let table = &mut self.tables[table];
+        self.rules.replay(table, &mut self.view, actions)?;
+        self.broken = false;
+        Ok(())
+    }
+
     fn unbroken(&self) -> Result<(), BatchError> {
         if self.broken {
             return Err(BatchError::Broken);

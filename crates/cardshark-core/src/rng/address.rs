@@ -85,6 +85,11 @@ impl GameAddress {
         })
     }
 
+    /// What the game is for.
+    pub fn origin(self) -> Origin {
+        self.origin
+    }
+
     /// The number of the environment.
     pub fn env(self) -> u32 {
         self.env

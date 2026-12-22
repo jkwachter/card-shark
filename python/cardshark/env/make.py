@@ -70,11 +70,11 @@ def _set_up(call, unknown, game_id, tables, variant, seed, origin, first_env, fi
     if max_held_mb is not None:
         max_held_mb = checked("max_held_mb", max_held_mb, 1, 2**63 - 1)
 
-    def start(seed):
+    def start(seed, unfinished=None):
         seed = secrets.randbits(64) if seed is None else _seed(seed, tables, first_env)
         seeds = [seed] if isinstance(seed, int) else seed
         return seed, Tables(game_id, options, tables, seeds, origin, first_env, first_game,
-                            max_held_mb)
+                            max_held_mb, unfinished)
 
     return spec, start, seed, origin, first_env, first_game
 
