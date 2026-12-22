@@ -74,6 +74,12 @@ class LinearPolicy(Policy):
         return powers / powers.sum(axis=1, keepdims=True)
 
 
+def refuse_memory(agent):
+    if getattr(agent, "stateful", False):
+        raise ValueError(f"{type(agent).__name__} says stateful = True, but agents with memory are planned and not "
+                         "available yet. Leave it out and decide from the observation alone")
+
+
 def sum_tolerance(probs) -> float:
     """How far a row of `probs` may miss 1."""
     return min(1e-4, 100 * float(np.finfo(np.float32).eps) * probs.shape[1]) if probs.dtype == np.float32 else 1e-9

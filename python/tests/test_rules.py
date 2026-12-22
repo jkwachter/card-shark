@@ -36,6 +36,11 @@ def test_each_rule_fires_at_the_first_look_that_meets_it(rule, expected):
     assert found == (None if expected is None else (expected, (rule,)))
 
 
+def test_time_counts_from_the_start_and_not_from_look_0():
+    # Measuring look 0 takes time too. Counted from there, the limit would be met one look later.
+    assert fires(TIME, run([None] * 4, [5.0, 20.0, 30.0, 40.0])) == (2, (TIME,))
+
+
 def test_joined_rules_agree_with_python_on_scripted_runs():
     """a & b | c and (a | b) & c for every order of the parts, against `and` and `or` on their answers."""
     draw, orders = random.Random(4), [(0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)]

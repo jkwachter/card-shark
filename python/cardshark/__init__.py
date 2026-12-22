@@ -12,9 +12,10 @@ from cardshark.solver import (BestResponse, Evaluation, Situation, Solution, Tab
 from cardshark.train.learner import Batch, Learner, TrainingContext
 from cardshark.train.rules import (AllOf, AnyOf, ExploitabilityAtMost, Plateau, StepLimit, TimeLimit,
                                    WinRateAtLeast)
+from cardshark.train.trainer import Look, Trainer, TrainingResult
 
 __all__ = ["Agent", "AllOf", "AnyOf", "Batch", "BestResponse", "BuffersExhausted", "Env", "Evaluation",
-           "ExploitabilityAtMost", "GameSpec", "IllegalActionError", "Learner", "LinearPolicy", "Policy", "Situation",
-           "Solution", "StaleStepError", "Step", "StepLimit", "TabularPolicy", "TimeLimit", "TrainingContext",
-           "VecEnv", "VecStep", "__version__", "best_response", "exploitability", "make", "make_vec", "nash_conv",
-           "solve"]
+           "ExploitabilityAtMost", "GameSpec", "IllegalActionError", "Learner", "LinearPolicy", "Look", "Policy",
+           "Situation", "Solution", "StaleStepError", "Step", "StepLimit", "TabularPolicy", "TimeLimit", "Trainer",
+           "TrainingContext", "TrainingResult", "VecEnv", "VecStep", "__version__", "best_response", "exploitability",
+           "make", "make_vec", "nash_conv", "solve"]
