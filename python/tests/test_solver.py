@@ -115,6 +115,12 @@ def test_a_target_stops_at_a_check():
         assert solution.exploitability.value <= 0.01 and solution.algorithm == algorithm
 
 
+def test_hs_dcfr_runs_every_iteration_of_its_schedule():
+    solution = solve("kuhn", "hs-dcfr-30", iterations=1000)
+    assert (solution.algorithm, solution.iterations, solution.seed) == ("hs-dcfr-30", 1000, None)
+    assert solution.exploitability.value == pytest.approx(4.352889157735e-5, abs=1e-9)  # as in tests/solvers.rs
+
+
 def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
     counted, stop = [0], threading.Event()
 
@@ -190,9 +196,11 @@ UNIFORM_LEDUC = TabularPolicy.uniform("leduc")
 KEYS, PROBS = UNIFORM_LEDUC.keys, UNIFORM_LEDUC.probs
 REFUSED = [
     (lambda: solve("kuhn", "cfr", iterations=1), 'algorithm is "cfr", but must be one of "cfr+", "dcfr", '
-     '"pcfr+"'),
-    (lambda: solve("kuhn", "hs-dcfr-30", iterations=1), 'algorithm is "hs-dcfr-30", which is planned '
-     'but not available yet. Use "cfr+", "dcfr" or "pcfr+"'),
+     '"pcfr+", "hs-dcfr-30"'),
+    (lambda: solve("kuhn", "es-mccfr", iterations=1), 'algorithm is "es-mccfr", which is planned '
+     'but not available yet. Use "cfr+", "dcfr", "pcfr+" or "hs-dcfr-30"'),
+    (lambda: solve("kuhn", "hs-dcfr-30", iterations=9, target=0.001), "target is 0.001, but hs-dcfr-30 "
+     "fixes its schedule by iterations and must run all of them. Leave target out"),
     (lambda: solve("kuhn", "cfr+", iterations=0), "iterations is 0, but must be a whole number of at "
      "least 1"),
     (lambda: solve("kuhn", "cfr+", iterations=1, target=-0.001), "target is -0.001, but must be a "

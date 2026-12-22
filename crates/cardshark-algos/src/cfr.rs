@@ -1,5 +1,5 @@
-//! CFR+, DCFR and PCFR+ on the flat tree (FR-4.4, C-11): one traversal, the
-//! update rules apart. HS-DCFR(30) moves to iteration 04 (P35) and is refused.
+//! CFR+, DCFR, PCFR+ and HS-DCFR(30) on the flat tree (FR-4.4, C-11): one
+//! traversal, the update rules apart.
 //!
 //! Adapted from OpenSpiel v2.0.2 (Apache-2.0, Copyright 2019 DeepMind
 //! Technologies Limited), `open_spiel/python/algorithms/cfr.py` and
@@ -10,6 +10,13 @@
 //! dictionaries, and chance as whole weights. PCFR+ is not from OpenSpiel: it
 //! follows Farina, Kroer and Sandholm, arXiv:2007.14358v2, Algorithm 5 and
 //! App. F. See NOTICE.
+//!
+//! HS-DCFR(30) is DCFR with the schedules of Zhang, McAleer and Sandholm,
+//! arXiv:2404.09097v2, Eq. 4 (see `schedule`). It departs from the paper's text:
+//! the average weights iteration t by t^γ, with the γ of that iteration, where
+//! Eq. 3 multiplies the sum by (t/(t+1))^γ after each one. The two agree only
+//! for a constant γ. The paper's figures come out with t^γ and not with Eq. 3.
+//! Its proof of convergence (Theorem 3.1) covers Eq. 3, not this rule.
 
 use cardshark_core::game::{Action, Seat};
 use cardshark_core::tree::{InfoStateIndex, NodeId, NodeKind, TreeHandle};
@@ -54,16 +61,16 @@ pub struct Solver<'t> {
 }
 
 impl<'t> Solver<'t> {
-    /// Panics if `iterations` is 0, or for es-mccfr and HS-DCFR(30), which come
-    /// in iteration 04 (P35).
+    /// Panics if `iterations` is 0, or for es-mccfr, which samples. HS-DCFR(30)
+    /// spreads its schedules over `iterations`: run all of them.
     pub fn new(tree: &'t TreeHandle, algorithm: Algorithm, iterations: u64) -> Solver<'t> {
         assert!(iterations > 0, "iterations is 0, but must be at least 1");
         assert!(
             matches!(
                 algorithm,
-                Algorithm::CfrPlus | Algorithm::Dcfr | Algorithm::PcfrPlus
+                Algorithm::CfrPlus | Algorithm::Dcfr | Algorithm::PcfrPlus | Algorithm::HsDcfr30
             ),
-            "{} is not built yet; this solver runs cfr+, dcfr and pcfr+",
+            "{} samples; this solver runs cfr+, dcfr, pcfr+ and hs-dcfr-30",
             algorithm.as_str()
         );
         let width = tree.action_count();
@@ -109,12 +116,15 @@ impl<'t> Solver<'t> {
         );
         self.done += 1;
         let t = self.done as f64;
-        let (alpha, beta, gamma) = DCFR;
+        let (alpha, beta, gamma) = match self.algorithm {
+            Algorithm::HsDcfr30 => schedule(t, self.planned as f64),
+            _ => DCFR,
+        };
         let weight = match self.algorithm {
             Algorithm::CfrPlus => t,
-            Algorithm::Dcfr => t.powf(gamma),
+            Algorithm::Dcfr | Algorithm::HsDcfr30 => t.powf(gamma),
             Algorithm::PcfrPlus => t * t,
-            _ => unreachable!("new admits only cfr+, dcfr and pcfr+"),
+            Algorithm::EsMccfr => unreachable!("new refuses it"),
         };
         for seat in 0..self.tree.seats() {
             let states = self.tree.info_states_of(Seat::new(seat));
@@ -123,11 +133,11 @@ impl<'t> Solver<'t> {
             self.walk(0, seat, 1.0, 1.0, weight, NONE);
             let (up, down) = match self.algorithm {
                 Algorithm::CfrPlus | Algorithm::PcfrPlus => (1.0, 0.0),
-                Algorithm::Dcfr => (
+                Algorithm::Dcfr | Algorithm::HsDcfr30 => (
                     t.powf(alpha) / (t.powf(alpha) + 1.0),
                     t.powf(beta) / (t.powf(beta) + 1.0),
                 ),
-                _ => unreachable!("new admits only cfr+, dcfr and pcfr+"),
+                Algorithm::EsMccfr => unreachable!("new refuses it"),
             };
             self.regret[rows]
                 .iter_mut()
@@ -285,6 +295,13 @@ impl<'t> Solver<'t> {
             }
         }
     }
+}
+
+/// HS-DCFR(30)'s α, β and γ in iteration `t` = 1, 2, …, `n`; they move from
+/// (1, −1, 30) towards (4, −3, 25).
+fn schedule(t: f64, n: f64) -> (f64, f64, f64) {
+    let share = (t - 1.0) / n;
+    (1.0 + 3.0 * share, -1.0 - 2.0 * share, 30.0 - 5.0 * share)
 }
 
 /// Divides the legal entries of a row by their sum, or makes them uniform if
