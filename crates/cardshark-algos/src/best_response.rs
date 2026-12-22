@@ -116,6 +116,7 @@ impl fmt::Display for EvaluationError {
                 "seat is {seat}, but must be from 0 to {}: {game} has {seats} seats",
                 seats - 1
             ),
+            Self::NotTwoPlayerZeroSum { seats: 2, game } => write!(f, "exploitability is defined for two-player zero-sum games, but {game} is not zero-sum. Use nash_conv, the sum of the seats' gains"),
             Self::NotTwoPlayerZeroSum { seats, game } => write!(f, "exploitability is defined for two-player zero-sum games, but {game} has {seats} seats. Use nash_conv, the sum of the seats' gains"),
         }
     }

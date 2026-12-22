@@ -9,6 +9,7 @@ from numbers import Real
 import numpy as np
 
 from cardshark import _native
+from cardshark.agents.policy import shown, sum_tolerance
 from cardshark.env.spec import GameSpec, read
 from cardshark.env.whole import checked, whole
 
@@ -239,7 +240,7 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
             raise ValueError(f"target is {target!r}, but must be a number above 0, in chips per game")
         if not _two_zero_sum(spec):
             raise ValueError(f"target is an exploitability, which only two-player zero-sum games have, but "
-                             f"{tree.name} has {spec.num_seats} seats. Give iterations alone, then read "
+                             f"{tree.name} {_unfit(spec)}. Give iterations alone, then read "
                              "nash_conv of the result")
         if algorithm == "hs-dcfr-30":
             raise ValueError(f"target is {target!r}, but hs-dcfr-30 fixes its schedule by iterations and must run "
@@ -292,7 +293,7 @@ def exploitability(policy) -> Evaluation:
     _check(policy)
     if not _two_zero_sum(policy.spec):
         raise ValueError(f"exploitability is defined for two-player zero-sum games, but {policy._tree.name} "
-                         f"has {policy.spec.num_seats} seats. Use nash_conv(policy), the sum of the seats' gains")
+                         f"{_unfit(policy.spec)}. Use nash_conv(policy), the sum of the seats' gains")
     return _halve(nash_conv(policy))
 
 
@@ -323,6 +324,8 @@ def _tree(spec):
     """The tree of the spec's game, refused if this version of cardshark plays it otherwise."""
     tree = _built(spec.game_id, tuple(spec.variant.items()))
     if spec != tree.spec:
+        if spec.to_dict() == tree.spec.to_dict():  # such as an observation_spec that is a dict
+            raise ValueError("spec holds the right data in the wrong types. Use env.spec or policy.spec")
         name, old, new = _difference(spec.to_dict(), tree.spec.to_dict())
         raise ValueError(f"the spec is for another version of {spec.game_id}: its {name} is {_shown(old)}, but "
                          f"this version of cardshark has {_shown(new)}. Use the version of cardshark that made "
@@ -367,7 +370,7 @@ def _rows(probs, tree, order, names):
     if probs.shape != tree.legal.shape:
         raise ValueError(f"probs has shape {probs.shape}, but must have shape {tree.legal.shape}: "
                          "one row for each key and one column for each action")
-    within = min(1e-4, 100 * float(np.finfo(np.float32).eps) * probs.shape[1]) if probs.dtype == np.float32 else 1e-9
+    within = sum_tolerance(probs)
     probs, legal = probs.astype(np.float64), tree.legal[order]
     for j, a in np.argwhere(~((probs >= 0) & (probs <= 1)))[:1]:
         raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 to 1")
@@ -377,7 +380,7 @@ def _rows(probs, tree, order, names):
     sums = probs.sum(axis=1)
     for j in np.flatnonzero(np.abs(sums - 1) > within)[:1]:
         raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within "
-                         f"{f'{within:.0e}'.replace('e-0', 'e-')} ({_words(tree, order[j])})")
+                         f"{shown(within)} ({_words(tree, order[j])})")
     rows = np.empty_like(probs)
     rows[order] = probs if within == 1e-9 else probs / sums[:, None]
     rows.flags.writeable = False
@@ -422,6 +425,11 @@ def _halve(conv):  # As OpenSpiel defines it: exploitability is NashConv / 2.
 
 def _two_zero_sum(spec):
     return spec.num_seats == 2 and spec.payoff == "zero-sum"
+
+
+def _unfit(spec):
+    """Why a game that is not `_two_zero_sum` has no exploitability."""
+    return "is not zero-sum" if spec.num_seats == 2 else f"has {spec.num_seats} seats"
 
 
 def _or(items):
