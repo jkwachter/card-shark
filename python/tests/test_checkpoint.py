@@ -6,8 +6,6 @@ import json
 import os
 import pickle
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -67,17 +65,6 @@ class Forgets(Full):
 
     def load_state_dict(self, state):
         super().load_state_dict(state | {"slots": self.slots})
-
-
-ELSEWHERE = {}
-
-
-class Elsewhere(Forgets):
-    """Hides its momentum in its module, where only a new process misses it."""
-
-    def on_start(self, context):
-        super().on_start(context)
-        self.slots = ELSEWHERE.setdefault("slots", self.slots)
 
 
 def train(learner, folder, game=KUHN, looks=4, **settings):
@@ -159,33 +146,13 @@ def test_a_run_resumed_at_any_look_ends_like_one_that_never_stopped(tmp_path, un
         assert [part["first_look"] for part in resumed._segments] == [0, number + 1]
 
 
-def test_in_a_new_process_too_and_hidden_state_is_seen(paused, tmp_path):
-    (folder, whole), rule = paused, StepLimit(STEPS * 4)
-    for kind in (Forgets, Elsewhere):
-        ELSEWHERE.clear()
-        learner = kind()
-        end = ends(train(learner, None), learner)
-        ELSEWHERE.clear()
-        train(kind(), tmp_path / kind.__name__, looks=2).run()
-        learner = kind()
-        hidden = ends(Trainer.resume(tmp_path / kind.__name__, learner, stop=rule), learner) == later(end, 2)
-        assert hidden == (kind is Elsewhere)  # only a new process sees what lies in a module
-    good, bad = in_new_processes([("Full", folder, 4), ("Elsewhere", tmp_path / "Elsewhere", 4)])
-    assert good == digest(later(whole, 2)) and len(bad) == 64 and bad != digest(later(end, 2))
-
-
-def digest(end):
-    return hashlib.sha256(repr(end).encode()).hexdigest()
-
-
-def in_new_processes(runs):
-    """The digest of each run's end: (name of the learner, folder, updates in all). They run at the same time."""
-    code = ("import sys, importlib.util as u; s = u.spec_from_file_location('own', sys.argv[1]); m = u.module_from_spec(s); "
-            "s.loader.exec_module(m); learner, rule = getattr(m, sys.argv[2])(), m.StepLimit(m.STEPS * int(sys.argv[4])); "
-            "print(m.digest(m.ends(m.Trainer.resume(sys.argv[3], learner, stop=rule), learner)))")
-    started = [subprocess.Popen([sys.executable, "-c", code, __file__, *map(str, words)], stdout=subprocess.PIPE, text=True)
-               for words in runs]
-    return [one.communicate()[0].strip() for one in started]
+def test_state_that_a_learner_hides_in_itself_is_missed(tmp_path):
+    """So the comparison above can turn red. State hidden in a module is missed only by a new process: those
+    take seconds, so python/close/test_resume_in_new_processes.py shows it, and the check does not."""
+    learner, resumed = Forgets(), Forgets()
+    end = ends(train(learner, None), learner)
+    train(Forgets(), tmp_path / "run", looks=2).run()
+    assert ends(Trainer.resume(tmp_path / "run", resumed, stop=StepLimit(STEPS * 4)), resumed) != later(end, 2)
 
 
 def without(*names):
