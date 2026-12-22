@@ -14,8 +14,8 @@ from cardshark import ExploitabilityAtMost, LinearPolicy, TimeLimit, Trainer, so
 class Reinforce:
     """REINFORCE with an entropy bonus: actions that won become more likely, and none dies out too early."""
 
-    def __init__(self, rate=1.0, entropy=0.1, longest=3):  # the most decisions in one game: 3 in Kuhn, 8 in Leduc
-        self.rate, self.entropy, self.longest = rate, entropy, longest
+    def __init__(self, longest, rate=1.0, entropy=0.1):  # longest: the most decisions in one game
+        self.longest, self.rate, self.entropy = longest, rate, entropy
 
     def on_start(self, context):
         if context.steps_per_env < self.longest:
@@ -41,7 +41,7 @@ class Reinforce:
         return LinearPolicy(self.weights)
 
     def state_dict(self):
-        return {"weights": self.weights, "rate": self.rate, "entropy": self.entropy, "longest": self.longest}
+        return {"weights": self.weights, "longest": self.longest, "rate": self.rate, "entropy": self.entropy}
 
     def load_state_dict(self, state):
         vars(self).update(state)
@@ -51,7 +51,8 @@ def learn(limit, updates_per_look):
     rule = ExploitabilityAtMost(limit) | TimeLimit(minutes=10)
     print("\nA learner of your own plays Kuhn poker against itself. It is measured at each look,\n"
           f"and stops at the first look that meets the rule:\n  {rule}")
-    trainer = Trainer(Reinforce(), "kuhn", seed=1, num_envs=256, steps_per_env=16, updates_per_look=updates_per_look,
+    learner = Reinforce(longest=3)  # the most decisions in one game: 3 in Kuhn, but 8 in Leduc
+    trainer = Trainer(learner, "kuhn", seed=1, num_envs=256, steps_per_env=16, updates_per_look=updates_per_look,
                       stop=rule, on_evaluate=lambda look: print(f"  {look}"))
     result = trainer.run()
     print("  stopped by:", *result.stopped_by)

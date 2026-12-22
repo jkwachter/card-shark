@@ -83,10 +83,11 @@ All figures are in chips per game. The first player is seat 0. Exploitability is
 Exploitability is explained in the section above. It is in chips per game, and 0 at an equilibrium.
 
 - **A learner of your own.** The class `Reinforce` in the script is all that a user writes: REINFORCE with an entropy bonus, in fewer than 30 lines. It plays Kuhn poker against itself at 256 tables.
+  - For another game, change `longest` too, the most decisions in one game: 3 in Kuhn, 8 in Leduc. If it is too small, the learner learns something slightly wrong, and nothing tells you.
   - The rule is `exploitability at most 0.05 or 600 s`. It is judged only at a look, a measurement of the present policy, here every 102,400 steps. One step is one decision at one table.
   - Look 0 is before training: every legal move is equally likely, so the exploitability is 11/24, shown as 0.458333. Then it falls.
-  - The last line names the part of the rule that stopped the run. It should be `exploitability at most 0.05`, usually after 500,000 to 1,300,000 steps. The number of steps and the digits can differ on another computer, because its processor may round differently.
+  - The last line names the part of the rule that stopped the run. It should be `exploitability at most 0.05`, usually after 500,000 to 1,300,000 steps. The number of steps and the last digits can differ on another system or computer, because it may round differently: look 7 showed 0.0492002 on Windows and 0.04924 on Linux.
   - The run stops at the first look that meets the rule. This does not mean that the learner has settled: trained further, its exploitability can rise above 0.05 again.
-- **ES-MCCFR twice,** a solver that deals cards at random instead of walking the whole game. Both runs have seed 7, so they print the same exploitability, `0.0032215455952810113`, and all probabilities of their policies are equal bit for bit. Another seed gives another policy.
+- **ES-MCCFR twice,** a solver that deals cards at random instead of walking the whole game. Both runs have seed 7, so they print the same exploitability, and all probabilities of their policies are equal bit for bit. It was `0.0032215455952810113` on Windows and on Linux, both on an x86-64 processor. Another seed gives another policy.
 
 To start again, delete the folder `demo-env`.

@@ -49,7 +49,8 @@ def test_two_policies_that_differ_are_not_called_equal(demo, capsys, monkeypatch
 def test_the_learner_is_short_and_refuses_too_few_steps_before_the_first_game(demo):
     source = re.search(r"^class Reinforce:.*?\n(?=\n\n)", SCRIPT.read_text(encoding="utf-8"), re.M | re.S)[0]
     assert "def load_state_dict" in source and len([line for line in source.splitlines() if line.strip()]) <= 30
-    trainer = Trainer(demo.Reinforce(), "kuhn", num_envs=4, steps_per_env=2, updates_per_look=1, stop=StepLimit(1))
+    trainer = Trainer(demo.Reinforce(longest=3), "kuhn", stop=StepLimit(1), num_envs=4, steps_per_env=2,
+                      updates_per_look=1)
     with pytest.raises(ValueError, match="^steps_per_env is 2, but Reinforce needs at least 3: "):
         trainer.run()
     assert trainer.looks == ()
