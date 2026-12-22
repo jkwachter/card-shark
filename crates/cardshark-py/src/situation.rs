@@ -1,6 +1,6 @@
-//! Each information state in words. Only the deciding seat's view and the
-//! public view are read, never the state, so no card that the seat cannot see
-//! gets in.
+//! Each information state in words, and as its seat observes it. Only the
+//! deciding seat's view and the public view are read, never the state, so no
+//! card that the seat cannot see gets in.
 
 use std::collections::BTreeMap;
 
@@ -9,7 +9,7 @@ use cardshark_core::game::{legal_actions, Actor, Game, GameVisitor, Mask, Node, 
 use cardshark_core::view::{Encoder, SeatView, Viewer};
 use cardshark_games::visit_game;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict};
 
 use crate::spec::choose;
 
@@ -19,33 +19,38 @@ use crate::spec::choose;
 type Situation = (usize, Vec<String>, Vec<String>, Steps);
 type Steps = Vec<(Option<usize>, String)>;
 
-/// The situation of every information state where a seat decides, in key order.
+/// By key: the situation, and the observation as native f32.
+type Found = BTreeMap<Vec<u8>, (Situation, Vec<u8>)>;
+
+/// The situation of every information state where a seat decides, in key order,
+/// and what that seat observes there, as native f32, one row after the other.
 #[pyfunction]
-pub fn situations(
-    py: Python<'_>,
+pub fn situations<'py>(
+    py: Python<'py>,
     game_id: &str,
-    options: &Bound<'_, PyDict>,
-) -> PyResult<Vec<Situation>> {
+    options: &Bound<'py, PyDict>,
+) -> PyResult<(Vec<Situation>, Bound<'py, PyBytes>)> {
     let (_, variant) = choose(game_id, options)?;
     // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
     let found = py.detach(|| visit_game(&variant, Walk));
-    Ok(found.into_values().collect())
+    let (situations, rows): (_, Vec<_>) = found.into_values().unzip();
+    Ok((situations, PyBytes::new(py, &rows.concat())))
 }
 
 struct Walk;
 
 impl GameVisitor for Walk {
-    type Out = BTreeMap<Vec<u8>, Situation>;
+    type Out = Found;
 
-    fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, _: E) -> Self::Out {
+    fn visit<G: Game, E: Encoder<G> + 'static>(self, game: G, encoder: E) -> Self::Out {
         let mut found = BTreeMap::new();
         let mut state = game.start(&[]).expect("nothing is carried in");
-        walk(&game, &mut state, &mut found);
+        walk(&game, &encoder, &mut state, &mut found);
         found
     }
 }
 
-fn walk<G: Game>(game: &G, state: &mut G::State, found: &mut BTreeMap<Vec<u8>, Situation>) {
+fn walk<G: Game>(game: &G, encoder: &impl Encoder<G>, state: &mut G::State, found: &mut Found) {
     let mut actions = Vec::new();
     let by = match game.node(state) {
         Node::Terminal => return,
@@ -60,7 +65,12 @@ fn walk<G: Game>(game: &G, state: &mut G::State, found: &mut BTreeMap<Vec<u8>, S
             public.fill(game, state, Viewer::Public);
             legal_actions(game, &own, &mut mask);
             actions.extend(mask.iter());
-            let made = || situation(game, seat, &own, &public);
+            let made = || {
+                let mut row = vec![0.0; encoder.shape().iter().product()];
+                encoder.encode(game, own.knowledge(), &mut row);
+                let row = row.iter().flat_map(|x| x.to_ne_bytes()).collect();
+                (situation(game, seat, &own, &public), row)
+            };
             found.entry(own.knowledge().key()).or_insert_with(made);
             Actor::Seat(seat)
         }
@@ -69,7 +79,7 @@ fn walk<G: Game>(game: &G, state: &mut G::State, found: &mut BTreeMap<Vec<u8>, S
         let Ok(undo) = game.apply(state, by, action) else {
             unreachable!("the game offered it")
         };
-        walk(game, state, found);
+        walk(game, encoder, state, found);
         game.undo(state, undo);
     }
 }
