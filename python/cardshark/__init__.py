@@ -1,6 +1,7 @@
 """Card games for research on imperfect information."""
 
 from cardshark._native import __version__
+from cardshark.agents.policy import Agent, LinearPolicy, Policy
 from cardshark.env.env import Env, VecEnv
 from cardshark.env.make import make, make_vec
 from cardshark.env.spec import GameSpec
@@ -9,6 +10,7 @@ from cardshark.errors import BuffersExhausted, IllegalActionError, StaleStepErro
 from cardshark.solver import (BestResponse, Evaluation, Situation, Solution, TabularPolicy, best_response,
                               exploitability, nash_conv, solve)
 
-__all__ = ["BestResponse", "BuffersExhausted", "Env", "Evaluation", "GameSpec", "IllegalActionError",
-           "Situation", "Solution", "StaleStepError", "Step", "TabularPolicy", "VecEnv", "VecStep", "__version__",
-           "best_response", "exploitability", "make", "make_vec", "nash_conv", "solve"]
+__all__ = ["Agent", "BestResponse", "BuffersExhausted", "Env", "Evaluation", "GameSpec", "IllegalActionError",
+           "LinearPolicy", "Policy", "Situation", "Solution", "StaleStepError", "Step", "TabularPolicy",
+           "VecEnv", "VecStep", "__version__", "best_response", "exploitability", "make", "make_vec",
+           "nash_conv", "solve"]

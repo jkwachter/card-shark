@@ -8,6 +8,7 @@ from numbers import Real
 import numpy as np
 
 from cardshark import _native
+from cardshark.agents.policy import shown, sum_tolerance
 from cardshark.env.spec import GameSpec, read
 from cardshark.env.whole import checked, whole
 
@@ -356,7 +357,7 @@ def _rows(probs, tree, order, names):
     if probs.shape != tree.legal.shape:
         raise ValueError(f"probs has shape {probs.shape}, but must have shape {tree.legal.shape}: "
                          "one row for each key and one column for each action")
-    within = min(1e-4, 100 * float(np.finfo(np.float32).eps) * probs.shape[1]) if probs.dtype == np.float32 else 1e-9
+    within = sum_tolerance(probs)
     probs, legal = probs.astype(np.float64), tree.legal[order]
     for j, a in np.argwhere(~((probs >= 0) & (probs <= 1)))[:1]:
         raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 to 1")
@@ -366,7 +367,7 @@ def _rows(probs, tree, order, names):
     sums = probs.sum(axis=1)
     for j in np.flatnonzero(np.abs(sums - 1) > within)[:1]:
         raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within "
-                         f"{f'{within:.0e}'.replace('e-0', 'e-')} ({_words(tree, order[j])})")
+                         f"{shown(within)} ({_words(tree, order[j])})")
     rows = np.empty_like(probs)
     rows[order] = probs if within == 1e-9 else probs / sums[:, None]
     rows.flags.writeable = False
