@@ -28,15 +28,23 @@ def check(shown, limit):
     """The run starts at 11/24, stops by itself at the first look within the limit, and sampling repeats itself."""
     rule = f"exploitability at most {limit}"
     assert f"  {rule} or 600 s\n" in shown and f"  stopped by: {rule}\n" in shown
+    assert "This look met the limit." in shown and "The time ran out" not in shown
     first, *between, last = [float(value) for value in re.findall(r"look \d+: .* exploitability (\S+) chips", shown)]
     assert first == pytest.approx(11 / 24, abs=1e-6) and last <= limit < min([first, *between])
-    one, other = re.findall(r"^  exploitability (\d\S+)$", shown, re.M)
+    one, other = re.findall(r"^  run \d: exploitability (\S+) chips per game$", shown, re.M)
     assert one == other and "policies are equal, bit for bit.\n" in shown
 
 
 def test_the_demonstration_prints_what_is_promised(demo, capsys):
     demo.main(**SHORT)
     check(capsys.readouterr().out, SHORT["limit"])
+
+
+def test_a_run_that_only_the_time_stopped_does_not_claim_the_limit(demo, capsys):
+    demo.learn(limit=1e-9, updates_per_look=1, minutes=1e-4)
+    shown = capsys.readouterr().out
+    assert "  stopped by: 0.006 s\n  The time ran out before a look met the limit.\n" in shown
+    assert "This look met" not in shown
 
 
 def test_two_policies_that_differ_are_not_called_equal(demo, capsys, monkeypatch):

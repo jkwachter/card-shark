@@ -47,29 +47,39 @@ class Reinforce:
         vars(self).update(state)
 
 
-def learn(limit, updates_per_look):
-    rule = ExploitabilityAtMost(limit) | TimeLimit(minutes=10)
-    print("\nA learner of your own plays Kuhn poker against itself. It is measured at each look,\n"
-          f"and stops at the first look that meets the rule:\n  {rule}")
+def learn(limit, updates_per_look, minutes=10):
+    enough, tables, steps = ExploitabilityAtMost(limit), 256, 16
+    rule = enough | TimeLimit(minutes=minutes)
+    print("\nA learner written in this script (class Reinforce) plays Kuhn poker against itself.\n"
+          "A step is one decision at one table. A look measures the present policy, every "
+          f"{tables * steps * updates_per_look:,} steps.\n"
+          "Look 0 is before training, when every legal move is equally likely.\n"
+          f"Training stops at the first look that meets the rule:\n  {rule}")
     learner = Reinforce(longest=3)  # the most decisions in one game: 3 in Kuhn, but 8 in Leduc
-    trainer = Trainer(learner, "kuhn", seed=1, num_envs=256, steps_per_env=16, updates_per_look=updates_per_look,
+    trainer = Trainer(learner, "kuhn", seed=1, num_envs=tables, steps_per_env=steps, updates_per_look=updates_per_look,
                       stop=rule, on_evaluate=lambda look: print(f"  {look}"))
     result = trainer.run()
     print("  stopped by:", *result.stopped_by)
-    print("  This does not mean that it has settled: trained further, it can rise above the limit again.")
+    if enough in result.stopped_by:
+        print("  This look met the limit. Trained further, it can rise above the limit again.")
+    else:
+        print("  The time ran out before a look met the limit.")
 
 
 def sample(iterations):
-    print(f"\nThe sampling solver ES-MCCFR on Kuhn poker, {iterations:,} iterations, twice with seed 7:")
+    print(f"\nThe sampling solver ES-MCCFR on Kuhn poker, {iterations:,} iterations,\n"
+          "twice with seed 7, to show that a run can be repeated exactly:")
     first, second = (solve("kuhn", algorithm="es-mccfr", iterations=iterations, seed=7) for _ in range(2))
-    for solution in (first, second):
-        print(f"  exploitability {solution.exploitability.value!r}")
+    for number, solution in enumerate((first, second), 1):
+        print(f"  run {number}: exploitability {solution.exploitability.value!r} chips per game")
     same = first.average_policy.probs.tobytes() == second.average_policy.probs.tobytes()
     print("  All probabilities of the two policies are", "equal, bit for bit." if same else "NOT equal.")
 
 
 def main(limit=0.05, updates_per_look=25, iterations=100_000):
-    print(f"cardshark {cardshark.__version__}: training. Exploitability is in chips per game, 0 at an equilibrium.")
+    print(f"cardshark {cardshark.__version__}: training.\n"
+          "Exploitability is what an opponent who knows the policy and plays best against it wins per\n"
+          "game, in chips, averaged over both seats. Lower is better; 0 is an equilibrium.")
     learn(limit, updates_per_look)
     sample(iterations)
 
