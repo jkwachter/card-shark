@@ -113,6 +113,14 @@ def test_the_games_are_those_of_the_engine(variant):
     assert len(script.batches) == 4 and script.context.spec == env.spec
 
 
+def test_looking_changes_nothing_in_the_games_that_follow():
+    often, seldom = Script(until=4), Script(until=1)
+    looks = often.train(updates_per_look=1).run().looks
+    assert seldom.train(updates_per_look=4).run().looks == (looks[0], replace(looks[4], number=1))
+    for one, other in zip(often.batches, seldom.batches, strict=True):
+        assert np.array_equal(one.action, other.action) and np.array_equal(one.observation, other.observation)
+
+
 def test_a_rule_met_at_look_0_stops_the_run_before_a_game_is_played():
     script = Script(until=0)
     result = script.train(seed=None).run()
@@ -135,6 +143,9 @@ def test_after_an_interruption_a_trainer_refuses_to_go_on_and_every_look_shown_i
     with pytest.raises(type(error)) as raised:
         trainer.run()
     assert raised.value is error and script.shown == list(whole.looks[:1])
+    assert trainer.looks == whole.looks[:1 if name != "show" else 2]  # judged, but never shown
+    with pytest.raises(AttributeError):
+        trainer.looks = ()
     calls = len(script.calls)
     with pytest.raises(RuntimeError, match=r"^a Trainer runs once\. To go on from its last checkpoint, use Trainer\.resume"):
         trainer.run()

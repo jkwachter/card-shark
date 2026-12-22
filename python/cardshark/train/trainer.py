@@ -88,8 +88,10 @@ class Trainer:
                       learner repeats itself and no limit of time stops it.
     on_evaluate       Called with each `Look`; `on_evaluate=print` shows progress.
 
-    A Trainer runs once, also if the run is interrupted. Your learner then stays as it was at that
-    moment, perhaps in the middle of an update.
+    A Trainer runs once, also if the run is interrupted, for example by Ctrl-C. `looks` then still holds
+    the looks so far, and your learner stays as it was at that moment, perhaps in the middle of an
+    update. Take `learner.policy()` before you give the learner to a new Trainer: that calls `on_start`,
+    where most learners begin afresh.
     """
 
     def __init__(self, learner, game_id, variant=None, *, stop, num_envs, steps_per_env, updates_per_look, seed=None,
@@ -112,10 +114,15 @@ class Trainer:
         self._context = TrainingContext(env.spec, env.num_envs, steps_per_env, steps, seconds)
         self._collector = Collector(learner, env, steps_per_env)
         self._stop, self._on_evaluate = stop, on_evaluate
-        self._looks, self._ran = [], False
+        self._looks, self._ran = (), False
         # Where the run began or went on, under which rule and with which versions.
         self._segments = [{"first_look": 0, "stop": stop.to_dict(), "stopped_by": [], "cardshark": _native.__version__,
                            "numpy": np.__version__, "processor": platform.processor() or platform.machine()}]
+
+    @property
+    def looks(self) -> tuple[Look, ...]:
+        """All looks so far, also during a run and after an interrupted one."""
+        return self._looks
 
     def run(self) -> TrainingResult:
         """Train until the stopping rule is met."""
@@ -126,7 +133,7 @@ class Trainer:
         while not (met := self._look(metrics)):
             for _ in range(self._updates_per_look):
                 metrics = self._collector.update()
-        return TrainingResult(self._collector.agent, met, tuple(self._looks), self._collector.env.seed)
+        return TrainingResult(self._collector.agent, met, self._looks, self._collector.env.seed)
 
     def _look(self, metrics) -> tuple:
         """Measure, read the clock once, judge, then tell the user. Gives the rules that are met."""
@@ -134,8 +141,9 @@ class Trainer:
         figures = {name: FIGURES[name](self._context.spec, policy) for name in self._stop.needs(number)}
         seconds = time.perf_counter() - self._began
         look = Look(number, updates, updates * self._steps_per_update, seconds, figures, metrics)
-        self._looks.append(look)
-        met = self._stop.met(self._looks)
+        looks = (*self._looks, look)
+        met = self._stop.met(looks)
+        self._looks = looks
         self._segments[-1]["stopped_by"] = [rule.to_dict() for rule in met]
         if self._on_evaluate:
             self._on_evaluate(look)
