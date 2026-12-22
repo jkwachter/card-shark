@@ -214,7 +214,8 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
     variant     As in `make`.
     target      None, or stop at the first check whose exploitability is at most `target`, in chips
                 per game. Checked after every 100th iteration and after the last. Checking draws no
-                random numbers and changes no iterate. Two-player zero-sum games only.
+                random numbers and changes no iterate. Two-player zero-sum games only. See
+                `exploitability`.
     seed        Only for algorithms that draw random numbers; none of those runs yet.
     """
     spec = _spec(game_id, variant)
