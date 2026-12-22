@@ -1,5 +1,5 @@
 //! Task 9b (TS-4, AUD-04): our engine against OpenSpiel 2.0.2, read from 9a's
-//! committed file `data/openspiel-2.0.2.json` (sha256 `e5ef45d7…f2dbde`), within
+//! committed file `../data/openspiel-2.0.2.json` (sha256 `e5ef45d7…f2dbde`), within
 //! the file's own `limits`. No test builds or runs OpenSpiel. Tasks 6 and 7
 //! compare the fixed policies' figures and CFR+'s averages and regrets with the
 //! same file; this file adds the games themselves (terminal histories and
@@ -14,12 +14,11 @@ use cardshark_algos::cfr::Solver;
 use cardshark_algos::policy::{Algorithm, TabularPolicy};
 use serde_json::Value as Json;
 
-mod common;
-use common::{letters, tree, Walk};
+use crate::common::{letters, tree, Walk};
 
 fn root() -> &'static Json {
     static FILE: OnceLock<Json> = OnceLock::new();
-    let json = include_str!("data/openspiel-2.0.2.json");
+    let json = include_str!("../data/openspiel-2.0.2.json");
     FILE.get_or_init(|| serde_json::from_str(json).unwrap())
 }
 

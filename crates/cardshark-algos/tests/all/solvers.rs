@@ -14,8 +14,7 @@ use cardshark_core::game::*;
 use cardshark_core::tree::{InfoStateIndex, NodeId, NodeKind, TreeHandle};
 use serde_json::Value as Json;
 
-mod common;
-use common::{letters, tree, weighted, Walk};
+use crate::common::{letters, tree, weighted, Walk};
 
 const LIMIT: f64 = 1e-6;
 
@@ -38,7 +37,7 @@ fn keys(game: &str, tree: &TreeHandle) -> Vec<String> {
 
 fn reference() -> &'static Json {
     static FILE: OnceLock<Json> = OnceLock::new();
-    FILE.get_or_init(|| serde_json::from_str(include_str!("data/openspiel-2.0.2.json")).unwrap())
+    FILE.get_or_init(|| serde_json::from_str(include_str!("../data/openspiel-2.0.2.json")).unwrap())
 }
 
 /// Our row summed onto 9a's letters: in Leduc check and call are 'c', bet and
