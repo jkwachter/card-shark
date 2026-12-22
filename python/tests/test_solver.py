@@ -24,7 +24,7 @@ OPENSPIEL = json.loads((Path(__file__).parents[2] / "crates/cardshark-algos/test
 LETTERS = {"kuhn": {"fold": "p", "check": "p", "call": "b", "bet": "b"}, "kuhn3": {"check": "k", "bet": "b", "fold": "f",
            "call": "c"}, "leduc": {"fold": "f", "check": "c", "call": "c", "bet": "r", "raise": "r"}}
 
-# The bits of f64 that crates/cardshark-algos/tests/python_face.rs pins for the same figures in Rust.
+# The bits of f64 that crates/cardshark-algos/tests/all/python_face.rs pins for the same figures in Rust.
 UNIFORM, CFR_PLUS_50 = 0x4002_fd27_d27d_27d2, 0x3fa1_785e_1778_d1f0
 
 
@@ -118,7 +118,7 @@ def test_a_target_stops_at_a_check():
 def test_hs_dcfr_runs_every_iteration_of_its_schedule():
     solution = solve("kuhn", "hs-dcfr-30", iterations=1000)
     assert (solution.algorithm, solution.iterations, solution.seed) == ("hs-dcfr-30", 1000, None)
-    assert solution.exploitability.value == pytest.approx(4.352889157735e-5, abs=1e-9)  # as in tests/solvers.rs
+    assert solution.exploitability.value == pytest.approx(4.352889157735e-5, abs=1e-9)  # as in tests/all/solvers.rs
 
 
 @pytest.mark.parametrize("game, digest", [("kuhn", 12_356_695_907_009_974_063), ("leduc", 18_193_533_611_333_677_896)])

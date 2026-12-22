@@ -13,8 +13,7 @@ use cardshark_core::variant::{Value, Variant};
 use cardshark_games::small_poker::{kuhn, leduc, metadata, SmallPoker};
 use serde_json::Value as Json;
 
-mod common;
-use common::Weighted;
+use crate::common::Weighted;
 
 fn variant(game: &str) -> Variant {
     match game {
@@ -66,7 +65,7 @@ fn near(ours: f64, theirs: f64, what: &str) {
 
 /// 9a's fixed policies of `game` (`kuhn`, `kuhn3` or `leduc`).
 fn openspiel(game: &str) -> Json {
-    let file: Json = serde_json::from_str(include_str!("data/openspiel-2.0.2.json")).unwrap();
+    let file: Json = serde_json::from_str(include_str!("../data/openspiel-2.0.2.json")).unwrap();
     file["games"][game]["policies"].clone()
 }
 
@@ -154,7 +153,7 @@ fn fraction(text: &str) -> f64 {
 /// always-bet. Only it catches NashConv summed over two seats.
 #[test]
 fn three_player_kuhn_has_its_exact_nash_conv() {
-    let lines = include_str!("../../cardshark-games/tests/conformance/data/kuhn3_values.jsonl");
+    let lines = include_str!("../../../cardshark-games/tests/conformance/data/kuhn3_values.jsonl");
     let tree = tree("kuhn3");
     let at = situations(&tree);
     for (name, policy) in policies(&tree) {

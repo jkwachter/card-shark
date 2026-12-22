@@ -1,6 +1,6 @@
-//! Test games and the walk in 9a's form, shared by the test files of
-//! cardshark-algos.
-#![allow(dead_code, reason = "each test file uses only a part")]
+//! Test games and the walk in 9a's form, shared by the test program
+//! `all` and the unit tests in `src`.
+#![allow(dead_code, reason = "the unit tests in src use only a part")]
 
 use std::collections::BTreeMap;
 
