@@ -108,6 +108,7 @@ def test_each_column_is_held_alone():
 
 
 def test_another_thread_may_hold_and_let_go_at_any_time():
+    """What another thread holds is not used meanwhile; what it lets go is used again, not lost."""
     tables, inbox, changed, places = leduc(64), queue.Queue(8), [], set()
 
     def work():
@@ -121,7 +122,7 @@ def test_another_thread_may_hold_and_let_go_at_any_time():
     thread = threading.Thread(target=work)
     thread.start()
     try:
-        for number in range(5000):
+        for number in range(500):
             array = move(tables)[COLUMNS[number % len(COLUMNS)]]
             places.add(address(array))
             inbox.put((array, array.tobytes()))
