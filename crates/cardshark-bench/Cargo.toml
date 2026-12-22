@@ -9,6 +9,7 @@ publish.workspace = true
 
 # A crate of its own, so that no other crate compiles criterion for its tests.
 [dev-dependencies]
+cardshark-algos = { path = "../cardshark-algos" }
 cardshark-batch = { path = "../cardshark-batch" }
 cardshark-core = { path = "../cardshark-core" }
 cardshark-games = { path = "../cardshark-games" }
@@ -16,4 +17,8 @@ criterion = { version = "=0.8.2", default-features = false, features = ["cargo_b
 
 [[bench]]
 name = "leduc"
+harness = false
+
+[[bench]]
+name = "solvers"
 harness = false
