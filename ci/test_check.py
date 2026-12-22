@@ -93,6 +93,15 @@ class AtOnce(unittest.TestCase):
             self.assertEqual(check.at_once([[sys.executable, "-c", "print('PASSED')"]], lambda: print("PASSED here") or 1), 1)
         self.assertTrue(out.getvalue().endswith("PASSED here\n\nFAILED in this computer; the lines above say where.\n"), out.getvalue())
 
+    def test_a_failure_keeps_its_text_in_a_pipe_of_windows(self):
+        code = ("import sys; sys.path.insert(0, 'ci'); import check; real = check.at_once; sys.argv = ['check.py', '--both']; "
+                "fails = [sys.executable, '-c', 'import sys; sys.stdout.buffer.write((chr(0x2501) * 40).encode()); sys.exit(1)']; "
+                "check.at_once = lambda halves, here: real([fails], lambda: 0); sys.exit(check.main())")
+        environment = {name: value for name, value in os.environ.items() if name != "PYTHONUTF8"} | {"PYTHONIOENCODING": "cp1252"}
+        done = subprocess.run([sys.executable, "-c", code], cwd=check.ROOT, env=environment, capture_output=True)
+        self.assertTrue(done.stdout.decode().replace("\r", "").endswith("\u2501" * 40 + "\nFAILED in the container; the lines above say where.\n"), done)
+        self.assertEqual(done.returncode, 1)
+
     def test_the_container_half_runs_its_commands_in_turn(self):
         say = [[sys.executable, "-c", f"print('{word}')"] for word in ("first", "second")]
         with contextlib.redirect_stdout(io.StringIO()) as out:

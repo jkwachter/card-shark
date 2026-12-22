@@ -253,6 +253,9 @@ def at_once(containers: list[list[str]], here) -> int:
 
 
 def main() -> int:
+    # Into a file or a pipe, Python on Windows writes cp1252, and stops at the first character that it lacks:
+    # the bars of pip, for example. Then nobody learns what failed.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--native", action="store_true", help="on this computer")
