@@ -74,10 +74,11 @@ class Script(StoppingRule):
         self.shown.append(look)
 
     def train(self, **settings):
-        return Trainer(self, "kuhn", stop=self, on_evaluate=self.show, **SETTINGS | settings)
+        return Trainer(self, "kuhn", **{"stop": self, "on_evaluate": self.show} | SETTINGS | settings)
 
 
-def test_a_look_falls_after_a_number_of_updates_and_never_by_the_clock(monkeypatch):
+@pytest.mark.parametrize("told", [True, False])
+def test_a_look_falls_after_a_number_of_updates_and_never_by_the_clock(monkeypatch, told):
     script, ticks = Script(), []
 
     def clock():  # each reading a day later than the one before
@@ -86,12 +87,12 @@ def test_a_look_falls_after_a_number_of_updates_and_never_by_the_clock(monkeypat
         return ticks[-1]
 
     monkeypatch.setattr(module, "time", SimpleNamespace(perf_counter=clock))
-    trainer = script.train()
+    trainer = script.train(on_evaluate=script.show if told else None)
     assert script.calls == ["check", "limits"]
     result = trainer.run()
-    look = ["needs", "clock", "met", "show"]
-    assert script.calls[2:] == ["clock", "on_start", "policy", *look, *2 * UPDATE, *look, *2 * UPDATE, *look]
-    assert result.looks == tuple(script.shown) and [
+    look, again = ["needs", "clock", "met", *["show"] * told], ["policy"] * told  # only if the run goes on
+    assert script.calls[2:] == ["clock", "on_start", "policy", *2 * [*look, *again, *2 * UPDATE], *look]
+    assert result.looks == (tuple(script.shown) or result.looks) and [
         (seen.number, seen.updates, seen.steps, seen.seconds, seen.metrics.get("batches")) for seen in result.looks
     ] == [(0, 0, 0, 86_400, None), (1, 2, 64, 2 * 86_400, 2), (2, 4, 128, 3 * 86_400, 4)]
     assert result.stopped_by == (script, script) and result.seed == 7 and (result.policy.weights == 4).all()
@@ -148,7 +149,7 @@ def test_after_an_interruption_a_trainer_refuses_to_go_on_and_every_look_shown_i
     with pytest.raises(AttributeError):
         trainer.looks = ()
     calls = len(script.calls)
-    with pytest.raises(RuntimeError, match=r"^a Trainer runs once\. To go on from its last checkpoint, use Trainer\.resume"):
+    with pytest.raises(RuntimeError, match="^a Trainer runs once, and this one saved nothing. Start a new one, with checkpoint_dir "):
         trainer.run()
     assert len(script.calls) == calls
 
@@ -161,6 +162,25 @@ def test_a_figure_is_made_from_the_policy_as_it_is_at_the_look(monkeypatch):
     looks = script.train().run().looks
     assert asked == [(script.context.spec, updates) for updates in (0, 2, 4)]
     assert [look.figures["exploitability"].value for look in looks] == [pytest.approx(11 / 24)] * 3
+
+
+def test_the_tables_play_the_policy_that_the_last_update_left(monkeypatch):
+    played, act = [], LinearPolicy.act
+    monkeypatch.setattr(LinearPolicy, "act", lambda self, *given, **named: (
+        played.append(self.weights[0, 0]) or act(self, *given, **named)))
+    Script().train().run()
+    assert played == [updates for updates in range(4) for _step in range(4)]
+
+
+def test_what_a_callback_changes_plays_at_once_but_belongs_to_no_figure(monkeypatch):
+    measured, script = [], Script(needs=("exploitability",))
+    monkeypatch.setitem(module.FIGURES, "exploitability", lambda spec, policy: measured.append(policy.weights[0, 0]))
+    monkeypatch.setattr(script, "show", lambda look: setattr(script, "weights", script.weights + 10))
+    played, act = [], LinearPolicy.act
+    monkeypatch.setattr(LinearPolicy, "act", lambda self, *given, **named: (
+        played.append(self.weights[0, 0]) or act(self, *given, **named)))
+    result = script.train().run()
+    assert measured == [0, 12, 24] and played[::4] == [10, 11, 22, 23] and result.policy.weights[0, 0] == 24
 
 
 def test_the_seed_of_an_interrupted_run_repeats_it_from_the_start():
