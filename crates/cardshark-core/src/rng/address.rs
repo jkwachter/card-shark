@@ -31,6 +31,8 @@ pub enum Origin {
     Benchmark,
     Lobby,
     Test,
+    /// The chance events and moves that a sampling solver makes up.
+    Solver,
 }
 
 impl Origin {
@@ -42,6 +44,7 @@ impl Origin {
             Self::Benchmark => 3,
             Self::Lobby => 4,
             Self::Test => 5,
+            Self::Solver => 6,
         }
     }
 }
