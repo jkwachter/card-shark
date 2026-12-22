@@ -15,7 +15,7 @@ You need what [BUILDING.md](../BUILDING.md#what-you-need) lists under "What you 
    python ci/wheel.py --native
    ```
 
-   The last line names the file, such as `dist/cardshark-0.1.0-cp311-abi3-win_amd64.whl`. One test is skipped on Windows, because it needs Linux.
+   The last line names the file, such as `dist/cardshark-0.1.0-cp311-abi3-win_amd64.whl`. One test is skipped on Windows, because it needs Linux. The tests run in Python 3.11 and 3.15. The first time, uv downloads Python 3.15 to `C:\ProgramData\cardshark\python`, which needs a network connection.
 
 2. **Install it into an empty environment:**
 
@@ -26,7 +26,7 @@ You need what [BUILDING.md](../BUILDING.md#what-you-need) lists under "What you 
 
    This also installs NumPy, its only dependency. Without a network connection, write `uv pip install --offline --python demo-env ...` instead; that works because step 1 left NumPy in uv's cache.
 
-3. **Run the demonstration.** It takes about 15 seconds:
+3. **Run the demonstration.** It takes about 10 seconds:
 
    ```
    demo-env\Scripts\python examples/demo.py
@@ -60,13 +60,13 @@ All figures are in chips per game. Exploitability is the mean of what the two se
 - **Kuhn poker with the three solvers,** CFR+, DCFR and PCFR+, at 30,000 iterations each:
   - the first player's value, within 1e-6 of −1/18, the value of every equilibrium (Kuhn, 1950). PCFR+ comes within about 1e-12;
   - the exploitability of each solution.
-- **PCFR+'s policy in words:** one line for each situation, with its probabilities. In every equilibrium, the first player bets with the J at some rate α from 0 to 1/3, bets with the K at 3α, and calls with the Q at α + 1/3.
+- **PCFR+'s policy in words:** one line for each situation, with its probabilities. In every equilibrium (Kuhn, 1950), the first player bets with the J at some rate α from 0 to 1/3, bets with the K at 3α, and calls with the Q at α + 1/3.
 - **Uniform random play,** where every seat chooses evenly among its legal moves:
   - Kuhn: seat 0 gains 0.375000, seat 1 gains 0.541667, so the exploitability is 0.458333333333333 = 11/24. OpenSpiel: 0.458333333333;
   - Leduc: 2.373611111111111. OpenSpiel: 2.37361111111.
 - **Leduc poker:** CFR+ runs until the exploitability is at most 0.001, which takes about 500 iterations. Its time is marked as rough, because it is one run on one computer.
 - **Kuhn poker with three players and four cards:**
-  - uniform play has NashConv 2.0625, the sum of the three seats' gains;
+  - uniform play has NashConv 2.0625 = 33/16. NashConv is the sum of what each seat gains with its best response;
   - the equilibrium that Szafron, Gibson and Sturtevant published in 2013 has NashConv 0: no seat gains by deviating;
   - its values match the published payoffs −7/240, −1/48 and 1/20.
 
