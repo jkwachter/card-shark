@@ -209,7 +209,11 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
     nothing guarantees that it approaches an equilibrium: read `nash_conv` of the result. Other
     Python threads run during a solve; Ctrl-C stops it within about 0.1 s and keeps nothing.
 
-    algorithm   "cfr+", "dcfr" or "pcfr+". Each name fixes the method and its parameters for good.
+    algorithm   "cfr+", "dcfr", "pcfr+" or "hs-dcfr-30". Each name fixes the method and its parameters
+                for good. "hs-dcfr-30" (Zhang, McAleer and Sandholm, arXiv:2404.09097v2) spreads its
+                schedule over `iterations`, so it takes no `target`. Its average weights iteration t by
+                t^gamma, which reproduces the paper's figures, not by the step-by-step discount that
+                the paper prints (Eq. 3). The paper's proof of convergence covers only the latter.
     iterations  How many iterations at most, at least 1.
     variant     As in `make`.
     target      None, or stop at the first check whose exploitability is at most `target`, in chips
@@ -227,6 +231,9 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
             raise ValueError(f"target is an exploitability, which only two-player zero-sum games have, but "
                              f"{tree.name} has {spec.num_seats} seats. Give iterations alone, then read "
                              "nash_conv of the result")
+        if algorithm == "hs-dcfr-30":
+            raise ValueError(f"target is {target!r}, but hs-dcfr-30 fixes its schedule by iterations and must run "
+                             "all of them. Leave target out")
         target = float(target)
     if seed is not None:
         seed = checked("seed", seed, 0, 2**64 - 1)
