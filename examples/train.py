@@ -18,7 +18,10 @@ TABLES, STEPS = 256, 16  # a learner learns from 16 steps at each of 256 tables 
 
 
 class Reinforce:
-    """REINFORCE with an entropy bonus: actions that won become more likely, and none dies out too early."""
+    """REINFORCE with an entropy bonus: actions that won become more likely, and none dies out too early.
+
+    Plain REINFORCE, without the bonus, does not solve Kuhn: 2 of 10 runs reached an exploitability of
+    0.05 within 10 minutes, with it 10 of 10. See examples/README.md for what was measured."""
 
     def __init__(self, longest, rate=1.0, entropy=0.1):  # longest: the most decisions in one game
         self.longest, self.rate, self.entropy = longest, rate, entropy
@@ -95,7 +98,7 @@ def interrupt(updates_per_look):
     looks = "equal" if resumed.looks == whole.looks else "NOT equal"  # their times are not compared
     same = resumed.policy.weights.tobytes() == whole.policy.weights.tobytes()
     print(f"  All looks are {looks}, times apart. All weights are", "equal, bit for bit." if same else "NOT equal.")
-    print("  This holds on the same machine, with the same NumPy and the same number of threads.")
+    print("  This holds on the same machine and operating system, with the same NumPy and number of threads.")
 
 
 def sample(iterations):

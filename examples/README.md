@@ -82,7 +82,10 @@ All figures are in chips per game. The first player is seat 0. Exploitability is
 
 Exploitability is explained in the section above. Lower is better, and 0 is an equilibrium.
 
-- **A learner of your own.** The class `Reinforce` in the script is a training method as a user writes it: REINFORCE with an entropy bonus, in 27 lines without the empty ones. A `Trainer` does the rest. The learner plays Kuhn poker against itself at 256 tables.
+- **A learner of your own.** The class `Reinforce` in the script is a training method as a user writes it: REINFORCE with an entropy bonus, in 29 lines without the empty ones. A `Trainer` does the rest. The learner plays Kuhn poker against itself at 256 tables.
+  - **Plain REINFORCE, without the bonus, does not solve Kuhn.** Its policy goes round in circles instead of settling near an equilibrium. Two measurements, each with 10 seeds, 256 tables and 16 steps, on Windows 11 with a Ryzen 9 5900HX:
+    - The learner of this script, at commit 4edf0b7 on 2026-12-22, with at most 6,000,000 steps: without the bonus (`entropy=0`) 0 of 10 runs reached 0.05, the best 0.066. With it 10 of 10 did, after at most 921,600 steps.
+    - The same method with a table of scores instead of weights, on 2026-12-21 with cardshark 0.1.0 (Python part as at commit e80724b), with at most 10 minutes: without the bonus 2 of 10 runs touched 0.05 in passing, with it 10 of 10 reached it.
   - For another game, also change `longest=3` wherever the script makes a `Reinforce`. It is the most decisions in one game: 3 in Kuhn, 8 in Leduc. If it is too small, the learner learns something slightly wrong, and nothing tells you.
   - The rule is `exploitability at most 0.05 or 600 s`. It is judged only at a look, a measurement of the present policy, here every 102,400 steps. One step is one decision at one table.
   - Look 0 is before training: every legal move is equally likely, so the exploitability is 11/24, shown as 0.458333. Then it falls.
@@ -90,7 +93,7 @@ Exploitability is explained in the section above. Lower is better, and 0 is an e
   - The run stops at the first look that meets the rule. This does not mean that the learner has settled: trained further, its exploitability can rise above 0.05 again.
 - **A run interrupted and resumed.** The same learner trains twice for 409,600 steps. The second run saves itself at each look. The script sends itself a Ctrl-C at look 3, before that look is saved, and `Trainer.resume` goes on from look 2 with a new learner.
   - Both runs end alike: all looks are equal, except for their times, and all weights are equal bit for bit.
-  - This holds on the same machine with the same NumPy and the same number of threads, if all chance in the learner comes from what its `state_dict` saves, and no limit of time stops the run.
+  - This holds on the same machine and operating system with the same NumPy and the same number of threads, if all chance in the learner comes from what its `state_dict` saves, and no limit of time stops the run.
 - **ES-MCCFR twice,** a solver that deals cards at random instead of walking the whole game. Both runs have seed 7, so they print the same exploitability, and all probabilities of their policies are equal bit for bit. It was `0.0032215455952810113` on Windows and on Linux, both on an x86-64 processor. Another seed gives another policy.
 
 To start again, delete the folder `demo-env`.

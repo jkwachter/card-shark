@@ -4,10 +4,12 @@ import dataclasses
 import importlib.util
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from cardshark import LinearPolicy, StepLimit, Trainer, solve
+from cardshark import LinearPolicy, StepLimit, Trainer, TrainingContext, make, solve
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/train.py"
 SHORT = {"limit": 0.3, "updates_per_look": 3, "iterations": 1_000, "minutes": 0.1}  # a learner that fails ends too
@@ -81,3 +83,20 @@ def test_the_learner_is_short_and_refuses_too_few_steps_before_the_first_game(de
     with pytest.raises(ValueError, match="^steps_per_env is 2, but Reinforce needs at least 3: "):
         trainer.run()
     assert trainer.looks == ()
+
+
+def test_the_learner_leaves_out_the_last_rows_even_where_they_are_finished(demo):
+    """Of five steps, the last two may miss the end of a game of three decisions: to learn from them is a bias."""
+    spec, rows = make("kuhn").spec, (5, 1)
+
+    def learned(changed):
+        learner, returns = demo.Reinforce(longest=3), np.ones(rows)
+        returns[changed] = 2
+        learner.on_start(TrainingContext(spec, 1, 5))
+        learner.observe(SimpleNamespace(observation=np.ones((*rows, *spec.observation_spec.shape)), returns=returns,
+                                        action_mask=np.full((*rows, 5), [False, True, False, True, False]),
+                                        action=np.ones(rows, int), finished=np.ones(rows, bool)))
+        learner.update()
+        return learner.weights.tolist()
+
+    assert [learned(row) != learned([]) for row in range(5)] == [True, True, True, False, False]
