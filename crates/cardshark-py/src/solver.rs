@@ -22,7 +22,12 @@ use crate::spec::choose;
 pub const MAX_NODES: usize = 1_000_000;
 
 /// The algorithms that run, in the order that texts name them.
-const RUNNING: [Algorithm; 3] = [Algorithm::CfrPlus, Algorithm::Dcfr, Algorithm::PcfrPlus];
+const RUNNING: [Algorithm; 4] = [
+    Algorithm::CfrPlus,
+    Algorithm::Dcfr,
+    Algorithm::PcfrPlus,
+    Algorithm::HsDcfr30,
+];
 
 /// How long a solve runs before Python may handle a signal such as Ctrl-C.
 const SIGNALS: Duration = Duration::from_millis(100);
