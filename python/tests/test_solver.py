@@ -90,6 +90,7 @@ def test_each_situation_is_an_information_set_of_openspiel(game, variant, name):
     policy, letters, found = TabularPolicy.uniform(game, variant), LETTERS[name], {}
     for i in range(len(policy)):
         situation, steps = policy.situation(i), str(policy.situation(i)).partition("so far: ")[2].split(", ")
+        assert len(situation.own) == 1 and len(situation.shown) <= 1  # the key below reads these cards only
         moves = "".join("/" if step.endswith(" shown") else letters[step.split()[-1]] for step in steps if step)
         cards = [code.replace("h", "a").replace("s", "b") for code in (*situation.own, *situation.shown, "")]
         legal = "".join(letters[policy.spec.action_spec.names[a]] for a in np.flatnonzero(policy.legal[i]))
