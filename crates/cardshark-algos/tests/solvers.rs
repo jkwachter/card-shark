@@ -261,33 +261,21 @@ fn a_solver_refuses_what_it_cannot_do() {
 /// moves them by 3.8e-5 and 9e-5. Last, the charter's "better than DCFR".
 #[test]
 fn hs_dcfr_equals_a_second_implementation() {
-    let pins: [(&str, &[(u64, f64, f64)]); 2] = [
-        (
-            "kuhn",
-            &[
-                (100, 9.129052734881e-3, 1e-12),
-                (1_000, 4.352889157735e-5, 1e-12),
-            ],
-        ),
-        (
-            "leduc",
-            &[(25, 2.369340808591e-1, 1e-9), (50, 1.749767469315e-1, 1e-6)],
-        ),
-    ];
     let gap = |tree: &TreeHandle, policy| exploitability(tree, &policy).unwrap().value;
-    for (game, pins) in pins {
+    for (game, t, pin, limit) in [
+        ("kuhn", 100, 9.129052734881e-3, 1e-12),
+        ("kuhn", 1_000, 4.352889157735e-5, 1e-12),
+        ("leduc", 25, 2.369340808591e-1, 1e-9),
+        ("leduc", 50, 1.749767469315e-1, 1e-6),
+    ] {
         let tree = tree(game);
         let mut solver = Solver::new(&tree, Algorithm::HsDcfr30, 1_000);
-        for &(t, pin, limit) in pins {
-            while solver.done() < t {
-                solver.iterate();
-            }
-            let ours = gap(&tree, solver.average_policy());
-            assert!(
-                (ours - pin).abs() <= limit,
-                "{game}, t = {t}: {ours:e}, pin {pin:e}"
-            );
-        }
+        (0..t).for_each(|_| solver.iterate());
+        let ours = gap(&tree, solver.average_policy());
+        assert!(
+            (ours - pin).abs() <= limit,
+            "{game}, t = {t}: {ours:e}, pin {pin:e}"
+        );
     }
     let kuhn = tree("kuhn");
     let [hs, dcfr] =
