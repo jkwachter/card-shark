@@ -19,17 +19,17 @@ use crate::spec::choose;
 type Situation = (usize, Vec<String>, Vec<String>, Steps);
 type Steps = Vec<(Option<usize>, String)>;
 
-/// Every information state where a seat decides, with its key, in key order.
+/// The situation of every information state where a seat decides, in key order.
 #[pyfunction]
 pub fn situations(
     py: Python<'_>,
     game_id: &str,
     options: &Bound<'_, PyDict>,
-) -> PyResult<Vec<(Vec<u8>, Situation)>> {
+) -> PyResult<Vec<Situation>> {
     let (_, variant) = choose(game_id, options)?;
     // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
     let found = py.detach(|| visit_game(&variant, Walk));
-    Ok(found.into_iter().collect())
+    Ok(found.into_values().collect())
 }
 
 struct Walk;

@@ -1,11 +1,13 @@
 """The solver face: solve, best response, NashConv, exploitability and the tabular policy."""
 
 import _thread
+import json
 import pickle
 import sys
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -16,6 +18,11 @@ from cardshark._native import MAX_NODES
 
 THREE = {"players": 3, "ranks": 4}
 CODES = {"kuhn": ("J", "Q", "K", "A"), "leduc": ("Jh", "Js", "Qh", "Qs", "Kh", "Ks")}  # by card type
+# OpenSpiel's information sets, an independent reference (task 9a), with its letters for our words.
+OPENSPIEL = json.loads((Path(__file__).parents[2] / "crates/cardshark-algos/tests/data/openspiel-2.0.2.json")
+                       .read_text(encoding="utf-8"))["games"]
+LETTERS = {"kuhn": {"fold": "p", "check": "p", "call": "b", "bet": "b"}, "kuhn3": {"check": "k", "bet": "b", "fold": "f",
+           "call": "c"}, "leduc": {"fold": "f", "check": "c", "call": "c", "bet": "r", "raise": "r"}}
 
 # The bits of f64 that crates/cardshark-algos/tests/python_face.rs pins for the same figures in Rust.
 UNIFORM, CFR_PLUS_50 = 0x4002_fd27_d27d_27d2, 0x3fa1_785e_1778_d1f0
@@ -64,7 +71,6 @@ def test_each_key_of_a_table_finds_its_row_whose_situation_shows_what_the_seat_s
     start, slices = 0, {}
     for part in env.spec.observation_spec.fields:
         slices[part.name], start = slice(start, start + int(np.prod(part.shape))), start + int(np.prod(part.shape))
-    assert [key for key, _ in cardshark._native.situations(game, variant)] == list(policy.keys)
     step, games = env.reset(), 0
     while games < 1000:
         for key, mask, seen in zip(step.info_state_key, step.action_mask, step.observation):
@@ -73,8 +79,22 @@ def test_each_key_of_a_table_finds_its_row_whose_situation_shows_what_the_seat_s
             assert situation.own == (CODES[game][np.argmax(seen[slices["own card"]])],)
             shown = seen[slices["open card"]] if "open card" in slices else []
             assert situation.shown == tuple(CODES[game][i] for i in np.flatnonzero(shown))
+            steps = str(situation).split(", ")  # no card of another seat among the steps:
+            assert {step.split()[-2] for step in steps if step.endswith(" shown")} <= set(situation.shown)
         step = env.step([rng.choice(np.flatnonzero(mask)) for mask in step.action_mask])
         games += int(step.terminated.sum())
+
+
+@pytest.mark.parametrize("game, variant, name", [("kuhn", {}, "kuhn"), ("kuhn", THREE, "kuhn3"), ("leduc", {}, "leduc")])
+def test_each_situation_is_an_information_set_of_openspiel(game, variant, name):
+    policy, letters, found = TabularPolicy.uniform(game, variant), LETTERS[name], {}
+    for i in range(len(policy)):
+        situation, steps = policy.situation(i), str(policy.situation(i)).partition("so far: ")[2].split(", ")
+        moves = "".join("/" if step.endswith(" shown") else letters[step.split()[-1]] for step in steps if step)
+        cards = [code.replace("h", "a").replace("s", "b") for code in (*situation.own, *situation.shown, "")]
+        legal = "".join(letters[policy.spec.action_spec.names[a]] for a in np.flatnonzero(policy.legal[i]))
+        found[f"{situation.seat + 1}|{cards[0]}|{cards[1]}|{moves}"] = legal
+    assert found == dict(map(tuple, OPENSPIEL[name]["information_sets"]))  # all distinct, legal actions equal
 
 
 def test_a_policy_keeps_its_arrays_and_comes_back_from_pickle_checked(leduc):

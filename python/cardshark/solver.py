@@ -327,7 +327,7 @@ def _shown(value):
 @cache
 def _situations(game_id, options):
     found = []
-    for _, (seat, own, shown, happened) in _native.situations(game_id, dict(options)):
+    for seat, own, shown, happened in _native.situations(game_id, dict(options)):
         steps = [f"{word} shown" if by is None else f"seat {by} {word}" for by, word in happened]
         text = f"so far: {', '.join(steps)}" if steps else "nothing has happened yet"
         found.append(Situation(seat, tuple(own), tuple(shown), tuple(step for step in happened if step[0] is not None),
