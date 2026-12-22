@@ -66,7 +66,8 @@ pub fn tree<'py>(
     let built = py.detach(|| cardshark_games::tree(&variant, max_nodes));
     let tree = built.map_err(|error| match error {
         TreeError::TooLarge { max_nodes } => PyValueError::new_err(format!(
-            "the game tree of {name} has more than {max_nodes} nodes; exact solving works only on small games; use a smaller variant"
+            "the game tree of {name} has more than {} nodes. Exact solving works only on small games: use a smaller variant",
+            thousands(max_nodes)
         )),
         error => refuse(error),
     })?;
@@ -168,6 +169,14 @@ pub fn solve<'py>(
     let average = solver.average_policy();
     let probs = average.probs().iter().flat_map(|p| p.to_ne_bytes());
     Ok((PyBytes::new(py, &probs.collect::<Vec<_>>()), solver.done()))
+}
+
+fn thousands(number: usize) -> String {
+    let (mut text, len) = (number.to_string(), number.to_string().len());
+    for at in (1..len).rev().filter(|at| (len - at) % 3 == 0) {
+        text.insert(at, ',');
+    }
+    text
 }
 
 fn refuse(error: impl ToString) -> PyErr {

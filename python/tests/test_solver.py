@@ -64,6 +64,7 @@ def test_each_key_of_a_table_finds_its_row_whose_situation_shows_what_the_seat_s
     start, slices = 0, {}
     for part in env.spec.observation_spec.fields:
         slices[part.name], start = slice(start, start + int(np.prod(part.shape))), start + int(np.prod(part.shape))
+    assert [key for key, _ in cardshark._native.situations(game, variant)] == list(policy.keys)
     step, games = env.reset(), 0
     while games < 1000:
         for key, mask, seen in zip(step.info_state_key, step.action_mask, step.observation):
@@ -159,8 +160,8 @@ def test_the_limit_on_nodes_lies_far_above_leduc_and_is_named_when_reached():
     assert cardshark.solver._tree(make_vec("leduc", 1).spec).nodes == 9457 and 9457 * 100 < MAX_NODES
     with pytest.raises(ValueError) as refused:
         cardshark._native.tree("leduc", {}, "leduc", 9456)
-    assert str(refused.value) == ("the game tree of leduc has more than 9456 nodes; exact solving works only on "
-                                  "small games; use a smaller variant")
+    assert str(refused.value) == ("the game tree of leduc has more than 9,456 nodes. Exact solving works only on "
+                                  "small games: use a smaller variant")
 
 
 SPEC = make_vec("leduc", 1).spec
@@ -254,9 +255,10 @@ def test_a_key_of_another_game_finds_no_row():
 def test_a_policy_comes_from_a_mapping_and_from_float32_rows_divided_by_their_sums():
     rows = dict(zip(KEYS, PROBS.tolist()))
     assert np.array_equal(TabularPolicy.from_mapping(SPEC, rows).probs, PROBS)
-    logits = np.random.default_rng(2).normal(size=PROBS.shape).astype(np.float32) * UNIFORM_LEDUC.legal
-    softmax = np.where(UNIFORM_LEDUC.legal, np.exp(logits), 0)
+    with pytest.raises(TypeError, match="^rows must be a mapping of each key to its probabilities, not list$"):
+        TabularPolicy.from_mapping(SPEC, list(rows))
+    softmax = np.exp(np.random.default_rng(2).normal(size=PROBS.shape).astype(np.float32)) * UNIFORM_LEDUC.legal
     probs = TabularPolicy(SPEC, KEYS, softmax / softmax.sum(axis=1, keepdims=True)).probs
     assert np.abs(probs.sum(axis=1) - 1).max() < 1e-15 and probs.dtype == np.float64
-    made = cardshark.Evaluation(0.5, "chips_per_game", "gain", 0, True, "cfr+", None)
+    made = cardshark.Evaluation(0.5, "chips_per_game", "gain", 0, True, "cfr+", None)  # no "after None iterations"
     assert str(made) == "gain for seat 0: 0.5 chips per game (exact), of the average policy of cfr+"

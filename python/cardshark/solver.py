@@ -92,7 +92,7 @@ class Situation:
     Rely on its fields; its text may become clearer in a later version.
 
     seat     The seat that decides.
-    own      Codes of the cards only this seat sees, such as ("K",) or ("Qh",).
+    own      Codes of the cards this seat sees that are not shown to every seat, such as ("K",) or ("Qh",).
     shown    Codes of the cards every seat sees, such as ("Ks",).
     actions  Every action this seat has seen, in order, as (seat, word): ((0, "check"), (1, "bet")).
     """
@@ -116,10 +116,11 @@ class TabularPolicy:
 
     spec    A GameSpec, from `env.spec` or `policy.spec`.
     keys    Every information state of the game where a seat decides, each once, in any order. Keep
-            them as bytes: a NumPy array of bytes drops their trailing zero bytes.
-    probs   Shape (I, A): row j belongs to the key given at place j. Rows of float32 may be off by
-            100 float32 epsilons per action and are divided by their sum; others must add up to 1
-            within 1e-9.
+            them as bytes in a list or tuple: a NumPy array of bytes drops their trailing zero bytes,
+            and the keys then no longer match.
+    probs   Shape (I, A): row j belongs to the key given at place j. Rows of float32 may miss 1 by a
+            little (about 6e-5 with five actions, at most 1e-4) and are then divided by their sum;
+            other rows must add up to 1 within 1e-9.
     algorithm, iterations, seed    How the policy was made, if a solver made it.
 
     It checks everything once, copies the arrays, sorts the keys and moves the rows of `probs` with
@@ -162,6 +163,8 @@ class TabularPolicy:
     @classmethod
     def from_mapping(cls, spec, rows) -> "TabularPolicy":
         """A policy from a mapping of each key to its probabilities. Same checks as the constructor."""
+        if not isinstance(rows, Mapping):
+            raise TypeError(f"rows must be a mapping of each key to its probabilities, not {type(rows).__name__}")
         if isinstance(spec, GameSpec):
             tree, width = _tree(spec), spec.action_spec.num_actions
             for key, row in rows.items():
@@ -308,12 +311,11 @@ def _tree(spec):
 
 def _difference(old, new):
     """The first field that differs, as "action_spec.version", and its two values."""
-    for name, value in old.items():
-        if isinstance(value, dict) and value != new[name]:
-            inner, value, other = _difference(value, new[name])
-            return f"{name}.{inner}", value, other
-        if value != new[name]:
-            return name, value, new[name]
+    name = next(name for name in old if old[name] != new[name])
+    if isinstance(old[name], dict):
+        inner, *values = _difference(old[name], new[name])
+        return f"{name}.{inner}", *values
+    return name, old[name], new[name]
 
 
 def _shown(value):
@@ -324,9 +326,8 @@ def _shown(value):
 
 @cache
 def _situations(game_id, options):
-    """Each row of a game in words, once."""
     found = []
-    for seat, own, shown, happened in _native.situations(game_id, dict(options)):
+    for _, (seat, own, shown, happened) in _native.situations(game_id, dict(options)):
         steps = [f"{word} shown" if by is None else f"seat {by} {word}" for by, word in happened]
         text = f"so far: {', '.join(steps)}" if steps else "nothing has happened yet"
         found.append(Situation(seat, tuple(own), tuple(shown), tuple(step for step in happened if step[0] is not None),
@@ -345,7 +346,7 @@ def _rows(probs, tree, order, names):
     if probs.shape != tree.legal.shape:
         raise ValueError(f"probs has shape {probs.shape}, but must have shape {tree.legal.shape}: "
                          "one row for each key and one column for each action")
-    within = 100 * float(np.finfo(np.float32).eps) * probs.shape[1] if probs.dtype == np.float32 else 1e-9
+    within = min(1e-4, 100 * float(np.finfo(np.float32).eps) * probs.shape[1]) if probs.dtype == np.float32 else 1e-9
     probs, legal = probs.astype(np.float64), tree.legal[order]
     for j, a in np.argwhere(~((probs >= 0) & (probs <= 1)))[:1]:
         raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 to 1")

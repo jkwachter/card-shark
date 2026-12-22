@@ -13,23 +13,23 @@ use pyo3::types::PyDict;
 
 use crate::spec::choose;
 
-/// The seat that decides, the codes of the cards only it sees and of those
-/// everybody sees, and what it has seen happen, in order: `(Some(seat), word)`
-/// for an action, `(None, code)` for a card that was shown.
+/// The seat that decides, the codes of the cards it sees that are not shown to
+/// every seat and of those that are, and what it has seen happen, in order:
+/// `(Some(seat), word)` for an action, `(None, code)` for a shown card.
 type Situation = (usize, Vec<String>, Vec<String>, Steps);
 type Steps = Vec<(Option<usize>, String)>;
 
-/// The situation of every information state where a seat decides, in key order.
+/// Every information state where a seat decides, with its key, in key order.
 #[pyfunction]
 pub fn situations(
     py: Python<'_>,
     game_id: &str,
     options: &Bound<'_, PyDict>,
-) -> PyResult<Vec<Situation>> {
+) -> PyResult<Vec<(Vec<u8>, Situation)>> {
     let (_, variant) = choose(game_id, options)?;
     // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
     let found = py.detach(|| visit_game(&variant, Walk));
-    Ok(found.into_values().collect())
+    Ok(found.into_iter().collect())
 }
 
 struct Walk;
@@ -78,9 +78,7 @@ fn situation<G: Game>(game: &G, seat: Seat, own: &SeatView, public: &SeatView) -
     let code = |card: &CardType| game.deck().label(*card).code().to_owned();
     let seen = |view: &SeatView| -> Vec<CardType> {
         let places = view.knowledge().places();
-        places
-            .flat_map(|cards| cards.shown.iter().copied())
-            .collect()
+        places.flat_map(|cards| cards.shown.to_vec()).collect()
     };
     let shown = seen(public);
     let mut happened = Vec::new();
@@ -94,8 +92,14 @@ fn situation<G: Game>(game: &G, seat: Seat, own: &SeatView, public: &SeatView) -
             happened.extend(cards.map(|card| (None, code(card))));
         }
     }
-    let only_own = seen(own).into_iter().filter(|card| !shown.contains(card));
-    let own = only_own.map(|card| code(&card)).collect();
+    let mut only_own = seen(own);
+    for card in &shown {
+        // Each shown card once: a deck may hold equal cards.
+        if let Some(at) = only_own.iter().position(|c| c == card) {
+            only_own.remove(at);
+        }
+    }
+    let own = only_own.iter().map(code).collect();
     let shown = shown.iter().map(code).collect();
     (seat.index(), own, shown, happened)
 }
