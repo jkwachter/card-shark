@@ -81,7 +81,7 @@ def test_a_look_falls_after_a_number_of_updates_and_never_by_the_clock(monkeypat
 
     def clock():  # each reading a day later than the one before
         script.call("clock")
-        ticks.append(86_400.0 * len(ticks))
+        ticks.append(86_400.0 * len(ticks) + 5)
         return ticks[-1]
 
     monkeypatch.setattr(module, "time", SimpleNamespace(perf_counter=clock))
