@@ -98,7 +98,8 @@ def interrupt(updates_per_look):
     looks = "equal" if resumed.looks == whole.looks else "NOT equal"  # their times are not compared
     same = resumed.policy.weights.tobytes() == whole.policy.weights.tobytes()
     print(f"  All looks are {looks}, times apart. All weights are", "equal, bit for bit." if same else "NOT equal.")
-    print("  This holds on the same machine and operating system, with the same NumPy and number of threads.")
+    print("  This holds because this learner repeats itself exactly, on the same machine and operating\n"
+          "  system, with the same NumPy and number of threads.")
 
 
 def sample(iterations):
