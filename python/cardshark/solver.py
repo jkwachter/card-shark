@@ -9,7 +9,7 @@ from numbers import Real
 import numpy as np
 
 from cardshark import _native
-from cardshark.agents.policy import shown, sum_tolerance
+from cardshark.agents.policy import Policy, check_probabilities, refuse_memory, shown, sum_tolerance
 from cardshark.env.spec import GameSpec, read
 from cardshark.env.whole import checked, whole
 
@@ -109,8 +109,9 @@ class Situation:
         return self._text
 
 
-class TabularPolicy:
+class TabularPolicy(Policy):
     """A probability for every action at every information state of a game, with the key of each row.
+    It is a `Policy`, so it can play.
 
     An information state is everything a seat has seen when it decides; `step.info_state_key` names
     it. Row i belongs to `keys[i]`. Row numbers may change between versions of cardshark; keys do
@@ -132,8 +133,6 @@ class TabularPolicy:
     """
 
     def __init__(self, spec, keys, probs, *, algorithm=None, iterations=None, seed=None):
-        if not isinstance(spec, GameSpec):
-            raise ValueError(f"spec is {spec!r}, but must be a GameSpec, such as env.spec or policy.spec")
         tree, order, seen = _tree(spec), [], {}
         for j, key in enumerate(keys):
             if not isinstance(key, bytes):
@@ -175,12 +174,57 @@ class TabularPolicy:
                                      f"must have {width}, one for each action")
         return cls(spec, list(rows), list(rows.values()))
 
+    @classmethod
+    def from_policy(cls, spec, policy) -> "TabularPolicy":
+        """Any `Policy` as a table: its probabilities at every information state, asked in one call.
+
+        Each answer may depend on its own row only. To test that, it asks twice more, with half of
+        the rows changed and the others in their places, and refuses a row that moves by more than
+        1e-6. Then it asks the last row alone, within 1e-3, because float32 rounds differently there.
+        This finds accidents, such as a layer that normalises over the batch; it proves nothing. A
+        policy that answers differently for another number of rows does not play as measured.
+        """
+        tree, kind = _tree(spec), type(policy).__name__
+        if not isinstance(policy, Policy):
+            raise ValueError(f"{kind} is not a cardshark.Policy, which exploitability needs. Derive it from Policy "
+                             "and write probabilities")
+        refuse_memory(policy)
+        _refuse_own_act(policy)
+        observation = _situations(spec.game_id, tuple(spec.variant.items()))[1]
+
+        def ask(rows):  # Copies in and out: the policy may write to its arrays, or answer in the same one each time.
+            probs = np.array(policy.probabilities(observation[rows], tree.legal[rows]))
+            check_probabilities(probs, tree.legal[rows], spec.action_spec.names)
+            return probs
+
+        every = np.arange(len(tree.keys))
+        probs, even = ask(every), every % 2 == 0
+        # Copies of one row, because the other rows in another order would leave their mean as it was. Then one row, as
+        # a lobby asks: there an honest network of float32 may move by up to 1e-4.
+        for rows, kept, limit in ((np.where(even, every, 0), even, 1e-6), (np.where(even, 1, every), ~even, 1e-6),
+                                  (every[-1:], slice(None), 1e-3)):
+            moved = (np.abs(ask(rows) - probs[rows]) > limit).any(axis=1)
+            for i in rows[kept][moved[kept]][:1]:
+                raise ValueError(f"probabilities of row {i} changed when other rows changed. Each answer may depend on "
+                                 "its own row only, not on other rows or on chance. A network must be in evaluation "
+                                 "mode")
+        return cls(spec, tree.keys, probs)
+
+    def probabilities(self, observation, action_mask):
+        """The row of each observation, which must be as the environment gave it."""
+        rows = _by_observation(self.spec.game_id, tuple(self.spec.variant.items()))
+        found = [rows.get(row.tobytes()) for row in np.asarray(observation, np.float32)]
+        if None in found:
+            raise ValueError(f"observation[{found.index(None)}] belongs to no information state of {self._tree.name}. "
+                             "Pass it as the environment gave it: float32, not scaled")
+        return self.probs[found]
+
     def situation(self, i) -> Situation:
         """Row i in words: who decides, the cards that seat sees, and the actions it has seen."""
         number = whole(i)
         if number is None or not 0 <= number < len(self.keys):
             raise IndexError(f"i is {i!r}, but must be from 0 to {len(self.keys) - 1}")
-        return _situations(self.spec.game_id, tuple(self.spec.variant.items()))[number]
+        return _situations(self.spec.game_id, tuple(self.spec.variant.items()))[0][number]
 
     def row(self, key) -> int:
         """The row number of a key, such as `step.info_state_key`.
@@ -322,6 +366,8 @@ def _built(game_id, options):
 
 def _tree(spec):
     """The tree of the spec's game, refused if this version of cardshark plays it otherwise."""
+    if not isinstance(spec, GameSpec):
+        raise ValueError(f"spec is {spec!r}, but must be a GameSpec, such as env.spec or policy.spec")
     tree = _built(spec.game_id, tuple(spec.variant.items()))
     if spec != tree.spec:
         if spec.to_dict() == tree.spec.to_dict():  # such as an observation_spec that is a dict
@@ -350,17 +396,30 @@ def _shown(value):
 
 @cache
 def _situations(game_id, options):
-    found = []
-    for seat, own, shown, happened in _native.situations(game_id, dict(options)):
+    """Every information state in words, and what its seat observes there, both in key order."""
+    situations, rows = _native.situations(game_id, dict(options))
+    found, shape = [], _built(game_id, options).spec.observation_spec.shape
+    for seat, own, shown, happened in situations:
         steps = [f"{word} shown" if by is None else f"seat {by} {word}" for by, word in happened]
         text = f"so far: {', '.join(steps)}" if steps else "nothing has happened yet"
         found.append(Situation(seat, tuple(own), tuple(shown), tuple(step for step in happened if step[0] is not None),
                                f"seat {seat} holds {', '.join(own)}; {text}"))
-    return tuple(found)
+    return tuple(found), np.frombuffer(rows, np.float32).reshape(-1, *shape)
+
+
+@cache
+def _by_observation(game_id, options):
+    """The row number of each observation."""
+    seen = _situations(game_id, options)[1]
+    rows = {row.tobytes(): i for i, row in enumerate(seen)}
+    if len(rows) < len(seen):
+        raise ValueError(f"two information states of {_built(game_id, options).name} have the same observation, so "
+                         "this table cannot be looked up by observation. Use row(key)")
+    return rows
 
 
 def _words(tree, i):
-    return str(_situations(tree.spec.game_id, tuple(tree.spec.variant.items()))[i])
+    return str(_situations(tree.spec.game_id, tuple(tree.spec.variant.items()))[0][i])
 
 
 def _rows(probs, tree, order, names):
@@ -407,11 +466,24 @@ def _iterations(iterations):
     return checked("iterations", number, 1, 2**64 - 1)
 
 
+def _refuse_own_act(policy):
+    if policy.act != Policy.act.__get__(policy):  # in its class, set on the object, or lent from another policy
+        raise ValueError(f"{type(policy).__name__} has an act of its own, so it may play differently from its "
+                         "probabilities, which is what exploitability measures. Remove act, or use StepLimit or TimeLimit")
+
+
 def _check(policy):
-    if not isinstance(policy, TabularPolicy):
-        kind = type(policy).__name__
-        raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. "
-                         "A mapping of keys to probabilities becomes one with TabularPolicy.from_mapping(spec, rows)")
+    """Refuse what is no table, and a table that does not play the rows it stores."""
+    kind = type(policy).__name__
+    if isinstance(policy, TabularPolicy):
+        _refuse_own_act(policy)
+        if policy.probabilities != TabularPolicy.probabilities.__get__(policy):
+            raise ValueError(f"{kind} has probabilities of its own, so it does not play the rows it stores. Make a table "
+                             "of what it plays with TabularPolicy.from_policy(spec, policy)")
+    else:
+        way = ("Make one with TabularPolicy.from_policy(spec, policy)" if isinstance(policy, Policy) else
+               "A mapping of keys to probabilities becomes one with TabularPolicy.from_mapping(spec, rows)")
+        raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. {way}")
 
 
 def _evaluate(policy, what, seat=0):

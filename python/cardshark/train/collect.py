@@ -5,6 +5,7 @@ from hashlib import sha256
 
 import numpy as np
 
+from cardshark.agents.policy import refuse_memory
 from cardshark.train.learner import Batch
 
 NEEDED = ("observe", "update", "policy", "state_dict", "load_state_dict")
@@ -57,13 +58,10 @@ class Collector:
 
     def _agent(self):
         agent = self.learner.policy()
-        kind = type(agent).__name__
         if not callable(getattr(agent, "act", None)):
             raise ValueError(f"policy() returned {_a(agent)}, which has no method act. Return a cardshark.Policy or "
                              "another agent")
-        if getattr(agent, "stateful", False):
-            raise ValueError(f"{kind} says stateful = True, but agents with memory are planned and not available yet. "
-                             "Leave it out and decide from the observation alone")
+        refuse_memory(agent)
         return agent
 
     def _act(self, step):
