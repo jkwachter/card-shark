@@ -47,7 +47,8 @@ class StoppingRule:
         return {}
 
     def met(self, looks) -> tuple["StoppingRule", ...]:
-        """The simple rules that are met at the last of `looks`, which holds all looks so far; or ()."""
+        """The simple rules that are met at the last of `looks`, which holds all looks so far; or ().
+        Those joined by `&` are named only if all of them are met."""
         return (self,) if self._holds(looks) else ()
 
 

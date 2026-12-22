@@ -8,7 +8,7 @@ import pytest
 
 import cardshark
 from cardshark import LinearPolicy, Policy, TrainingContext, make_vec
-from cardshark.train.collect import Collector, agent_rng
+from cardshark.train.collect import Collector, _returns, agent_rng
 
 GAMES = [("kuhn", None), ("kuhn", {"players": 3, "ranks": 4}), ("leduc", None)]
 LONGEST = [3, 5, 8]  # the most decisions in one game, as the text of Batch says
@@ -176,3 +176,14 @@ def test_the_package_asks_for_no_ml_library():
                 names = [getattr(node, "module", None) or name.name for name in node.names]
                 asked |= {name.split(".")[0] for name in names}
     assert "numpy" in asked and not asked & {"torch", "jax", "tensorflow"}
+
+
+def test_what_is_won_before_the_end_of_a_game_counts_from_its_step_on():
+    """No game pays before its end yet; trick games will. The first game ends at step 2, the second not at all."""
+    won = np.array([1, 2, 4, 8, 16], np.float32)
+    rewards = np.stack([np.stack([won, 10 * won], axis=1)] * 2, axis=1)  # seat 1 wins ten times as much, at both tables
+    over = np.arange(5)[:, None].repeat(2, axis=1) == 2
+    seat = np.array([[0, 0], [0, 1], [0, 0], [0, 1], [0, 0]])  # table 0: always seat 0; table 1: in turn
+    returns, finished = _returns(rewards, over, seat)
+    assert np.array_equal(returns, [[7, 7], [6, 60], [4, 4], [np.nan] * 2, [np.nan] * 2], equal_nan=True)
+    assert np.array_equal(finished, [[True] * 2] * 3 + [[False] * 2] * 2)

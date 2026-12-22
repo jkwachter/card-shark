@@ -70,7 +70,8 @@ class TrainingResult:
     """What a run gave.
 
     policy      The policy of the last look, not the best of the run.
-    stopped_by  Every simple stopping rule that was met at the last look.
+    stopped_by  The simple stopping rules that were met at the last look. Those joined by `&` are named
+                only if all of them were met.
     looks       All looks, the one before training first.
     seed        The seed in use, also if the system chose it.
     """
@@ -197,9 +198,11 @@ class Trainer:
         """Train until the stopping rule is met."""
         if self._ran:
             raise RuntimeError("a Trainer runs once" + (
+                ", and this one saved nothing. Start a new one, with checkpoint_dir if you may want to go on later"
+                if not self._folder else
                 f". To go on from its last checkpoint, use Trainer.resume({self._folder.shown}, learner) with a new learner"
-                if self._folder else ", and this one saved nothing. Start a new one, with checkpoint_dir if you may want "
-                                     "to go on later"))
+                if self._folder.holds_run() else
+                ", and this one stopped before its first save. Start a new one; it may use the same checkpoint_dir"))
         if self._folder and not self._looks:  # another Trainer may have begun there since
             self._folder.claim()
         self._ran, self._began = True, time.perf_counter()

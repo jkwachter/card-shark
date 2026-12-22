@@ -272,7 +272,14 @@ def test_a_folder_says_what_it_holds(paused, tmp_path, monkeypatch):
     for nothing in (cut_off, tmp_path / "nowhere", folder / FILE):
         with pytest.raises(ValueError, match='" holds no checkpoint. It must be a folder that a Trainer was given as checkpoint_dir$'):
             Trainer.resume(nothing, Full())
-    first.run()
+    stopped = train(Full(), cut_off, stop=StepLimit(1))
+    stopped._on_evaluate = lambda look: (_ for _ in ()).throw(KeyboardInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        stopped.run()
+    with pytest.raises(RuntimeError, match="^a Trainer runs once, and this one stopped before its first save. Start a new "
+                                           "one; it may use the same checkpoint_dir$"):
+        stopped.run()
+    first.run()  # in the same folder
     with pytest.raises(ValueError, match="already holds a run"):  # not when it was made, but now
         second.run()
     with pytest.raises(RuntimeError) as error:
