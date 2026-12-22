@@ -5,9 +5,9 @@ import importlib.util
 import json
 import os
 import pickle
+import platform
 import shutil
-import subprocess
-import sys
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -67,17 +67,6 @@ class Forgets(Full):
 
     def load_state_dict(self, state):
         super().load_state_dict(state | {"slots": self.slots})
-
-
-ELSEWHERE = {}
-
-
-class Elsewhere(Forgets):
-    """Hides its momentum in its module, where only a new process misses it."""
-
-    def on_start(self, context):
-        super().on_start(context)
-        self.slots = ELSEWHERE.setdefault("slots", self.slots)
 
 
 def train(learner, folder, game=KUHN, looks=4, **settings):
@@ -159,33 +148,13 @@ def test_a_run_resumed_at_any_look_ends_like_one_that_never_stopped(tmp_path, un
         assert [part["first_look"] for part in resumed._segments] == [0, number + 1]
 
 
-def test_in_a_new_process_too_and_hidden_state_is_seen(paused, tmp_path):
-    (folder, whole), rule = paused, StepLimit(STEPS * 4)
-    for kind in (Forgets, Elsewhere):
-        ELSEWHERE.clear()
-        learner = kind()
-        end = ends(train(learner, None), learner)
-        ELSEWHERE.clear()
-        train(kind(), tmp_path / kind.__name__, looks=2).run()
-        learner = kind()
-        hidden = ends(Trainer.resume(tmp_path / kind.__name__, learner, stop=rule), learner) == later(end, 2)
-        assert hidden == (kind is Elsewhere)  # only a new process sees what lies in a module
-    good, bad = in_new_processes([("Full", folder, 4), ("Elsewhere", tmp_path / "Elsewhere", 4)])
-    assert good == digest(later(whole, 2)) and len(bad) == 64 and bad != digest(later(end, 2))
-
-
-def digest(end):
-    return hashlib.sha256(repr(end).encode()).hexdigest()
-
-
-def in_new_processes(runs):
-    """The digest of each run's end: (name of the learner, folder, updates in all). They run at the same time."""
-    code = ("import sys, importlib.util as u; s = u.spec_from_file_location('own', sys.argv[1]); m = u.module_from_spec(s); "
-            "s.loader.exec_module(m); learner, rule = getattr(m, sys.argv[2])(), m.StepLimit(m.STEPS * int(sys.argv[4])); "
-            "print(m.digest(m.ends(m.Trainer.resume(sys.argv[3], learner, stop=rule), learner)))")
-    started = [subprocess.Popen([sys.executable, "-c", code, __file__, *map(str, words)], stdout=subprocess.PIPE, text=True)
-               for words in runs]
-    return [one.communicate()[0].strip() for one in started]
+def test_state_that_a_learner_hides_in_itself_is_missed(tmp_path):
+    """So the comparison above can turn red. State hidden in a module is missed only by a new process: those
+    take seconds, so python/close/test_resume_in_new_processes.py shows it, and the check does not."""
+    learner, resumed = Forgets(), Forgets()
+    end = ends(train(learner, None), learner)
+    train(Forgets(), tmp_path / "run", looks=2).run()
+    assert ends(Trainer.resume(tmp_path / "run", resumed, stop=StepLimit(STEPS * 4)), resumed) != later(end, 2)
 
 
 def without(*names):
@@ -204,7 +173,7 @@ def test_a_checkpoint_without_any_one_of_its_fields_is_damaged(paused):
     fields = [(name,) for name in content] + [("run", name) for name in run]
     fields += [("run", "settings", name) for name in run["settings"]] + [("run", "segments", 0, name) for name in run["segments"][0]]
     fields += [("run", "looks", -1, name) for name in run["looks"][-1] if name != "games"]  # None anyway
-    assert len(fields) == 5 + 5 + 6 + 7 + 6
+    assert len(fields) == 5 + 5 + 6 + 8 + 6
     for field in fields:
         change(folder, without(*field), parts)
         with pytest.raises(ValueError, match="is damaged, so the run cannot go on from it"):
@@ -303,7 +272,14 @@ def test_a_folder_says_what_it_holds(paused, tmp_path, monkeypatch):
     for nothing in (cut_off, tmp_path / "nowhere", folder / FILE):
         with pytest.raises(ValueError, match='" holds no checkpoint. It must be a folder that a Trainer was given as checkpoint_dir$'):
             Trainer.resume(nothing, Full())
-    first.run()
+    stopped = train(Full(), cut_off, stop=StepLimit(1))
+    stopped._on_evaluate = lambda look: (_ for _ in ()).throw(KeyboardInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        stopped.run()
+    with pytest.raises(RuntimeError, match="^a Trainer runs once, and this one stopped before its first save. Start a new "
+                                           "one; it may use the same checkpoint_dir$"):
+        stopped.run()
+    first.run()  # in the same folder
     with pytest.raises(ValueError, match="already holds a run"):  # not when it was made, but now
         second.run()
     with pytest.raises(RuntimeError) as error:
@@ -401,6 +377,7 @@ class Tensor:
     ({"net": {"bias": Tensor()}}, 'state_dict()["net"]["bias"] is a Tensor, but a checkpoint holds only NumPy arrays, numbers, text, '
      "None, and lists, tuples and dicts of them. Turn it into an array, and back in load_state_dict"),
     ({"a": [1, np.array([None])]}, 'state_dict()["a"][1] is an array of object, but a checkpoint holds only '),
+    ({"a": OrderedDict()}, 'state_dict()["a"] is an OrderedDict, but a checkpoint holds only '),  # it would come back as a dict
     ({0: {(1, 2): 3}}, "state_dict()[0] has the key (1, 2), but in a checkpoint a key must be text or a whole number"),
     ([1], "state_dict() returned a list, but must return a dict"),
 ])
@@ -491,7 +468,7 @@ def test_a_run_that_goes_on_with_something_else_says_so(paused):
 
     def put(content):
         first = content["run"]["segments"][0]
-        content["run"]["segments"] = [first | {"numpy": "1.0", "learner": "Reinforce"}, first | {"numpy": "1.1"}, first]
+        content["run"]["segments"] = [first | {"numpy": "1.0", "system": "Plan 9", "learner": "Reinforce"}, first | {"numpy": "1.1"}, first]
 
     change(folder, put)
     learner = Full()
@@ -499,7 +476,8 @@ def test_a_run_that_goes_on_with_something_else_says_so(paused):
         resumed = Trainer.resume(folder, learner)
     assert [str(one.message) for one in told] == [
         f"parts of this run used NumPy 1.0 and 1.1 and it goes on with {np.__version__}, so it may not end bit for bit like an "
-        "uninterrupted one", "parts of this run used the learner Reinforce and it goes on with Full. If that is another method, "
+        "uninterrupted one", f"parts of this run used Plan 9 and it goes on with {platform.system()}, so it may not end bit for "
+        "bit like an uninterrupted one", "parts of this run used the learner Reinforce and it goes on with Full. If that is another method, "
         "start a new run"]
     assert told[0].filename == __file__ and ends(resumed, learner) == later(whole, 2)
 

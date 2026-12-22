@@ -127,6 +127,9 @@ class Folder:
         if names:
             raise ValueError(f"checkpoint_dir is {self.shown}, which is not empty. Name a new or an empty folder")
 
+    def holds_run(self) -> bool:
+        return (self.path / FILE).exists()
+
     def write(self, content, arrays):
         """Replace the checkpoint. Whatever happens meanwhile, a whole one is there: the old or the new."""
         content = {"format": FORMAT, "cardshark": _native.__version__} | content

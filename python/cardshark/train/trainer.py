@@ -1,5 +1,6 @@
 """The loop of a training run: play, learn, look, stop."""
 
+import platform
 import time
 import warnings
 from collections.abc import Mapping
@@ -23,7 +24,7 @@ FIGURES = {"exploitability": lambda spec, policy: exploitability(TabularPolicy.f
 # What a checkpoint holds, beside the learner's state and the unfinished games.
 RUN = "spec settings looks segments tables"
 SETTINGS = "game_id variant num_envs steps_per_env updates_per_look seed"
-SEGMENT = "first_look stop stopped_by cardshark numpy processor learner"
+SEGMENT = "first_look stop stopped_by cardshark numpy system processor learner"
 
 
 @dataclass(frozen=True, eq=False)
@@ -69,7 +70,8 @@ class TrainingResult:
     """What a run gave.
 
     policy      The policy of the last look, not the best of the run.
-    stopped_by  Every simple stopping rule that was met at the last look.
+    stopped_by  The simple stopping rules that were met at the last look. Those joined by `&` are named
+                only if all of them were met.
     looks       All looks, the one before training first.
     seed        The seed in use, also if the system chose it.
     """
@@ -91,8 +93,9 @@ class Trainer:
     steps_per_env     How many steps each table plays before each update.
     updates_per_look  How many updates lie between two looks. For Kuhn, start with 256 tables, 16
                       steps and 25 updates.
-    seed              One number, as in `make`. The same seed and settings give the same run, if your
-                      learner repeats itself and no limit of time stops it.
+    seed              One number, as in `make`. The same seed and settings give the same run on the same
+                      machine and operating system, with the same NumPy and the same number of threads,
+                      if your learner repeats itself and no limit of time stops it.
     checkpoint_dir    None, or a new or empty folder where the run saves itself at each look, for
                       `Trainer.resume`. Only the newest state is kept. With the seed in it, it gives
                       away every hand of the run: it is for training only.
@@ -127,7 +130,8 @@ class Trainer:
         self._looks, self._ran = (), False
         # Where the run began or went on, under which rule and with what.
         self._segments = [{"first_look": 0, "stop": stop.to_dict(), "stopped_by": [], "cardshark": _native.__version__,
-                           "numpy": np.__version__, "processor": processor(), "learner": type(learner).__qualname__}]
+                           "numpy": np.__version__, "system": platform.system(), "processor": processor(),
+                           "learner": type(learner).__qualname__}]
         self._folder = None if checkpoint_dir is None else Folder(checkpoint_dir)
         if self._folder:
             self._folder.claim()
@@ -146,10 +150,10 @@ class Trainer:
         on_evaluate  Give the same one if it changes the learner. What it remembers itself is not saved.
                      It must change the learner given here, not the old one.
 
-        A resumed run ends bit for bit like an uninterrupted one on the same machine with the same NumPy
-        and the same number of threads, if the learner's update is deterministic and no `TimeLimit` stops
-        it. Deterministic means: all chance comes from generators in `state_dict`, and nothing depends on
-        the order of a set. The work since the last look is done again.
+        A resumed run ends bit for bit like an uninterrupted one on the same machine and operating system,
+        with the same NumPy and the same number of threads, if the learner's update is deterministic and
+        no `TimeLimit` stops it. Deterministic means: all chance comes from generators in `state_dict`,
+        and nothing depends on the order of a set. The work since the last look is done again.
 
         `run` replaces the checkpoint. Copy the folder before you try something.
         """
@@ -194,9 +198,11 @@ class Trainer:
         """Train until the stopping rule is met."""
         if self._ran:
             raise RuntimeError("a Trainer runs once" + (
+                ", and this one saved nothing. Start a new one, with checkpoint_dir if you may want to go on later"
+                if not self._folder else
                 f". To go on from its last checkpoint, use Trainer.resume({self._folder.shown}, learner) with a new learner"
-                if self._folder else ", and this one saved nothing. Start a new one, with checkpoint_dir if you may want "
-                                     "to go on later"))
+                if self._folder.holds_run() else
+                ", and this one stopped before its first save. Start a new one; it may use the same checkpoint_dir"))
         if self._folder and not self._looks:  # another Trainer may have begun there since
             self._folder.claim()
         self._ran, self._began = True, time.perf_counter()
@@ -262,8 +268,8 @@ def _parse(content, arrays):
 
 def _warn(before, now):
     """Say what may make this run end otherwise: parts of it ran with something else."""
-    for name, called in (("cardshark", "cardshark "), ("numpy", "NumPy "), ("processor", "the processor "),
-                         ("learner", "the learner ")):
+    for name, called in (("cardshark", "cardshark "), ("numpy", "NumPy "), ("system", ""),
+                         ("processor", "the processor "), ("learner", "the learner ")):
         if others := [other for other in dict.fromkeys(part[name] for part in before) if other != now[name]]:
             text = f"parts of this run used {called}{' and '.join(others)} and it goes on with {now[name]}"
             text += (". If that is another method, start a new run" if name == "learner" else

@@ -13,8 +13,9 @@ class Learner(Protocol):
 
     A learner may also have `on_start(context)`. It is called once, before anything else, also in a
     resumed run, with a `TrainingContext`. The order is `on_start`, in a resumed run
-    `load_state_dict`, `policy`; then again and again `observe`, `update`, `policy`. After each call of
-    `on_evaluate`, `policy` is asked once more, because the call may have changed the learner.
+    `load_state_dict`, `policy`; then again and again `observe`, `update`, `policy`. If the run goes
+    on after a call of `on_evaluate`, `policy` is asked once more, because the call may have changed the
+    learner.
     """
 
     def observe(self, batch):
