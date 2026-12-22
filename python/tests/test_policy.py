@@ -32,6 +32,16 @@ def test_act_draws_by_the_rule_that_never_changes():
     assert np.mean(np.array(drawn)[:, 0] == 3) == pytest.approx(0.5, abs=0.1)
 
 
+@pytest.mark.parametrize("number, expected", [(0.0, [1, 0, 1]), (np.nextafter(1, 0), [2, 1, 1])])
+def test_the_smallest_and_the_largest_number_also_draw_an_action_with_a_chance(number, expected):
+    class Drawn:
+        def random(self, size):
+            return np.full(size, number)
+
+    rows = np.array([[0, 0.5, 0.49999, 0], [0.1, 0.89999, 0, 0], [0, 0.99999, 0, 0]], np.float32)  # just below 1
+    assert Fixed(rows).act(SEEN, LEGAL, rng=Drawn())[0].tolist() == expected
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_a_linear_policy_is_a_softmax_over_the_legal_actions(dtype):
     weights = np.random.default_rng(4).normal(size=(5, 4)).astype(dtype)
