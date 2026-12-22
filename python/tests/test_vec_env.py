@@ -115,7 +115,47 @@ def test_after_an_interruption_nothing_goes_on_without_reset(call, actions, wher
     if call is not make:
         with pytest.raises(StaleStepError):
             step.info_state_key
+        with pytest.raises(RuntimeError, match="interrupted"):
+            env._unfinished()
     assert (np.asarray(env.reset().game_number) == 1).all() and env.step(actions)
+
+
+@pytest.mark.parametrize("seed, first_env", [(7, 5), (range(20, 84), 0)])
+def test_another_environment_goes_on_with_unfinished_games(seed, first_env):
+    one, two = (make_vec("leduc", 64, seed=seed, first_env=first_env) for _ in range(2))
+    with pytest.raises(RuntimeError, match="no game has been dealt yet"):
+        one._unfinished()
+    rng, step = np.random.default_rng(1), one.reset()
+    for _ in range(9):
+        step = one.step(choose(rng, step))
+    assert step.terminated.any() and not step.terminated.all()
+    saved = one._unfinished()
+    with pytest.raises(ValueError):
+        two._go_on(saved | {"format": 0})
+    twin = two._go_on(saved)
+    assert all(np.array_equal(getattr(twin, name), getattr(step, name)) for name in NOW)
+    assert twin.info_state_key == step.info_state_key and not any(getattr(twin, name).any() for name in OLD_GAME[:-1])
+    for _ in range(30):
+        actions = choose(rng, step)
+        step, twin = one.step(actions), two.step(actions)
+        assert same(step, twin)
+    assert same(one.reset(), two.reset()) and same(one.reset(seed), two.reset(seed))
+
+
+def test_if_going_on_fails_at_the_end_the_old_games_go_on(monkeypatch):
+    class Full:
+        def observe(self):
+            raise MemoryError
+
+    env = make_vec("leduc", 4, seed=7)
+    env.reset()
+    saved = env._unfinished()
+    keys = env.step([1] * 4).info_state_key
+    now = env._unfinished()
+    monkeypatch.setattr(env, "_start", lambda seed, unfinished: (seed, Full()))
+    with pytest.raises(MemoryError):
+        env._go_on(saved)
+    assert env._unfinished() == now != saved and env._tables.info_state_key() == keys
 
 
 def test_a_seat_also_wins_through_the_steps_of_others():

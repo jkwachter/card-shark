@@ -18,13 +18,16 @@ use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyUserWarning, PyValueErro
 use pyo3::types::{IntoPyDict, PyBytes, PyDict, PyString, PyTuple};
 use pyo3::{ffi, intern, prelude::*};
 
-use columns::{AnyTables, Memory, SetUp, SetUpError};
+use columns::{AnyTables, Memory, SetUp, SetUpError, Unfinished};
 use pool::{Full, Lent, Pool};
 use spec::choose;
 
 const BUSY: &str = "another thread is using this environment. Give each thread its own";
 const BROKEN: &str = "an earlier call stopped halfway, so some tables have moved and others have \
                       not. Make a new environment";
+
+/// The format of `Tables.unfinished`. A field more or less needs a new number.
+const UNFINISHED_FORMAT: u64 = 1;
 
 /// The memory of one column, for as long as an array shows it.
 #[pyclass(frozen)]
@@ -81,9 +84,11 @@ struct Tables {
 #[pymethods]
 impl Tables {
     /// One seed for all tables, or one for each. Whoever calls this has checked
-    /// that there are tables, and that their numbers and seeds fit.
+    /// that there are tables, and that their numbers and seeds fit. With what
+    /// `unfinished` gave, the tables go on with those games and not with
+    /// `first_game`; if one does not fit, this is a `ValueError`.
     #[new]
-    #[pyo3(signature = (game_id, options, tables, seeds, origin, first_env, first_game, max_held_mb=None))]
+    #[pyo3(signature = (game_id, options, tables, seeds, origin, first_env, first_game, max_held_mb=None, unfinished=None))]
     #[expect(clippy::too_many_arguments, reason = "`make` names them all")]
     fn new(
         py: Python<'_>,
@@ -95,8 +100,12 @@ impl Tables {
         first_env: u32,
         first_game: u64,
         max_held_mb: Option<usize>,
+        unfinished: Option<Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let (game, variant) = choose(game_id, options)?;
+        let unfinished = unfinished
+            .map(|saved| read_unfinished(&saved, tables as usize))
+            .transpose()?;
         let origin = match origin {
             "training" => Origin::Training,
             "evaluation" => Origin::Evaluation,
@@ -108,6 +117,7 @@ impl Tables {
             origin,
             first_env,
             first_game,
+            unfinished,
             units_per_point: game.metadata(&variant).return_scale,
         };
         let made = py.detach(|| visit_game(&variant, set_up));
@@ -192,6 +202,19 @@ impl Tables {
     fn legal_actions<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let legal = self.run(py, self.lock()?, |tables| tables.legal_actions())?;
         legal.iter().map(|legal| words(py, legal)).collect()
+    }
+
+    /// The game at each table and the actions taken in it, to set up tables that
+    /// go on alike. **For training only:** with the seed it gives away every hand,
+    /// so it belongs in a checkpoint and never in a learner, a log or a model.
+    fn unfinished<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let games = self.run(py, self.lock()?, |tables| tables.unfinished())?;
+        let (game, actions): (Vec<_>, Vec<_>) = games.into_iter().unzip();
+        let saved = PyDict::new(py);
+        saved.set_item("format", UNFINISHED_FORMAT)?;
+        saved.set_item("game", game)?;
+        saved.set_item("actions", actions)?;
+        Ok(saved)
     }
 }
 
@@ -343,6 +366,26 @@ impl Tables {
         let error = class.call1((row, row, seat, refusal.action, &refusal.name, legal))?;
         Ok(PyErr::from_value(error))
     }
+}
+
+/// What `Tables.unfinished` gave, perhaps as it came back from a file. No text
+/// here shows an action.
+fn read_unfinished(saved: &Bound<'_, PyAny>, tables: usize) -> PyResult<Vec<Unfinished>> {
+    let read = || {
+        let format: u64 = saved.get_item("format")?.extract()?;
+        if format != UNFINISHED_FORMAT {
+            let text = format!("it has format {format}, not {UNFINISHED_FORMAT}");
+            return Err(PyValueError::new_err(text));
+        }
+        let game: Vec<u64> = saved.get_item("game")?.extract()?;
+        let actions: Vec<Vec<i64>> = saved.get_item("actions")?.extract()?;
+        if saved.len()? != 3 || [game.len(), actions.len()] != [tables; 2] {
+            let text = format!("it must have three fields, two of them with {tables} entries");
+            return Err(PyValueError::new_err(text));
+        }
+        Ok(game.into_iter().zip(actions).collect())
+    };
+    read().map_err(|error| PyValueError::new_err(format!("unfinished cannot be read: {error}")))
 }
 
 /// Arrays in reference cycles count as held until this has run.

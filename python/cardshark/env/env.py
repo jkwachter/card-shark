@@ -125,6 +125,29 @@ class VecEnv(_Environment):
             raise RuntimeError(self._waiting)
         return self._show(self._moving(self._tables.step, actions))
 
+    def _unfinished(self) -> dict:
+        """The game at each table and the actions in it so far, for a checkpoint of a training run.
+
+        With the seed, it gives away every hand. Refused after an interrupted call, because the tables
+        may then hold a step that nobody has seen.
+        """
+        if self._waiting:
+            raise RuntimeError(self._waiting)
+        return self._tables.unfinished()
+
+    def _go_on(self, unfinished) -> VecStep:
+        """Put new tables with these games in the place of the old ones, for an environment that was
+        set up like the one that gave them. Returns its last step again, without what that step ended.
+
+        If a game cannot be rebuilt, a `ValueError` says so. After any error, nothing has changed.
+        """
+        if unfinished is None:  # it would deal new games
+            raise ValueError("there are no games to go on with")
+        _, tables = self._start(self.seed, unfinished)
+        columns = self._moving(tables.observe)
+        self._tables = tables
+        return self._show(columns)
+
     def _show(self, columns):
         step, self._waiting = VecStep(**columns), None
         step._now = self._now = [self._tables]

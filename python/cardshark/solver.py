@@ -1,5 +1,6 @@
 """Exact solving of small games: tabular solvers, best response, NashConv and exploitability."""
 
+import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
@@ -8,10 +9,11 @@ from numbers import Real
 import numpy as np
 
 from cardshark import _native
+from cardshark.agents.policy import Policy, check_probabilities, refuse_memory, shown, sum_tolerance
 from cardshark.env.spec import GameSpec, read
 from cardshark.env.whole import checked, whole
 
-RUNNING, KNOWN = _native.algorithms()
+ALGORITHMS = _native.algorithms()
 
 
 @dataclass(frozen=True)
@@ -70,7 +72,7 @@ class Solution:
     average_policy  The average strategy over all iterations, which is what approaches an equilibrium.
     algorithm       The algorithm as given.
     iterations      How many iterations ran; fewer than asked if `target` was reached.
-    seed            The seed in use; None for algorithms without random numbers.
+    seed            The seed in use, also if the system chose it; None for algorithms without random numbers.
     values          What each seat wins on average when every seat follows `average_policy`.
     nash_conv       NashConv of `average_policy`.
     exploitability  Exploitability of `average_policy`; None unless the game is two-player zero-sum.
@@ -107,8 +109,9 @@ class Situation:
         return self._text
 
 
-class TabularPolicy:
+class TabularPolicy(Policy):
     """A probability for every action at every information state of a game, with the key of each row.
+    It is a `Policy`, so it can play.
 
     An information state is everything a seat has seen when it decides; `step.info_state_key` names
     it. Row i belongs to `keys[i]`. Row numbers may change between versions of cardshark; keys do
@@ -130,8 +133,6 @@ class TabularPolicy:
     """
 
     def __init__(self, spec, keys, probs, *, algorithm=None, iterations=None, seed=None):
-        if not isinstance(spec, GameSpec):
-            raise ValueError(f"spec is {spec!r}, but must be a GameSpec, such as env.spec or policy.spec")
         tree, order, seen = _tree(spec), [], {}
         for j, key in enumerate(keys):
             if not isinstance(key, bytes):
@@ -173,12 +174,57 @@ class TabularPolicy:
                                      f"must have {width}, one for each action")
         return cls(spec, list(rows), list(rows.values()))
 
+    @classmethod
+    def from_policy(cls, spec, policy) -> "TabularPolicy":
+        """Any `Policy` as a table: its probabilities at every information state, asked in one call.
+
+        Each answer may depend on its own row only. To test that, it asks twice more, with half of
+        the rows changed and the others in their places, and refuses a row that moves by more than
+        1e-6. Then it asks the last row alone, within 1e-3, because float32 rounds differently there.
+        This finds accidents, such as a layer that normalises over the batch; it proves nothing. A
+        policy that answers differently for another number of rows does not play as measured.
+        """
+        tree, kind = _tree(spec), type(policy).__name__
+        if not isinstance(policy, Policy):
+            raise ValueError(f"{kind} is not a cardshark.Policy, which exploitability needs. Derive it from Policy "
+                             "and write probabilities")
+        refuse_memory(policy)
+        _refuse_own_act(policy)
+        observation = _situations(spec.game_id, tuple(spec.variant.items()))[1]
+
+        def ask(rows):  # Copies in and out: the policy may write to its arrays, or answer in the same one each time.
+            probs = np.array(policy.probabilities(observation[rows], tree.legal[rows]))
+            check_probabilities(probs, tree.legal[rows], spec.action_spec.names)
+            return probs
+
+        every = np.arange(len(tree.keys))
+        probs, even = ask(every), every % 2 == 0
+        # Copies of one row, because the other rows in another order would leave their mean as it was. Then one row, as
+        # a lobby asks: there an honest network of float32 may move by up to 1e-4.
+        for rows, kept, limit in ((np.where(even, every, 0), even, 1e-6), (np.where(even, 1, every), ~even, 1e-6),
+                                  (every[-1:], slice(None), 1e-3)):
+            moved = (np.abs(ask(rows) - probs[rows]) > limit).any(axis=1)
+            for i in rows[kept][moved[kept]][:1]:
+                raise ValueError(f"probabilities of row {i} changed when other rows changed. Each answer may depend on "
+                                 "its own row only, not on other rows or on chance. A network must be in evaluation "
+                                 "mode")
+        return cls(spec, tree.keys, probs)
+
+    def probabilities(self, observation, action_mask):
+        """The row of each observation, which must be as the environment gave it."""
+        rows = _by_observation(self.spec.game_id, tuple(self.spec.variant.items()))
+        found = [rows.get(row.tobytes()) for row in np.asarray(observation, np.float32)]
+        if None in found:
+            raise ValueError(f"observation[{found.index(None)}] belongs to no information state of {self._tree.name}. "
+                             "Pass it as the environment gave it: float32, not scaled")
+        return self.probs[found]
+
     def situation(self, i) -> Situation:
         """Row i in words: who decides, the cards that seat sees, and the actions it has seen."""
         number = whole(i)
         if number is None or not 0 <= number < len(self.keys):
             raise IndexError(f"i is {i!r}, but must be from 0 to {len(self.keys) - 1}")
-        return _situations(self.spec.game_id, tuple(self.spec.variant.items()))[number]
+        return _situations(self.spec.game_id, tuple(self.spec.variant.items()))[0][number]
 
     def row(self, key) -> int:
         """The row number of a key, such as `step.info_state_key`.
@@ -204,39 +250,58 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
     """Compute an approximate equilibrium of a game such as "leduc" with a tabular solver, and return
     its average policy.
 
-    The algorithm has no default, so the same call gives the same policy in every later version. The
-    average policy, not the last iterate, is what converges. With three seats the solver runs, but
-    nothing guarantees that it approaches an equilibrium: read `nash_conv` of the result. Other
-    Python threads run during a solve; Ctrl-C stops it within about 0.1 s and keeps nothing.
+    The algorithm has no default, so the same call gives the same policy in every later version; for
+    "es-mccfr" that takes a `seed`. The average policy, not the last iterate, is what converges. With
+    three seats the solver runs, but nothing guarantees that it approaches an equilibrium: read
+    `nash_conv` of the result. Other Python threads run during a solve; Ctrl-C stops it within about
+    0.1 s and keeps nothing.
 
-    algorithm   "cfr+", "dcfr" or "pcfr+". Each name fixes the method and its parameters for good.
+    algorithm   "cfr+", "dcfr", "pcfr+", "hs-dcfr-30" or "es-mccfr". Each name fixes the method and its
+                parameters for good.
+                "hs-dcfr-30" (Zhang, McAleer and Sandholm, arXiv:2404.09097v2) spreads its
+                schedule over `iterations`, so it takes no `target`. Its average weights iteration t by
+                t^gamma, which reproduces the paper's figures, not by the step-by-step discount that
+                the paper prints (Eq. 3). The paper's proof of convergence covers only the latter.
+                "es-mccfr" samples cards and the other seat's actions instead of walking the whole game:
+                cheaper, less exact iterations. Two seats only.
     iterations  How many iterations at most, at least 1.
     variant     As in `make`.
     target      None, or stop at the first check whose exploitability is at most `target`, in chips
-                per game. Checked after every 100th iteration and after the last. Checking draws no
-                random numbers and changes no iterate. Two-player zero-sum games only. See
-                `exploitability`.
-    seed        Only for algorithms that draw random numbers; none of those runs yet.
+                per game. Checked after every 100th iteration, for "es-mccfr" after every 10,000th, and
+                after the last. Checking draws no random numbers and changes no iterate. Two-player
+                zero-sum games only. See `exploitability`.
+    seed        Only for "es-mccfr". The same seed, `iterations` and `target` give the same policy bit
+                for bit, on Windows and Linux. Without a seed the system chooses, and `Solution.seed`
+                says what it chose.
     """
     spec = _spec(game_id, variant)
     tree, algorithm, iterations = _tree(spec), _algorithm(algorithm), _iterations(iterations)
+    if algorithm == "es-mccfr" and spec.num_seats != 2:
+        others = _or(f'"{name}"' for name in ALGORITHMS if name != algorithm)
+        raise ValueError(f"es-mccfr runs with two seats only, but {tree.name} has {spec.num_seats}. Use {others}")
     if target is not None:
         if isinstance(target, bool) or not isinstance(target, Real) or not target > 0:
             raise ValueError(f"target is {target!r}, but must be a number above 0, in chips per game")
         if not _two_zero_sum(spec):
             raise ValueError(f"target is an exploitability, which only two-player zero-sum games have, but "
-                             f"{tree.name} has {spec.num_seats} seats. Give iterations alone, then read "
+                             f"{tree.name} {_unfit(spec)}. Give iterations alone, then read "
                              "nash_conv of the result")
+        if algorithm == "hs-dcfr-30":
+            raise ValueError(f"target is {target!r}, but hs-dcfr-30 fixes its schedule by iterations and must run "
+                             "all of them. Leave target out")
         target = float(target)
     if seed is not None:
         seed = checked("seed", seed, 0, 2**64 - 1)
-        raise ValueError(f"seed is {seed}, but {algorithm} uses no random numbers, so it would change "
-                         "nothing. Leave seed out")
-    probs, done = _native.solve(tree.handle, algorithm, iterations, target)
+        if algorithm != "es-mccfr":
+            raise ValueError(f"seed is {seed}, but {algorithm} uses no random numbers, so it would change "
+                             "nothing. Leave seed out")
+    elif algorithm == "es-mccfr":
+        seed = secrets.randbits(64)
+    probs, done = _native.solve(tree.handle, algorithm, iterations, target, seed)
     probs = np.frombuffer(probs, np.float64).reshape(tree.legal.shape)
-    policy = TabularPolicy(spec, tree.keys, probs, algorithm=algorithm, iterations=done)
+    policy = TabularPolicy(spec, tree.keys, probs, algorithm=algorithm, iterations=done, seed=seed)
     conv = nash_conv(policy)
-    return Solution(policy, algorithm, done, None, tuple(_evaluate(policy, "values")), conv,
+    return Solution(policy, algorithm, done, seed, tuple(_evaluate(policy, "values")), conv,
                     _halve(conv) if _two_zero_sum(spec) else None)
 
 
@@ -272,7 +337,7 @@ def exploitability(policy) -> Evaluation:
     _check(policy)
     if not _two_zero_sum(policy.spec):
         raise ValueError(f"exploitability is defined for two-player zero-sum games, but {policy._tree.name} "
-                         f"has {policy.spec.num_seats} seats. Use nash_conv(policy), the sum of the seats' gains")
+                         f"{_unfit(policy.spec)}. Use nash_conv(policy), the sum of the seats' gains")
     return _halve(nash_conv(policy))
 
 
@@ -301,8 +366,12 @@ def _built(game_id, options):
 
 def _tree(spec):
     """The tree of the spec's game, refused if this version of cardshark plays it otherwise."""
+    if not isinstance(spec, GameSpec):
+        raise ValueError(f"spec is {spec!r}, but must be a GameSpec, such as env.spec or policy.spec")
     tree = _built(spec.game_id, tuple(spec.variant.items()))
     if spec != tree.spec:
+        if spec.to_dict() == tree.spec.to_dict():  # such as an observation_spec that is a dict
+            raise ValueError("spec holds the right data in the wrong types. Use env.spec or policy.spec")
         name, old, new = _difference(spec.to_dict(), tree.spec.to_dict())
         raise ValueError(f"the spec is for another version of {spec.game_id}: its {name} is {_shown(old)}, but "
                          f"this version of cardshark has {_shown(new)}. Use the version of cardshark that made "
@@ -327,17 +396,30 @@ def _shown(value):
 
 @cache
 def _situations(game_id, options):
-    found = []
-    for seat, own, shown, happened in _native.situations(game_id, dict(options)):
+    """Every information state in words, and what its seat observes there, both in key order."""
+    situations, rows = _native.situations(game_id, dict(options))
+    found, shape = [], _built(game_id, options).spec.observation_spec.shape
+    for seat, own, shown, happened in situations:
         steps = [f"{word} shown" if by is None else f"seat {by} {word}" for by, word in happened]
         text = f"so far: {', '.join(steps)}" if steps else "nothing has happened yet"
         found.append(Situation(seat, tuple(own), tuple(shown), tuple(step for step in happened if step[0] is not None),
                                f"seat {seat} holds {', '.join(own)}; {text}"))
-    return tuple(found)
+    return tuple(found), np.frombuffer(rows, np.float32).reshape(-1, *shape)
+
+
+@cache
+def _by_observation(game_id, options):
+    """The row number of each observation."""
+    seen = _situations(game_id, options)[1]
+    rows = {row.tobytes(): i for i, row in enumerate(seen)}
+    if len(rows) < len(seen):
+        raise ValueError(f"two information states of {_built(game_id, options).name} have the same observation, so "
+                         "this table cannot be looked up by observation. Use row(key)")
+    return rows
 
 
 def _words(tree, i):
-    return str(_situations(tree.spec.game_id, tuple(tree.spec.variant.items()))[i])
+    return str(_situations(tree.spec.game_id, tuple(tree.spec.variant.items()))[0][i])
 
 
 def _rows(probs, tree, order, names):
@@ -347,7 +429,7 @@ def _rows(probs, tree, order, names):
     if probs.shape != tree.legal.shape:
         raise ValueError(f"probs has shape {probs.shape}, but must have shape {tree.legal.shape}: "
                          "one row for each key and one column for each action")
-    within = min(1e-4, 100 * float(np.finfo(np.float32).eps) * probs.shape[1]) if probs.dtype == np.float32 else 1e-9
+    within = sum_tolerance(probs)
     probs, legal = probs.astype(np.float64), tree.legal[order]
     for j, a in np.argwhere(~((probs >= 0) & (probs <= 1)))[:1]:
         raise ValueError(f"probs[{j}, {a}] is {float(probs[j, a])!r}, but must be a number from 0 to 1")
@@ -357,7 +439,7 @@ def _rows(probs, tree, order, names):
     sums = probs.sum(axis=1)
     for j in np.flatnonzero(np.abs(sums - 1) > within)[:1]:
         raise ValueError(f"probs[{j}] adds up to {float(sums[j])!r}, but must add up to 1 within "
-                         f"{f'{within:.0e}'.replace('e-0', 'e-')} ({_words(tree, order[j])})")
+                         f"{shown(within)} ({_words(tree, order[j])})")
     rows = np.empty_like(probs)
     rows[order] = probs if within == 1e-9 else probs / sums[:, None]
     rows.flags.writeable = False
@@ -371,13 +453,10 @@ def _spec(game_id, variant):
 
 
 def _algorithm(name):
-    shown, names = f'"{name}"' if isinstance(name, str) else repr(name), [f'"{n}"' for n in RUNNING]
-    if isinstance(name, str) and name in RUNNING:
+    shown, names = f'"{name}"' if isinstance(name, str) else repr(name), [f'"{n}"' for n in ALGORITHMS]
+    if isinstance(name, str) and name in ALGORITHMS:
         return name
-    if isinstance(name, str) and name in KNOWN:
-        raise ValueError(f"algorithm is {shown}, which is planned but not available yet. Use {_or(names)}")
-    must = "one of " + ", ".join(names) if len(names) > 2 else _or(names)
-    raise ValueError(f"algorithm is {shown}, but must be {must}")
+    raise ValueError(f"algorithm is {shown}, but must be one of {', '.join(names)}")
 
 
 def _iterations(iterations):
@@ -387,11 +466,24 @@ def _iterations(iterations):
     return checked("iterations", number, 1, 2**64 - 1)
 
 
+def _refuse_own_act(policy):
+    if policy.act != Policy.act.__get__(policy):  # in its class, set on the object, or lent from another policy
+        raise ValueError(f"{type(policy).__name__} has an act of its own, so it may play differently from its "
+                         "probabilities, which is what exploitability measures. Remove act, or use StepLimit or TimeLimit")
+
+
 def _check(policy):
-    if not isinstance(policy, TabularPolicy):
-        kind = type(policy).__name__
-        raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. "
-                         "A mapping of keys to probabilities becomes one with TabularPolicy.from_mapping(spec, rows)")
+    """Refuse what is no table, and a table that does not play the rows it stores."""
+    kind = type(policy).__name__
+    if isinstance(policy, TabularPolicy):
+        _refuse_own_act(policy)
+        if policy.probabilities != TabularPolicy.probabilities.__get__(policy):
+            raise ValueError(f"{kind} has probabilities of its own, so it does not play the rows it stores. Make a table "
+                             "of what it plays with TabularPolicy.from_policy(spec, policy)")
+    else:
+        way = ("Make one with TabularPolicy.from_policy(spec, policy)" if isinstance(policy, Policy) else
+               "A mapping of keys to probabilities becomes one with TabularPolicy.from_mapping(spec, rows)")
+        raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. {way}")
 
 
 def _evaluate(policy, what, seat=0):
@@ -405,6 +497,11 @@ def _halve(conv):  # As OpenSpiel defines it: exploitability is NashConv / 2.
 
 def _two_zero_sum(spec):
     return spec.num_seats == 2 and spec.payoff == "zero-sum"
+
+
+def _unfit(spec):
+    """Why a game that is not `_two_zero_sum` has no exploitability."""
+    return "is not zero-sum" if spec.num_seats == 2 else f"has {spec.num_seats} seats"
 
 
 def _or(items):

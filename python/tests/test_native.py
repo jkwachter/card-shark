@@ -1,5 +1,6 @@
 """The engine as Python sees it. Users never call `Tables` themselves."""
 
+import json
 import pickle
 import sys
 import threading
@@ -186,6 +187,46 @@ def test_after_a_stop_halfway_every_call_says_so():
     for call in (*readers, tables.deal_again, lambda: tables.step([1] * 8)):
         with pytest.raises(RuntimeError, match="an earlier call stopped halfway.* Make a new environment"):
             call()
+
+
+@pytest.mark.parametrize("game", ["kuhn", "leduc"])
+def test_tables_rebuilt_from_a_file_go_on_alike(game):
+    tables = Tables(game, {}, 64, [7], "evaluation", 3, 5)
+    for _ in range(61):
+        tables.step(tables.random_actions())
+    saved = tables.unfinished()
+    assert list(saved) == ["format", "game", "actions"] and saved["format"] == 1
+    assert [] in saved["actions"] and max(map(len, saved["actions"])) > 1
+    twin = Tables(game, {}, 64, [7], "evaluation", 3, 0, unfinished=json.loads(json.dumps(saved)))
+    assert twin.unfinished() == saved == tables.unfinished()
+    step, other = tables.observe(), twin.observe()
+    for _ in range(40):
+        assert same(step, other) and tables.info_state_key() == twin.info_state_key()
+        actions = tables.random_actions()
+        assert actions == twin.random_actions()
+        step, other = tables.step(actions), twin.step(actions)
+
+
+GOOD = {"format": 1, "game": [4, 0], "actions": [[1, 3], []]}
+
+
+@pytest.mark.parametrize("saved, text", [
+    (GOOD | {"format": 2, "game": None}, "cannot be read: ValueError: it has format 2, not 1"),
+    ({"format": 1, "game": [4, 0]}, "cannot be read: KeyError: 'actions'"),
+    (GOOD | {"shuffle": [0, 0]}, "three fields, two of them with 2 entries"),
+    (GOOD | {"game": [4]}, "three fields, two of them with 2 entries"),
+    (GOOD | {"actions": [[1, 3]]}, "three fields, two of them with 2 entries"),
+    (GOOD | {"game": [-4, 0]}, "cannot be read: OverflowError"),
+    (GOOD | {"actions": [["1"], []]}, "cannot be read: TypeError"),
+    ([4, 0], "cannot be read: TypeError"),
+    (GOOD | {"game": [4, 2**48]}, "game number 281474976710656 is too large"),
+    (GOOD | {"actions": [[1], [2]]}, "^table 1: action 0 of game 0 is not legal there, or ends the game$"),
+])
+def test_unfinished_games_that_do_not_fit_are_refused(saved, text):
+    assert Tables("leduc", {}, 2, [7], "training", 0, 0, unfinished=GOOD).unfinished() == GOOD
+    with pytest.raises(ValueError, match=text) as error:
+        Tables("leduc", {}, 2, [7], "training", 0, 0, unfinished=saved)
+    assert "[1, 3]" not in str(error.value)  # with the seed, the actions give away every hand
 
 
 def test_what_cannot_be_set_up_is_refused():

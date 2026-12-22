@@ -5,6 +5,7 @@ mod binding;
 mod broken;
 #[path = "../../../cardshark-games/tests/trait_sketches/hearts.rs"]
 mod hearts;
+mod replay;
 mod same_games;
 mod tiny;
 

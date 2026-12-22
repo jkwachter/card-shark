@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 sys.dont_write_bytecode = True
 from container import pinned_rust  # noqa: E402
+from python_tests import BUSY  # noqa: E402
 
 # Overflow checks do not see a cast that cuts a number short, so Clippy refuses it.
 CASTS = ["cast_possible_truncation", "cast_sign_loss", "cast_possible_wrap"]
@@ -54,6 +55,8 @@ CLOSE = [
 TEST_SECONDS = {"tests, debug": 6.0, "tests, release": 2.0}
 SECONDS = {crate: TEST_SECONDS for crate in ("cardshark-core", "cardshark-algos")}
 # Tests limited by path in a crate that has no limit: they run with the rest, and again alone under it.
+# Both runs choose the same packages. With -p, Cargo picks other features for the shared crates and builds
+# them and the tests again, which took a quarter of the check (68ed8a6, 2026-12-21).
 # The tree of task 5 is tested in cardshark-games, whose tests ran 5.2 to 6.0 s in debug: too close to 6 s.
 PATHS = {"cardshark-games": "tree::"}
 # Charter 02: with --both, the computer runs in debug only the binding's tests, because
@@ -103,31 +106,45 @@ def failed(step: str, cause: str, output: str = "") -> int:
     return 1
 
 
-def parts(name: str, command: list[str]) -> list[tuple[list[str], tuple[str, float] | None, bool]]:
-    """The command, and a run of its own for each crate and path with a time limit, so that its time can be read.
-    The last of each: whether its tests count; those of a path ran with the rest already."""
-    crates = [crate for crate in SECONDS if name in SECONDS[crate] and (ROOT / "crates" / crate).is_dir()]
-    paths = [(crate, path) for crate, path in PATHS.items() if name in TEST_SECONDS and (ROOT / "crates" / crate).is_dir()]
-    if not crates and not paths:
-        return [(command, None, True)]
-    rest = command[command.index("--locked"):]
-    first = command[:command.index("--locked")] + [word for crate in crates for word in ("--exclude", crate)] + rest
-    return ([(first, None, True)] + [(["cargo", "test", "-p", crate, *rest], (crate, SECONDS[crate][name]), True) for crate in crates]
-            + [(["cargo", "test", "-p", crate, "--tests", *rest, "--", path], (f"{crate}, {path}", TEST_SECONDS[name]), False) for crate, path in paths])
+def again(command: list[str], path: str) -> list[str]:
+    """The same tests, only those of one path. The packages stay as they are, so nothing is built again."""
+    return [*command, "--tests", "--", path]
 
 
-def seconds_run(output: str) -> float:
-    """How long the test programs in this output of cargo ran, without compiling.
+def ran(output: str) -> dict[str, tuple[int, float]]:
+    """For each crate in this output of cargo: how many tests passed, and how many seconds its test programs ran.
 
-    The time of the doc-tests is left out: rustdoc compiles each one inside it, 0.8 s of the 1 s of
+    The folder of a program names its crate. Its own name does not: two crates have a program called `all`.
+    A program that no crate claims, or that gives not exactly one
+    time (it started itself again, or printed a result), stands under its path.
+    Doc-tests are left out: rustdoc compiles each one inside its time, 0.8 s of the 1 s of
     cardshark-core in release, and up to 3 s when the container runs at the same time."""
-    seconds, doc = 0.0, False
-    for line in output.splitlines():
-        if line.lstrip().startswith(("Running ", "Doc-tests ")):
-            doc = line.lstrip().startswith("Doc-tests ")
-        elif not doc and (took := re.search(r"; finished in ([\d.]+)s$", line)):
-            seconds += float(took[1])
-    return seconds
+    total: dict[str, tuple[int, float]] = {}
+    _, *rest = re.split(r"^ +(?:Running .*? \((.+)\)|Doc-tests \S+)$", output, flags=re.M)
+    for program, text in zip(rest[::2], rest[1::2]):
+        if program is None:
+            continue
+        folder = re.match(r".*[\\/]build[\\/]([^\\/]+)[\\/]", program)
+        results = re.findall(r"^test result: .*?(\d+) passed;.*; finished in ([\d.]+)s$", text, re.M)
+        crate = folder[1] if folder and len(results) == 1 and (ROOT / "crates" / folder[1]).is_dir() else program
+        passed, seconds = total.get(crate, (0, 0.0))
+        total[crate] = (passed + sum(int(count) for count, _ in results), seconds + sum(float(took) for _, took in results))
+    return total
+
+
+def broken_limit(output: str, limits: dict[str, float]) -> str | None:
+    """Which limit these test programs break, or None if they keep them all."""
+    found = ran(output)
+    if lost := [program for program in found if not (ROOT / "crates" / program).is_dir()]:
+        return f"no time limit holds for {', '.join(lost)}: no crate claims it, or it gives not exactly one time. See ran() in ci/check.py."
+    for crate, limit in limits.items():
+        passed, seconds = found.get(crate, (0, 0.0))
+        if not passed:
+            return f"no test of {crate} ran. It moved: change SECONDS or PATHS in ci/check.py."
+        if seconds > limit:
+            return (f"the tests of {crate} ran {seconds:.1f} s; the check allows {limit:.0f} s. "
+                    f'Mark long ones #[ignore = "why"]; python ci/check.py --close runs them. {BUSY}')
+    return None
 
 
 def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
@@ -152,15 +169,10 @@ def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
             if found := problems(ROOT):
                 return failed(name, "\n  ".join(["", *found]))
         else:
-            done = subprocess.CompletedProcess(command, 0, "")
-            for part, limit, counted in parts(name, command):
-                one = subprocess.run(part, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                done = subprocess.CompletedProcess(command, done.returncode or one.returncode, done.stdout + (one.stdout if counted or one.returncode else ""))
-                if limit and not counted and not one.returncode and not re.search(r"^test result: ok\. [1-9]", one.stdout, re.M):
-                    return failed(name, f"no test of {limit[0]} ran. It moved: change PATHS in ci/check.py.", one.stdout)
-                if limit and not one.returncode and (took := seconds_run(one.stdout)) > limit[1]:
-                    return failed(name, f"the tests of {limit[0]} ran {took:.1f} s; the check allows {limit[1]:.0f} s. "
-                                        'Mark long ones #[ignore = "why"]; python ci/check.py --close runs them.', one.stdout)
+            def run(words: list[str]) -> subprocess.CompletedProcess:
+                return subprocess.run(words, cwd=ROOT, text=True, encoding="utf-8", errors="replace", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+            done = run(command)
             if done.returncode:
                 tests = sorted(set(re.findall(r"^test (.+?) \.\.\. FAILED$", done.stdout, re.M)))
                 if tests:
@@ -171,6 +183,14 @@ def check_here(place: str, all_debug: bool = True, close: bool = False) -> int:
                 return failed(name, cause, done.stdout)
             if missing := [test for test in MUST_RUN.get(name, []) if f"test {test} ... ok" not in done.stdout]:
                 return failed(name, f"{', '.join(missing)} did not run. The build lacks its checks, or the test moved: change MUST_RUN.")
+            if name in TEST_SECONDS:
+                if cause := broken_limit(done.stdout, {crate: limits[name] for crate, limits in SECONDS.items()}):
+                    return failed(name, cause, done.stdout)
+                for crate, path in PATHS.items():
+                    alone = run(again(command, path))
+                    cause = first_complaint(alone.stdout) if alone.returncode else broken_limit(alone.stdout, {crate: TEST_SECONDS[name]})
+                    if cause:
+                        return failed(f"{name}, {path}", cause, alone.stdout)
             if name.startswith("tests"):
                 counts = [sum(map(int, re.findall(rf"(\d+) {word};", done.stdout))) for word in ("passed", "ignored")]
                 note = f"  {counts[0]} passed, {counts[1]} ignored"
@@ -234,6 +254,9 @@ def at_once(containers: list[list[str]], here) -> int:
 
 
 def main() -> int:
+    # Into a file or a pipe, Python on Windows writes cp1252, and stops at the first character that it lacks:
+    # the bars of pip, for example. Then nobody learns what failed.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--native", action="store_true", help="on this computer")

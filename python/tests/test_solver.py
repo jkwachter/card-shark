@@ -14,7 +14,7 @@ import pytest
 
 import cardshark
 from cardshark import TabularPolicy, best_response, exploitability, make_vec, nash_conv, solve
-from cardshark._native import MAX_NODES
+from cardshark._native import MAX_NODES, Tables
 
 THREE = {"players": 3, "ranks": 4}
 CODES = {"kuhn": ("J", "Q", "K", "A"), "leduc": ("Jh", "Js", "Qh", "Qs", "Kh", "Ks")}  # by card type
@@ -24,7 +24,7 @@ OPENSPIEL = json.loads((Path(__file__).parents[2] / "crates/cardshark-algos/test
 LETTERS = {"kuhn": {"fold": "p", "check": "p", "call": "b", "bet": "b"}, "kuhn3": {"check": "k", "bet": "b", "fold": "f",
            "call": "c"}, "leduc": {"fold": "f", "check": "c", "call": "c", "bet": "r", "raise": "r"}}
 
-# The bits of f64 that crates/cardshark-algos/tests/python_face.rs pins for the same figures in Rust.
+# The bits of f64 that crates/cardshark-algos/tests/all/python_face.rs pins for the same figures in Rust.
 UNIFORM, CFR_PLUS_50 = 0x4002_fd27_d27d_27d2, 0x3fa1_785e_1778_d1f0
 
 
@@ -115,6 +115,36 @@ def test_a_target_stops_at_a_check():
         assert solution.exploitability.value <= 0.01 and solution.algorithm == algorithm
 
 
+def test_hs_dcfr_runs_every_iteration_of_its_schedule():
+    solution = solve("kuhn", "hs-dcfr-30", iterations=1000)
+    assert (solution.algorithm, solution.iterations, solution.seed) == ("hs-dcfr-30", 1000, None)
+    assert solution.exploitability.value == pytest.approx(4.352889157735e-5, abs=1e-9)  # as in tests/all/solvers.rs
+
+
+@pytest.mark.parametrize("game, digest", [("kuhn", 12_356_695_907_009_974_063), ("leduc", 18_193_533_611_333_677_896)])
+def test_a_seed_gives_es_mccfr_the_bits_that_rust_pins(game, digest):
+    solution, found = solve(game, "es-mccfr", iterations=1000, seed=7), 0xCBF2_9CE4_8422_2325
+    for byte in solution.average_policy.probs.astype("<f8").tobytes():  # FNV-1a, as in crates/.../mccfr/tests.rs
+        found = (found ^ byte) * 0x0100_0000_01B3 % 2**64
+    assert found == digest and (solution.seed, solution.average_policy.seed, solution.iterations) == (7, 7, 1000)
+
+
+def test_without_a_seed_es_mccfr_says_which_one_the_system_chose():
+    first, second = (solve("kuhn", "es-mccfr", iterations=100) for _ in range(2))
+    assert first.seed != second.seed and max(first.seed, second.seed) < 2**64
+    again = solve("kuhn", "es-mccfr", iterations=100, seed=first.seed)
+    assert np.array_equal(again.average_policy.probs, first.average_policy.probs)
+    top, cut = (solve("kuhn", "es-mccfr", iterations=100, seed=seed) for seed in (2**64 - 7, 2**32 - 7))
+    assert not np.array_equal(top.average_policy.probs, cut.average_policy.probs)  # no high bit of a seed is lost
+
+
+def test_es_mccfr_checks_its_target_after_every_10_000th_iteration_and_the_last():
+    reached = solve("kuhn", "es-mccfr", iterations=100_000, seed=7, target=0.05)
+    assert reached.iterations == 10_000 and reached.exploitability.value <= 0.05
+    missed, plain = (solve("kuhn", "es-mccfr", iterations=15_000, seed=7, target=target) for target in (1e-9, None))
+    assert missed.iterations == 15_000 and np.array_equal(missed.average_policy.probs, plain.average_policy.probs)
+
+
 def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
     counted, stop = [0], threading.Event()
 
@@ -142,11 +172,17 @@ def test_other_threads_run_during_a_solve_and_ctrl_c_stops_it():
 # Every call that lets go of the GIL, as the comments at py.detach in crates/cardshark-py name it. A new
 # one gets a row here.
 LETS_GO = {
-    "solve": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "cfr+", 20, None),
+    "solve": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "cfr+", 20, None, None),
+    "solve, sampled": lambda: cardshark._native.solve(cardshark.solver._tree(SPEC).handle, "es-mccfr", 1000, None, 7),
     "evaluate": lambda: cardshark._native.evaluate(UNIFORM_LEDUC._tree.handle, PROBS, "nash_conv", 0),
     "tree": lambda: cardshark._native.tree("leduc", {}, "leduc"),
     "situations": lambda: cardshark._native.situations("leduc", {}),
+    "Tables": lambda: Tables("leduc", {}, 4096, [7], "training", 0, 0, unfinished=UNFINISHED),
+    "unfinished": lambda: TABLES.unfinished(),
 }
+TABLES = Tables("leduc", {}, 4096, [7], "training", 0, 0)
+TABLES.step(TABLES.random_actions())
+UNFINISHED = TABLES.unfinished()
 
 
 @pytest.mark.parametrize("call", LETS_GO)
@@ -190,9 +226,13 @@ UNIFORM_LEDUC = TabularPolicy.uniform("leduc")
 KEYS, PROBS = UNIFORM_LEDUC.keys, UNIFORM_LEDUC.probs
 REFUSED = [
     (lambda: solve("kuhn", "cfr", iterations=1), 'algorithm is "cfr", but must be one of "cfr+", "dcfr", '
-     '"pcfr+"'),
-    (lambda: solve("kuhn", "hs-dcfr-30", iterations=1), 'algorithm is "hs-dcfr-30", which is planned '
-     'but not available yet. Use "cfr+", "dcfr" or "pcfr+"'),
+     '"pcfr+", "hs-dcfr-30", "es-mccfr"'),
+    (lambda: solve("kuhn", "es-mccfr", iterations=1, target=1, variant=THREE), "es-mccfr runs with two seats "
+     'only, but kuhn with {"players": 3, "ranks": 4} has 3. Use "cfr+", "dcfr", "pcfr+" or "hs-dcfr-30"'),
+    (lambda: solve("kuhn", "es-mccfr", iterations=1, seed=2**64), "seed is 18446744073709551616, but must be a "
+     "whole number from 0 to 18446744073709551615"),
+    (lambda: solve("kuhn", "hs-dcfr-30", iterations=9, target=0.001), "target is 0.001, but hs-dcfr-30 "
+     "fixes its schedule by iterations and must run all of them. Leave target out"),
     (lambda: solve("kuhn", "cfr+", iterations=0), "iterations is 0, but must be a whole number of at "
      "least 1"),
     (lambda: solve("kuhn", "cfr+", iterations=1, target=-0.001), "target is -0.001, but must be a "
@@ -249,6 +289,8 @@ REFUSED += [
     (lambda: TabularPolicy(replace(SPEC, action_spec=replace(SPEC.action_spec, version=2)), KEYS, PROBS),
      "the spec is for another version of leduc: its action_spec.version is 2, but this version of "
      "cardshark has 1. Use the version of cardshark that made the policy, or solve again"),
+    (lambda: TabularPolicy(replace(SPEC, action_spec=SPEC.to_dict()["action_spec"]), KEYS, PROBS), "spec holds "
+     "the right data in the wrong types. Use env.spec or policy.spec"),
     (lambda: UNIFORM_LEDUC.row(None), "key is None, which a step has after the end of a game. Check "
      "terminated first"),
     (lambda: TabularPolicy(replace(SPEC, deck=("leduc-6", 2)), KEYS, PROBS), "the spec is for another "
@@ -262,6 +304,14 @@ def test_each_refusal_says_what_is_wrong(call, text):
     with pytest.raises(ValueError) as refused:
         call()
     assert str(refused.value) == text
+
+
+def test_a_two_seat_game_that_is_not_zero_sum_is_refused_for_that_reason(monkeypatch):
+    # No such game is built yet, so the spec of a policy is changed.
+    policy = TabularPolicy.uniform("kuhn")
+    monkeypatch.setattr(policy, "spec", replace(policy.spec, payoff="general-sum"))
+    with pytest.raises(ValueError, match="games, but kuhn is not zero-sum. Use nash_conv"):
+        exploitability(policy)
 
 
 def test_a_key_of_another_game_finds_no_row():

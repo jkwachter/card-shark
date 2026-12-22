@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
-from python_tests import PACKAGES, PYTHONS, ROOT, TARGET, Stop, environment, run, test, tool  # noqa: E402
+from python_tests import PACKAGES, PYTHONS, ROOT, TARGET, Stop, environment, install, run, test, tool  # noqa: E402
 from wheel_check import check_content, probe  # noqa: E402
 
 LINUX = ["3.11", "3.12", "3.13", "3.14", "3.15.3"]
@@ -87,6 +87,7 @@ def make() -> int:
         run(uv, "venv", "--clear", "--no-python-downloads", "--python", full, empty, what="An empty environment")
         inside = empty / full.relative_to(full.parents[1])
         run(uv, "pip", "install", "--offline", "--no-build", "--python", inside, "--constraint", PACKAGES, wheel, what=f"Installing into an empty Python {python}")
+        install(wheel, python, inside, uv)  # above, for NumPy, uv took its cache; what it holds of cardshark may be stale
         print(f"Python {python}: import in {probe([str(inside), '-I', '-B']):.2f} s", flush=True)
     test(pythons, wheel, uv, ["--ignore=python/tests/test_benches.py"])  # that one needs the binding of python_tests.py
     (ROOT / "dist").mkdir(exist_ok=True)

@@ -7,8 +7,8 @@
 use std::time::{Duration, Instant};
 
 use cardshark_algos::best_response::{self as exact, Evaluation, EvaluationError};
-use cardshark_algos::cfr::Solver;
 use cardshark_algos::policy::{Algorithm, TabularPolicy};
+use cardshark_algos::{cfr, mccfr};
 use cardshark_core::game::Seat;
 use cardshark_core::tree::{TreeError, TreeHandle};
 use pyo3::buffer::PyBuffer;
@@ -21,14 +21,13 @@ use crate::spec::choose;
 /// The most nodes a tree may have. Leduc has 9,457; a test shows the margin.
 pub const MAX_NODES: usize = 1_000_000;
 
-/// The algorithms that run, in the order that texts name them.
-const RUNNING: [Algorithm; 3] = [Algorithm::CfrPlus, Algorithm::Dcfr, Algorithm::PcfrPlus];
-
 /// How long a solve runs before Python may handle a signal such as Ctrl-C.
 const SIGNALS: Duration = Duration::from_millis(100);
 
-/// The iterations between two checks against the target.
+/// The iterations between two checks against the target. On Leduc a check takes
+/// as long as some 300 iterations that sample.
 const CHECK: u64 = 100;
+const CHECK_SAMPLED: u64 = 10_000;
 
 /// One figure without the maker of the policy, which Python knows: value,
 /// unit, measure, seat, exact.
@@ -41,11 +40,10 @@ type Built<'py> = (Tree, Vec<Bound<'py, PyBytes>>, Bound<'py, PyBytes>, usize);
 #[pyclass(frozen)]
 pub struct Tree(TreeHandle);
 
-/// The names of the algorithms that run, and of all that are known.
+/// The names of the algorithms, in the order that texts name them.
 #[pyfunction]
-pub fn algorithms() -> (Vec<&'static str>, Vec<&'static str>) {
-    let names = |list: &[Algorithm]| list.iter().map(|a| a.as_str()).collect();
-    (names(&RUNNING), names(&Algorithm::ALL))
+pub fn algorithms() -> Vec<&'static str> {
+    Algorithm::ALL.iter().map(|a| a.as_str()).collect()
 }
 
 /// The tree, built without the GIL; the keys of its information states in
@@ -127,10 +125,33 @@ fn figures(
     })
 }
 
+/// A solver of either kind.
+enum Solver<'t> {
+    Whole(cfr::Solver<'t>),
+    Sampled(mccfr::Solver<'t>),
+}
+
+impl Solver<'_> {
+    fn iterate(&mut self) {
+        match self {
+            Solver::Whole(solver) => solver.iterate(),
+            Solver::Sampled(solver) => solver.iterate(),
+        }
+    }
+
+    fn average_policy(&self) -> TabularPolicy {
+        match self {
+            Solver::Whole(solver) => solver.average_policy(),
+            Solver::Sampled(solver) => solver.average_policy(),
+        }
+    }
+}
+
 /// Runs `algorithm` for `iterations` iterations, or until a check finds the
 /// exploitability at most `target`. Returns the rows of the average policy in
-/// key order, as native f64, and the iterations that ran. Other threads run
-/// meanwhile, and signal handlers at least every 100 ms.
+/// key order, as native f64, and the iterations that ran. Python passes `seed`
+/// for es-mccfr and for no other. Other threads run meanwhile, and signal
+/// handlers at least every 100 ms.
 #[pyfunction]
 pub fn solve<'py>(
     py: Python<'py>,
@@ -138,25 +159,35 @@ pub fn solve<'py>(
     algorithm: &str,
     iterations: u64,
     target: Option<f64>,
+    seed: Option<u64>,
 ) -> PyResult<(Bound<'py, PyBytes>, u64)> {
     let tree = &tree.get().0;
     let runs = |known: &Algorithm| known.as_str() == algorithm;
-    let algorithm = RUNNING.into_iter().find(runs).expect("one that runs");
-    let mut solver = Solver::new(tree, algorithm, iterations);
+    let algorithm = Algorithm::ALL.into_iter().find(runs).expect("a known one");
+    let (mut solver, check) = if algorithm == Algorithm::EsMccfr {
+        let seed = seed.expect("Python passes a seed for es-mccfr");
+        (
+            Solver::Sampled(mccfr::Solver::new(tree, seed)),
+            CHECK_SAMPLED,
+        )
+    } else {
+        let solver = cfr::Solver::new(tree, algorithm, iterations);
+        (Solver::Whole(solver), CHECK)
+    };
     let reached = |solver: &Solver<'_>| {
         let average = solver.average_policy();
         let found = target.map(|t| exact::exploitability(tree, &average).map(|e| e.value <= t));
         found.is_some_and(|found| found.expect("Python passes target for two seats only"))
     };
-    let mut stop = false;
+    let (mut done, mut stop) = (0, false);
     while !stop {
         // Guarded by test_each_long_call_lets_other_threads_run in python/tests/test_solver.py.
         stop = py.detach(|| {
             let start = Instant::now();
             loop {
                 solver.iterate();
-                let done = solver.done();
-                if done == iterations || done % CHECK == 0 && reached(&solver) {
+                done += 1;
+                if done == iterations || done % check == 0 && reached(&solver) {
                     return true;
                 }
                 if start.elapsed() >= SIGNALS {
@@ -168,7 +199,7 @@ pub fn solve<'py>(
     }
     let average = solver.average_policy();
     let probs = average.probs().iter().flat_map(|p| p.to_ne_bytes());
-    Ok((PyBytes::new(py, &probs.collect::<Vec<_>>()), solver.done()))
+    Ok((PyBytes::new(py, &probs.collect::<Vec<_>>()), done))
 }
 
 fn thousands(number: usize) -> String {

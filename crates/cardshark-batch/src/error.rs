@@ -19,6 +19,15 @@ pub enum BatchError {
     NoDecision { table: usize, number: GameNumber },
     /// An environment has played all games that its numbers can tell apart.
     OutOfGames(GameNumberTooLarge),
+    /// The actions of a lobby game are not given out, because some are secret.
+    Lobby,
+    /// The actions of an unfinished game do not fit the game with this number.
+    /// `turn` counts them from 0 and tells the first that does not fit.
+    Replay {
+        table: usize,
+        number: GameNumber,
+        turn: usize,
+    },
     /// An earlier call stopped halfway, so some tables have moved and others
     /// have not. Make a new batch.
     Broken,
@@ -49,6 +58,16 @@ impl fmt::Display for BatchError {
                 number.game, number.env
             ),
             Self::OutOfGames(error) => error.fmt(f),
+            Self::Lobby => f.write_str("the actions of a lobby game are not given out"),
+            Self::Replay {
+                table,
+                number,
+                turn,
+            } => write!(
+                f,
+                "table {table}: action {turn} of game {} is not legal there, or ends the game",
+                number.game
+            ),
             Self::Broken => f.write_str(
                 "an earlier call stopped halfway, so some tables have moved and others have \
                  not. Make a new batch",

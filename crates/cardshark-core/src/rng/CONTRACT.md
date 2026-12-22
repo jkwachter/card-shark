@@ -47,7 +47,7 @@ S = out[0 .. 7] of B(K, [shuffle, game mod 2^32, env, origin × 2^16 + game div 
 | `shuffle` | below 2^32 | Number of the shuffle within the game, from 0 |
 | `game` | below 2^48 | Number of the game, see section 7. A match of several hands is one game |
 | `env` | below 2^32 | Number of the environment, see section 7 |
-| `origin` | 1 to 2^16 − 1 | What the game is for: 1 training, 2 evaluation, 3 benchmark, 4 lobby, 5 test. *This list may grow* |
+| `origin` | 1 to 2^16 − 1 | What the game is for: 1 training, 2 evaluation, 3 benchmark, 4 lobby, 5 test, 6 solver. *This list may grow* |
 
 ## 3. A uniform number below n
 
