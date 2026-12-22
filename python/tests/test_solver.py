@@ -257,6 +257,8 @@ REFUSED += [
     (lambda: TabularPolicy(replace(SPEC, action_spec=replace(SPEC.action_spec, version=2)), KEYS, PROBS),
      "the spec is for another version of leduc: its action_spec.version is 2, but this version of "
      "cardshark has 1. Use the version of cardshark that made the policy, or solve again"),
+    (lambda: TabularPolicy(replace(SPEC, action_spec=SPEC.to_dict()["action_spec"]), KEYS, PROBS), "spec holds "
+     "the right data in the wrong types. Use env.spec or policy.spec"),
     (lambda: UNIFORM_LEDUC.row(None), "key is None, which a step has after the end of a game. Check "
      "terminated first"),
     (lambda: TabularPolicy(replace(SPEC, deck=("leduc-6", 2)), KEYS, PROBS), "the spec is for another "
@@ -270,6 +272,14 @@ def test_each_refusal_says_what_is_wrong(call, text):
     with pytest.raises(ValueError) as refused:
         call()
     assert str(refused.value) == text
+
+
+def test_a_two_seat_game_that_is_not_zero_sum_is_refused_for_that_reason(monkeypatch):
+    # No such game is built yet, so the spec of a policy is changed.
+    policy = TabularPolicy.uniform("kuhn")
+    monkeypatch.setattr(policy, "spec", replace(policy.spec, payoff="general-sum"))
+    with pytest.raises(ValueError, match="games, but kuhn is not zero-sum. Use nash_conv"):
+        exploitability(policy)
 
 
 def test_a_key_of_another_game_finds_no_row():

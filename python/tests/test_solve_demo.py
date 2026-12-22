@@ -36,7 +36,7 @@ def test_the_demonstration_prints_the_promised_figures(demo, capsys):
     for agree in ("0.458333333333; OpenSpiel: 0.458333333333\n", "2.37361111111; OpenSpiel: 2.37361111111\n"):
         assert agree in shown
     assert abs(figures(shown, "the published equilibrium: NashConv")[0]) <= 1e-12
-    for ours, published in zip(figures(shown, "values for seats 0, 1, 2:"), (-7 / 240, -1 / 48, 1 / 20)):
+    for ours, published in zip(figures(shown, "values for seats 0, 1, 2:"), (-7 / 240, -1 / 48, 1 / 20), strict=True):
         assert abs(ours - published) <= 5e-7
     assert figures(shown, "iterations: exploitability")[0] <= 1e-3 and "not a measurement)" in shown
 

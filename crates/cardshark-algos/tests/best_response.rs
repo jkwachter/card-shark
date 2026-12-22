@@ -357,4 +357,8 @@ fn figures_carry_their_maker_and_refusals_are_named() {
     for (error, expected) in refusals {
         assert_eq!(error, expected, "{error}");
     }
+    // No game with two seats that is not zero-sum is built yet.
+    let (seats, game) = (2, "goofspiel");
+    let text = EvaluationError::NotTwoPlayerZeroSum { seats, game }.to_string();
+    assert!(text.contains("but goofspiel is not zero-sum."), "{text}");
 }

@@ -229,7 +229,7 @@ def solve(game_id, algorithm, *, iterations, variant=None, target=None, seed=Non
             raise ValueError(f"target is {target!r}, but must be a number above 0, in chips per game")
         if not _two_zero_sum(spec):
             raise ValueError(f"target is an exploitability, which only two-player zero-sum games have, but "
-                             f"{tree.name} has {spec.num_seats} seats. Give iterations alone, then read "
+                             f"{tree.name} {_unfit(spec)}. Give iterations alone, then read "
                              "nash_conv of the result")
         if algorithm == "hs-dcfr-30":
             raise ValueError(f"target is {target!r}, but hs-dcfr-30 fixes its schedule by iterations and must run "
@@ -279,7 +279,7 @@ def exploitability(policy) -> Evaluation:
     _check(policy)
     if not _two_zero_sum(policy.spec):
         raise ValueError(f"exploitability is defined for two-player zero-sum games, but {policy._tree.name} "
-                         f"has {policy.spec.num_seats} seats. Use nash_conv(policy), the sum of the seats' gains")
+                         f"{_unfit(policy.spec)}. Use nash_conv(policy), the sum of the seats' gains")
     return _halve(nash_conv(policy))
 
 
@@ -310,6 +310,8 @@ def _tree(spec):
     """The tree of the spec's game, refused if this version of cardshark plays it otherwise."""
     tree = _built(spec.game_id, tuple(spec.variant.items()))
     if spec != tree.spec:
+        if spec.to_dict() == tree.spec.to_dict():  # such as an observation_spec that is a dict
+            raise ValueError("spec holds the right data in the wrong types. Use env.spec or policy.spec")
         name, old, new = _difference(spec.to_dict(), tree.spec.to_dict())
         raise ValueError(f"the spec is for another version of {spec.game_id}: its {name} is {_shown(old)}, but "
                          f"this version of cardshark has {_shown(new)}. Use the version of cardshark that made "
@@ -412,6 +414,11 @@ def _halve(conv):  # As OpenSpiel defines it: exploitability is NashConv / 2.
 
 def _two_zero_sum(spec):
     return spec.num_seats == 2 and spec.payoff == "zero-sum"
+
+
+def _unfit(spec):
+    """Why a game that is not `_two_zero_sum` has no exploitability."""
+    return "is not zero-sum" if spec.num_seats == 2 else f"has {spec.num_seats} seats"
 
 
 def _or(items):
