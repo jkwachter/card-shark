@@ -6,9 +6,9 @@ from cardshark.env.make import make, make_vec
 from cardshark.env.spec import GameSpec
 from cardshark.env.step import Step, VecStep
 from cardshark.errors import BuffersExhausted, IllegalActionError, StaleStepError
-from cardshark.solver import (BestResponse, Evaluation, Solution, TabularPolicy, best_response,
+from cardshark.solver import (BestResponse, Evaluation, Situation, Solution, TabularPolicy, best_response,
                               exploitability, nash_conv, solve)
 
 __all__ = ["BestResponse", "BuffersExhausted", "Env", "Evaluation", "GameSpec", "IllegalActionError",
-           "Solution", "StaleStepError", "Step", "TabularPolicy", "VecEnv", "VecStep", "__version__",
+           "Situation", "Solution", "StaleStepError", "Step", "TabularPolicy", "VecEnv", "VecStep", "__version__",
            "best_response", "exploitability", "make", "make_vec", "nash_conv", "solve"]

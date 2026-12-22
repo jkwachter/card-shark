@@ -2,6 +2,7 @@
 
 mod columns;
 mod pool;
+mod situation;
 mod solver;
 mod spec;
 
@@ -366,6 +367,9 @@ mod _native {
 
     #[pymodule_export]
     use super::solver::{algorithms, evaluate, solve, tree};
+
+    #[pymodule_export]
+    use super::situation::situations;
 
     #[pymodule_export]
     const MAX_NODES: usize = super::solver::MAX_NODES;
