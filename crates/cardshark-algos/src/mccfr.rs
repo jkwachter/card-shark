@@ -33,7 +33,6 @@ pub struct Solver<'t> {
     seed: u64,
     done: u64,
     width: usize,
-    scale: f64,
     regret: Vec<f64>,
     sum: Vec<f64>,
     current: Vec<f64>,
@@ -55,7 +54,6 @@ impl<'t> Solver<'t> {
             seed,
             done: 0,
             width: tree.action_count(),
-            scale: 1.0 / f64::from(tree.metadata().return_scale),
             regret: vec![0.0; current.len()],
             sum: vec![0.0; current.len()],
             current,
@@ -89,12 +87,13 @@ impl<'t> Solver<'t> {
         average(self.tree, &self.sum).made_by(Algorithm::EsMccfr, self.done, Some(self.seed))
     }
 
-    /// The sampled value of `node` for the traversing seat, in chips.
+    /// The sampled value of `node` for the traversing seat, in units of the tree's
+    /// returns: their size does not change a strategy.
     fn walk(&mut self, node: NodeId, seat: Seat, numbers: &mut impl Numbers) -> f64 {
         let tree = self.tree;
         let children = tree.children(node);
         let actor = match tree.kind(node) {
-            NodeKind::Terminal => return tree.returns(node)[seat.index()] as f64 * self.scale,
+            NodeKind::Terminal => return tree.returns(node)[seat.index()] as f64,
             NodeKind::Chance => {
                 let next = numbers.chance(tree.weights(node));
                 return self.walk(children[next], seat, numbers);

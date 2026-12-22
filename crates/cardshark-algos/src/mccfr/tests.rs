@@ -80,9 +80,7 @@ fn full(
 ) -> f64 {
     let kids = t.children(node).iter();
     match t.kind(node) {
-        NodeKind::Terminal => {
-            t.returns(node)[seat.index()] as f64 / f64::from(t.metadata().return_scale)
-        }
+        NodeKind::Terminal => t.returns(node)[seat.index()] as f64,
         NodeKind::Chance => {
             let total: u32 = t.weights(node).iter().sum();
             let each = kids
@@ -163,6 +161,7 @@ fn all_random_numbers_together_give_the_full_walk() {
         cuts.sort_unstable();
         cuts.dedup();
         solver.sum.fill(7.0);
+        solver.done = 5; // A weight that grows with the iterations would show.
         let before = [solver.regret.clone(), solver.sum.clone()];
         let current = solver.current.clone();
         for seat in [0, 1].map(Seat::new) {
@@ -205,15 +204,14 @@ fn all_random_numbers_together_give_the_full_walk() {
     }
 }
 
-/// The median exploitability on Kuhn over the seeds 0 to 29 after each number
-/// of iterations.
-fn medians(checkpoints: &[u64]) -> Vec<f64> {
-    let t = tree("kuhn");
+/// The median exploitability over the seeds 0 to 29 after each number of
+/// iterations.
+fn medians(t: &TreeHandle, checkpoints: &[u64]) -> Vec<f64> {
     let run = |seed| {
-        let mut solver = Solver::new(&t, seed);
+        let mut solver = Solver::new(t, seed);
         let mut at = |&end: &u64| {
             (solver.done()..end).for_each(|_| solver.iterate());
-            exploitability(&t, &solver.average_policy()).unwrap().value
+            exploitability(t, &solver.average_policy()).unwrap().value
         };
         checkpoints.iter().map(&mut at).collect::<Vec<_>>()
     };
@@ -229,16 +227,20 @@ fn medians(checkpoints: &[u64]) -> Vec<f64> {
     (0..checkpoints.len()).map(median).collect()
 }
 
+/// The unequal weights guard the real draw of chance, which the enumeration
+/// replaces: a solver that deals all cards equally often ends elsewhere there.
 #[test]
 fn the_median_of_thirty_seeds_falls_on_kuhn() {
-    let median = medians(&[10_000])[0];
-    assert!(median <= 0.015, "{median}");
+    for (name, t) in [("equal", tree("kuhn")), ("unequal", weighted())] {
+        let median = medians(&t, &[10_000])[0];
+        assert!(median <= 0.015, "{name} weights: {median}");
+    }
 }
 
 #[test]
 #[ignore = "30 million iterations"]
 fn the_median_goes_on_falling_on_kuhn() {
-    let found = medians(&[10_000, 100_000, 1_000_000]);
+    let found = medians(&tree("kuhn"), &[10_000, 100_000, 1_000_000]);
     assert!(found[1] <= 0.005 && found[2] <= found[0] / 4.0, "{found:?}");
 }
 
