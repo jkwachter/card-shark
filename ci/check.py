@@ -114,7 +114,8 @@ def ran(output: str) -> dict[str, tuple[int, float]]:
     """For each crate in this output of cargo: how many tests passed, and how many seconds its test programs ran.
 
     The folder of a program names its crate. Its own name does not: two crates have a program called `all`.
-    A program that no crate claims, or that gives no time, stands under its path.
+    A program that no crate claims, or that gives not exactly one
+    time (it started itself again, or printed a result), stands under its path.
     Doc-tests are left out: rustdoc compiles each one inside its time, 0.8 s of the 1 s of
     cardshark-core in release, and up to 3 s when the container runs at the same time."""
     total: dict[str, tuple[int, float]] = {}
@@ -123,10 +124,10 @@ def ran(output: str) -> dict[str, tuple[int, float]]:
         if program is None:
             continue
         folder = re.match(r".*[\\/]build[\\/]([^\\/]+)[\\/]", program)
-        result = re.search(r"^test result: .*?(\d+) passed;.*; finished in ([\d.]+)s$", text, re.M)
-        crate = folder[1] if folder and result and (ROOT / "crates" / folder[1]).is_dir() else program
+        results = re.findall(r"^test result: .*?(\d+) passed;.*; finished in ([\d.]+)s$", text, re.M)
+        crate = folder[1] if folder and len(results) == 1 and (ROOT / "crates" / folder[1]).is_dir() else program
         passed, seconds = total.get(crate, (0, 0.0))
-        total[crate] = (passed + int(result[1]), seconds + float(result[2])) if result else (0, 0.0)
+        total[crate] = (passed + sum(int(count) for count, _ in results), seconds + sum(float(took) for _, took in results))
     return total
 
 
@@ -134,7 +135,7 @@ def broken_limit(output: str, limits: dict[str, float]) -> str | None:
     """Which limit these test programs break, or None if they keep them all."""
     found = ran(output)
     if lost := [program for program in found if not (ROOT / "crates" / program).is_dir()]:
-        return f"no time limit holds for {', '.join(lost)}: no crate claims it, or it gives no time. See ran() in ci/check.py."
+        return f"no time limit holds for {', '.join(lost)}: no crate claims it, or it gives not exactly one time. See ran() in ci/check.py."
     for crate, limit in limits.items():
         passed, seconds = found.get(crate, (0, 0.0))
         if not passed:

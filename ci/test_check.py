@@ -2,6 +2,8 @@
 
 import contextlib
 import io
+import os
+import subprocess
 import sys
 import time
 import unittest
@@ -44,13 +46,26 @@ class Limits(unittest.TestCase):
         for escaped in (program("somebody-else", 0.1), program("cardshark-core", 0.1).replace("\\build\\cardshark-core\\1a2b\\out", "\\deps")):
             self.assertIn("no time limit holds for target", check.broken_limit(BOTH + escaped, LIMITS))
         self.assertIn("no test of cardshark-games ran", check.broken_limit(program("cardshark-core", 1.25) + program("cardshark-games", 0, passed=0), LIMITS))
-        self.assertIn("or it gives no time", check.broken_limit(BOTH.replace("; finished in 1.25s", ""), LIMITS))
+        again = program("cardshark-core", 0.01).split("\n", 1)[1]  # a program that starts itself again prints a second result
+        for text in (BOTH.replace("; finished in 1.25s", ""), again.join(BOTH.split("\n", 1)), BOTH.replace("1.25s\n\n", "1.25s\n\nno line end")):
+            self.assertIn("gives not exactly one time", check.broken_limit(text, LIMITS))
 
     def test_the_second_run_of_a_path_chooses_the_same_packages(self):
         for name, command in check.STEPS:
             if name in check.TEST_SECONDS:
                 self.assertEqual(check.again(command, "tree::"), [*command, "--tests", "--", "tree::"])
                 self.assertNotIn("-p", command)
+
+    def test_the_check_asks_the_guard(self):
+        must = "".join(f"test {test} ... ok\n" for test in check.MUST_RUN["tests, debug"])
+        good, tree = must + BOTH + program("cardshark-algos", 1), program("cardshark-games", 0.1)
+        for first, code, second, code_2, wanted in (
+                (good, 0, tree, 0, 0), (good, 1, tree, 0, 1), (good, 0, tree, 1, 1), (good[len(must):], 0, tree, 0, 1),
+                (good.replace("1.25s", "7.00s"), 0, tree, 0, 1), (good.replace("1.00s", "7.00s"), 0, tree, 0, 1), (good, 0, tree.replace("0.10s", "7.00s"), 0, 1)):
+            answers = [subprocess.CompletedProcess([], code, first), subprocess.CompletedProcess([], code_2, second)]
+            with (unittest.mock.patch.multiple(check, STEPS=[step for step in check.STEPS if step[0] == "tests, debug"], wrong_rust=lambda: None),
+                  unittest.mock.patch.object(subprocess, "run", side_effect=answers), unittest.mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO())):
+                self.assertEqual(check.check_here("a test"), wanted)
 
     def test_a_slow_python_test_is_named(self):
         output = "== slowest durations ==\n2.31s call     python/tests/test_a.py::test_b[x y]\n0.50s call     python/tests/test_a.py::test_c\n"
