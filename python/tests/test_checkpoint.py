@@ -7,6 +7,7 @@ import os
 import pickle
 import platform
 import shutil
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
@@ -369,6 +370,7 @@ class Tensor:
     ({"net": {"bias": Tensor()}}, 'state_dict()["net"]["bias"] is a Tensor, but a checkpoint holds only NumPy arrays, numbers, text, '
      "None, and lists, tuples and dicts of them. Turn it into an array, and back in load_state_dict"),
     ({"a": [1, np.array([None])]}, 'state_dict()["a"][1] is an array of object, but a checkpoint holds only '),
+    ({"a": OrderedDict()}, 'state_dict()["a"] is an OrderedDict, but a checkpoint holds only '),  # it would come back as a dict
     ({0: {(1, 2): 3}}, "state_dict()[0] has the key (1, 2), but in a checkpoint a key must be text or a whole number"),
     ([1], "state_dict() returned a list, but must return a dict"),
 ])

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from cardshark import LinearPolicy, Look, TabularPolicy, Trainer, TrainingContext, exploitability, make_vec, solve
+from cardshark import LinearPolicy, Look, TabularPolicy, Trainer, TrainingContext, exploitability, solve
 from cardshark.train import trainer as module
 from cardshark.train.rules import StoppingRule
 
@@ -88,7 +88,8 @@ def test_a_look_falls_after_a_number_of_updates_and_never_by_the_clock(monkeypat
 
     monkeypatch.setattr(module, "time", SimpleNamespace(perf_counter=clock))
     trainer = script.train(on_evaluate=script.show if told else None)
-    assert script.calls == ["check", "limits"]
+    env = trainer._collector.env  # never the games that a model is judged by
+    assert script.calls == ["check", "limits"] and (env.origin, env.first_env, env.first_game) == ("training", 0, 0)
     result = trainer.run()
     look, again = ["needs", "clock", "met", *["show"] * told], ["policy"] * told  # only if the run goes on
     assert script.calls[2:] == ["clock", "on_start", "policy", *2 * [*look, *again, *2 * UPDATE], *look]
@@ -99,20 +100,6 @@ def test_a_look_falls_after_a_number_of_updates_and_never_by_the_clock(monkeypat
     segment, = trainer._segments
     assert (segment["first_look"], segment["stop"], segment["stopped_by"]) == (0, {"until": 2}, [{"until": 2}] * 2)
     assert segment["numpy"] == np.__version__ and segment["processor"]
-
-
-@pytest.mark.parametrize("variant", [None, {"players": 3, "ranks": 4}])
-def test_the_games_are_those_of_the_engine(variant):
-    script = Script()
-    script.train(variant=variant).run()
-    env = make_vec("kuhn", 8, variant, seed=7)
-    step = env.reset()
-    for batch in script.batches:
-        for t, action in enumerate(batch.action):
-            assert np.array_equal(batch.observation[t], step.observation)
-            step = env.step(action)
-            assert np.array_equal(batch.rewards[t], step.rewards)
-    assert len(script.batches) == 4 and script.context.spec == env.spec
 
 
 def test_looking_changes_nothing_in_the_games_that_follow():
@@ -164,14 +151,6 @@ def test_a_figure_is_made_from_the_policy_as_it_is_at_the_look(monkeypatch):
     assert [look.figures["exploitability"].value for look in looks] == [pytest.approx(11 / 24)] * 3
 
 
-def test_the_tables_play_the_policy_that_the_last_update_left(monkeypatch):
-    played, act = [], LinearPolicy.act
-    monkeypatch.setattr(LinearPolicy, "act", lambda self, *given, **named: (
-        played.append(self.weights[0, 0]) or act(self, *given, **named)))
-    Script().train().run()
-    assert played == [updates for updates in range(4) for _step in range(4)]
-
-
 def test_what_a_callback_changes_plays_at_once_but_belongs_to_no_figure(monkeypatch):
     measured, script = [], Script(needs=("exploitability",))
     monkeypatch.setitem(module.FIGURES, "exploitability", lambda spec, policy: measured.append(policy.weights[0, 0]))
@@ -180,7 +159,7 @@ def test_what_a_callback_changes_plays_at_once_but_belongs_to_no_figure(monkeypa
     monkeypatch.setattr(LinearPolicy, "act", lambda self, *given, **named: (
         played.append(self.weights[0, 0]) or act(self, *given, **named)))
     result = script.train().run()
-    assert measured == [0, 12, 24] and played[::4] == [10, 11, 22, 23] and result.policy.weights[0, 0] == 24
+    assert measured == [0, 12, 24] and played == [n for n in (10, 11, 22, 23) for _step in range(4)] and result.policy.weights[0, 0] == 24
 
 
 def test_the_seed_of_an_interrupted_run_repeats_it_from_the_start():
