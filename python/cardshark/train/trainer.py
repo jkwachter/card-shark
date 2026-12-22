@@ -14,6 +14,7 @@ from cardshark.env.whole import checked, whole
 from cardshark.solver import Evaluation, TabularPolicy, exploitability
 from cardshark.train.collect import Collector
 from cardshark.train.learner import TrainingContext
+from cardshark.train.rules import checked_rule
 
 # How each figure that a stopping rule can ask for is made.
 FIGURES = {"exploitability": lambda spec, policy: exploitability(TabularPolicy.from_policy(spec, policy))}
@@ -100,9 +101,7 @@ class Trainer:
                  on_evaluate=None, opponents=None):
         if opponents is not None:
             raise ValueError("opponents is planned but not available yet: the policy plays in every seat. Leave it out")
-        if isinstance(stop, type) or not callable(getattr(stop, "met", None)):
-            raise ValueError(f"stop is {stop!r}, but must be a stopping rule, such as ExploitabilityAtMost(0.05) or "
-                             "StepLimit(1_000_000)")
+        checked_rule("stop", stop)
         steps_per_env = _at_least_1("steps_per_env", steps_per_env)
         self._updates_per_look = _at_least_1("updates_per_look", updates_per_look)
         seed = None if seed is None else checked("seed", seed, 0, 2**64 - 1)  # one number, not one for each table

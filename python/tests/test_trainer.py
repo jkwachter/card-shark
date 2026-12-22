@@ -8,12 +8,13 @@ import pytest
 
 from cardshark import LinearPolicy, Look, TabularPolicy, Trainer, TrainingContext, exploitability, make_vec, solve
 from cardshark.train import trainer as module
+from cardshark.train.rules import StoppingRule
 
 SETTINGS = {"num_envs": 8, "steps_per_env": 4, "updates_per_look": 2, "seed": 7}
 UPDATE = ["observe", "update", "policy"]
 
 
-class Script:
+class Script(StoppingRule):
     """A learner that learns nothing and a stopping rule in one: `calls` tells who was asked, and in what order.
 
     until  The rule is met at this look.

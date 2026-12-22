@@ -62,12 +62,16 @@ class Batchwise(Policy):
         return self.answer
 
 
-class Alone(Uniform):
-    """Plays differently when it is asked for one row, as in a lobby."""
+class Placed(Uniform):
+    """Plays differently in the first place of a batch of at most `most` rows; with 1, only as in a lobby."""
+
+    def __init__(self, most):
+        self.most = most
 
     def probabilities(self, observation, action_mask):
-        first = action_mask & (action_mask.cumsum(axis=1) == 1)
-        return super().probabilities(observation, action_mask if len(action_mask) > 1 else first)
+        if len(action_mask) <= self.most:
+            action_mask[0] &= action_mask[0].cumsum() == 1
+        return super().probabilities(observation, action_mask)
 
 
 class Dropout(Policy):
@@ -77,12 +81,23 @@ class Dropout(Policy):
         return linear(KUHN).probabilities(observation * (self.chance.random(observation.shape) > 0.1), action_mask)
 
 
-@pytest.mark.parametrize("policy", [Batchwise(), Batchwise(-1), Batchwise(-2), Alone(), Dropout()])
+@pytest.mark.parametrize("policy", [Batchwise(), Batchwise(-1), Batchwise(-2), Placed(1), Placed(12), Dropout()])
 def test_a_policy_whose_rows_depend_on_each_other_or_on_chance_is_refused(policy):
     with pytest.raises(ValueError, match=r"^probabilities of row \d+ changed when other rows changed. Each answer may "
                        "depend on its own row only, not on other rows or on chance. A network must be in evaluation "
                        "mode$"):
         TabularPolicy.from_policy(KUHN, policy)
+
+
+class Rounded(Policy):
+    """Moves by 6e-5 when it is asked for one row, as an honest network of float32 may."""
+
+    def probabilities(self, observation, action_mask):
+        return linear(KUHN).probabilities(observation - 1e-4 * (len(observation) == 1), action_mask)
+
+
+def test_a_network_may_round_otherwise_for_one_row():
+    assert np.array_equal(TabularPolicy.from_policy(KUHN, Rounded()).probs, TabularPolicy.from_policy(KUHN, linear(KUHN)).probs)
 
 
 def test_rows_of_float32_are_divided_by_their_sums():

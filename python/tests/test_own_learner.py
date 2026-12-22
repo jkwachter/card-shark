@@ -3,8 +3,10 @@
 import inspect
 
 import numpy as np
+import pytest
 
-from cardshark import LinearPolicy, TabularPolicy, TrainingContext, exploitability, make_vec
+from cardshark import (ExploitabilityAtMost, LinearPolicy, StepLimit, TabularPolicy, Trainer, TrainingContext,
+                       exploitability, make_vec)
 from cardshark.train.collect import Collector
 
 
@@ -59,3 +61,14 @@ def test_the_learner_has_at_most_30_lines_and_learns():
     for _ in range(20):
         collector.update()
     assert exploitable() < 0.75 * before, (len(lines), before, exploitable())
+
+
+def test_a_run_ends_by_itself_once_its_policy_is_good_enough(limit=0.1):  # 0.05 takes 1 to 2 s: python/close
+    """The run that we show a user. Its seconds and weights differ between computers, so none is named here."""
+    enough = ExploitabilityAtMost(limit)
+    result = Trainer(Reinforce(), "kuhn", seed=1, num_envs=256, steps_per_env=16, updates_per_look=25,
+                     stop=enough | StepLimit(3_000_000)).run()  # ends a run that does not learn
+    values = [look.figures["exploitability"].value for look in result.looks]
+    assert result.stopped_by == (enough,) and values[0] == pytest.approx(11 / 24)
+    assert values[-1] <= limit < min(values[:-1]), values
+    assert exploitability(TabularPolicy.from_policy(make_vec("kuhn", 1).spec, result.policy)).value == values[-1]
