@@ -14,3 +14,5 @@ OpenSpiel, version 2.0.2, https://github.com/google-deepmind/open_spiel
   open_spiel/python/algorithms/best_response.py and exploitability.py,
   adapted in crates/cardshark-algos/src/best_response.rs (exact best response,
   NashConv and exploitability)
+  open_spiel/python/algorithms/external_sampling_mccfr.py and mccfr.py, adapted
+  in crates/cardshark-algos/src/mccfr.rs (external-sampling MCCFR)

@@ -61,8 +61,9 @@ pub struct Solver<'t> {
 }
 
 impl<'t> Solver<'t> {
-    /// Panics if `iterations` is 0, or for es-mccfr, which samples. HS-DCFR(30)
-    /// spreads its schedules over `iterations`: run all of them.
+    /// Panics if `iterations` is 0, or for es-mccfr, which samples and is in
+    /// [`crate::mccfr`]. HS-DCFR(30) spreads its schedules over `iterations`: run
+    /// all of them.
     pub fn new(tree: &'t TreeHandle, algorithm: Algorithm, iterations: u64) -> Solver<'t> {
         assert!(iterations > 0, "iterations is 0, but must be at least 1");
         assert!(
@@ -148,12 +149,8 @@ impl<'t> Solver<'t> {
             }
             for index in states {
                 let legal = self.tree.info_state_actions(index);
-                let base = index as usize * self.width;
-                let row = &mut self.current[base..base + self.width];
-                for a in legal {
-                    row[a.index()] = self.regret[base + a.index()].max(0.0);
-                }
-                normalise(row, legal);
+                let row = index as usize * self.width..(index as usize + 1) * self.width;
+                match_regrets(&self.regret[row.clone()], &mut self.current[row], legal);
             }
         }
     }
@@ -161,13 +158,7 @@ impl<'t> Solver<'t> {
     /// The average policy: each row of the weighted sum normalised, uniform
     /// where the sum is 0.
     pub fn average_policy(&self) -> TabularPolicy {
-        let mut probs = self.sum.clone();
-        for (index, row) in (0..).zip(probs.chunks_mut(self.width.max(1))) {
-            normalise(row, self.tree.info_state_actions(index));
-        }
-        TabularPolicy::new(self.tree, probs)
-            .expect("normalised rows are distributions over the legal actions")
-            .made_by(self.algorithm, self.done, None)
+        average(self.tree, &self.sum).made_by(self.algorithm, self.done, None)
     }
 
     /// The cumulative regrets of one information state, after the last
@@ -315,4 +306,22 @@ fn normalise(row: &mut [f64], legal: &[Action]) {
             1.0 / legal.len() as f64
         };
     }
+}
+
+/// Regret matching on one row: the positive regrets, normalised.
+pub(crate) fn match_regrets(regret: &[f64], row: &mut [f64], legal: &[Action]) {
+    for a in legal {
+        row[a.index()] = regret[a.index()].max(0.0);
+    }
+    normalise(row, legal);
+}
+
+/// The policy whose rows are those of `sum`, normalised.
+pub(crate) fn average(tree: &TreeHandle, sum: &[f64]) -> TabularPolicy {
+    let mut probs = sum.to_vec();
+    for (index, row) in (0..).zip(probs.chunks_mut(tree.action_count().max(1))) {
+        normalise(row, tree.info_state_actions(index));
+    }
+    TabularPolicy::new(tree, probs)
+        .expect("normalised rows are distributions over the legal actions")
 }

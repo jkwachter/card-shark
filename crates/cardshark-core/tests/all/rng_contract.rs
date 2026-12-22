@@ -84,12 +84,13 @@ const SEEDS: [u64; 4] = [0, 7, 1 << 32, u64::MAX];
 const GAMES: [u64; 5] = [0, 1, (1 << 32) - 1, 1 << 32, (1 << 48) - 1];
 const ENVS: [u32; 3] = [0, 1, u32::MAX];
 const SHUFFLES: [u32; 3] = [0, 1, u32::MAX];
-const ORIGINS: [(Origin, u64); 5] = [
+const ORIGINS: [(Origin, u64); 6] = [
     (Origin::Training, 1),
     (Origin::Evaluation, 2),
     (Origin::Benchmark, 3),
     (Origin::Lobby, 4),
     (Origin::Test, 5),
+    (Origin::Solver, 6),
 ];
 
 fn address(seed: u64, origin: Origin, env: u32, game: u64) -> GameAddress {
@@ -104,7 +105,7 @@ fn the_second_version_has_the_right_cipher() {
     assert_eq!((out[0], out[15]), (0xe4e7_f110, 0x4e3c_50a2));
 }
 
-/// 900 addresses. The ranges from 2^31 + 1 refuse about half of all words, so
+/// 1,080 addresses. The ranges from 2^31 + 1 refuse about half of all words, so
 /// this also covers later attempts, and that they move no other draw.
 #[test]
 fn deals_follow_the_text() {

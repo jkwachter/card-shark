@@ -12,11 +12,10 @@ use cardshark_algos::cfr::{solve, Solver};
 use cardshark_algos::policy::{Algorithm, TabularPolicy};
 use cardshark_core::game::*;
 use cardshark_core::tree::{InfoStateIndex, NodeId, NodeKind, TreeHandle};
-use cardshark_games::small_poker::{kuhn, metadata, SmallPoker};
 use serde_json::Value as Json;
 
 mod common;
-use common::{letters, tree, Walk, Weighted};
+use common::{letters, tree, weighted, Walk};
 
 const LIMIT: f64 = 1e-6;
 
@@ -157,12 +156,6 @@ fn nash_conv(tree: &TreeHandle, policy: &TabularPolicy) -> f64 {
         total += best - value(tree, policy.probs(), 0, seat);
     }
     total
-}
-
-fn weighted() -> TreeHandle {
-    let variant = kuhn().default_variant();
-    let game = Weighted(SmallPoker::new(&variant));
-    TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000_000).unwrap()
 }
 
 /// Essential (Lead, after AUD-12): on Kuhn with unequal chance weights, every
