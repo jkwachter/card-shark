@@ -63,10 +63,14 @@ class Batchwise(Policy):
 
 
 class Placed(Uniform):
-    """Plays differently in the first place, and so for one row alone, as in a lobby."""
+    """Plays differently in the first place of a batch of at most `most` rows; with 1, only as in a lobby."""
+
+    def __init__(self, most):
+        self.most = most
 
     def probabilities(self, observation, action_mask):
-        action_mask[0] &= action_mask[0].cumsum() == 1
+        if len(action_mask) <= self.most:
+            action_mask[0] &= action_mask[0].cumsum() == 1
         return super().probabilities(observation, action_mask)
 
 
@@ -77,7 +81,7 @@ class Dropout(Policy):
         return linear(KUHN).probabilities(observation * (self.chance.random(observation.shape) > 0.1), action_mask)
 
 
-@pytest.mark.parametrize("policy", [Batchwise(), Batchwise(-1), Batchwise(-2), Placed(), Dropout()])
+@pytest.mark.parametrize("policy", [Batchwise(), Batchwise(-1), Batchwise(-2), Placed(1), Placed(12), Dropout()])
 def test_a_policy_whose_rows_depend_on_each_other_or_on_chance_is_refused(policy):
     with pytest.raises(ValueError, match=r"^probabilities of row \d+ changed when other rows changed. Each answer may "
                        "depend on its own row only, not on other rows or on chance. A network must be in evaluation "
