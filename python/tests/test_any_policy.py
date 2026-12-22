@@ -31,13 +31,14 @@ def test_a_table_as_a_policy_and_back_is_the_same_table():
     assert again.keys == table.keys and np.array_equal(again.probs, table.probs)
 
 
-@pytest.mark.parametrize("game, variant", [("kuhn", None), ("kuhn", THREE), ("leduc", None)])
-def test_each_row_belongs_to_the_state_that_the_environment_shows(game, variant):
+# Leduc: what 32 steps meet. All 936 states wait for python/close.
+@pytest.mark.parametrize("game, variant, states", [("kuhn", None, 12), ("kuhn", THREE, 48), ("leduc", None, 833)])
+def test_each_row_belongs_to_the_state_that_the_environment_shows(game, variant, states):
     """The policy sees the environment's observations here, and those of `from_policy` there."""
     env, rng, met = make_vec(game, 512, variant, seed=3), np.random.default_rng(4), set()
     policy, step = linear(env.spec), env.reset()
     table = TabularPolicy.from_policy(env.spec, policy)
-    while len(met) < len(table):
+    while len(met) < states:
         rows = [table.row(key) for key in step.info_state_key]
         assert np.allclose(policy.probabilities(step.observation, step.action_mask), table.probs[rows], 0, 1e-12)
         assert np.array_equal(table.probabilities(step.observation, step.action_mask), table.probs[rows])
@@ -61,6 +62,14 @@ class Batchwise(Policy):
         return self.answer
 
 
+class Alone(Uniform):
+    """Plays differently when it is asked for one row, as in a lobby."""
+
+    def probabilities(self, observation, action_mask):
+        first = action_mask & (action_mask.cumsum(axis=1) == 1)
+        return super().probabilities(observation, action_mask if len(action_mask) > 1 else first)
+
+
 class Dropout(Policy):
     chance = np.random.default_rng(1)
 
@@ -68,7 +77,7 @@ class Dropout(Policy):
         return linear(KUHN).probabilities(observation * (self.chance.random(observation.shape) > 0.1), action_mask)
 
 
-@pytest.mark.parametrize("policy", [Batchwise(), Batchwise(-1), Batchwise(-2), Dropout()])
+@pytest.mark.parametrize("policy", [Batchwise(), Batchwise(-1), Batchwise(-2), Alone(), Dropout()])
 def test_a_policy_whose_rows_depend_on_each_other_or_on_chance_is_refused(policy):
     with pytest.raises(ValueError, match=r"^probabilities of row \d+ changed when other rows changed. Each answer may "
                        "depend on its own row only, not on other rows or on chance. A network must be in evaluation "
@@ -95,6 +104,20 @@ class Fixed(Policy):
         return self.change(action_mask / action_mask.sum(axis=1, keepdims=True))
 
 
+class Bold(TabularPolicy):
+    """A solved table to which somebody added exploration."""
+
+    def probabilities(self, observation, action_mask):
+        return 0.9 * super().probabilities(observation, action_mask) + 0.1 * Uniform().probabilities(observation, action_mask)
+
+
+def table(kind=TabularPolicy, **named):
+    uniform = TabularPolicy.uniform("kuhn")
+    made = kind(KUHN, uniform.keys, uniform.probs)
+    vars(made).update(named)
+    return made
+
+
 OWN = (" has an act of its own, so it may play differently from its probabilities, which is what exploitability "
        "measures. Remove act, or use StepLimit or TimeLimit")
 
@@ -106,6 +129,10 @@ OWN = (" has an act of its own, so it may play differently from its probabilitie
      "memory are planned and not available yet. Leave it out and decide from the observation alone"),
     (lambda: TabularPolicy.from_policy(KUHN, Own()), "Own" + OWN),
     (lambda: TabularPolicy.from_policy(KUHN, Fixed(None, act=Own().act)), "Fixed" + OWN),
+    (lambda: TabularPolicy.from_policy(KUHN, Fixed(None, act=Uniform().act)), "Fixed" + OWN),
+    (lambda: exploitability(table(act=Uniform().act)), "TabularPolicy" + OWN),
+    (lambda: exploitability(table(Bold)), "Bold has probabilities of its own, so it does not play the rows it stores. "
+     "Make a table of what it plays with TabularPolicy.from_policy(spec, policy)"),
     (lambda: TabularPolicy.from_policy("kuhn", Uniform()), "spec is 'kuhn', but must be a GameSpec, such as env.spec "
      "or policy.spec"),
     (lambda: TabularPolicy.from_policy(KUHN, Fixed(lambda rows: rows[:1])), "probabilities has shape (1, 5), but must "

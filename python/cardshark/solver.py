@@ -180,16 +180,16 @@ class TabularPolicy(Policy):
 
         Each answer may depend on its own row only. To test that, it asks twice more, with half of
         the rows changed and the others in their places, and refuses a row that moves by more than
-        1e-6. This finds accidents, such as a layer that normalises over the batch; it proves nothing.
+        1e-6. Then it asks the last row alone, within 1e-3, because float32 rounds differently there.
+        This finds accidents, such as a layer that normalises over the batch; it proves nothing. A
+        policy that answers differently for another number of rows does not play as measured.
         """
         tree, kind = _tree(spec), type(policy).__name__
         if not isinstance(policy, Policy):
             raise ValueError(f"{kind} is not a cardshark.Policy, which exploitability needs. Derive it from Policy "
                              "and write probabilities")
         refuse_memory(policy)
-        if getattr(policy.act, "__func__", None) is not Policy.act:
-            raise ValueError(f"{kind} has an act of its own, so it may play differently from its probabilities, which "
-                             "is what exploitability measures. Remove act, or use StepLimit or TimeLimit")
+        _refuse_own_act(policy)
         observation = _situations(spec.game_id, tuple(spec.variant.items()))[1]
 
         def ask(rows):  # Copies in and out: the policy may write to its arrays, or answer in the same one each time.
@@ -198,12 +198,13 @@ class TabularPolicy(Policy):
             return probs
 
         every = np.arange(len(tree.keys))
-        probs = ask(every)
-        for half in (0, 1):
-            # Copies of one row, because the other rows in another order would leave their mean as it was.
-            rows = np.where(every % 2 == half, every, half)
-            moved = (np.abs(ask(rows) - probs) > 1e-6).any(axis=1) & (rows == every)
-            for i in np.flatnonzero(moved)[:1]:
+        probs, even = ask(every), every % 2 == 0
+        # Copies of one row, because the other rows in another order would leave their mean as it was. Then one row, as
+        # a lobby asks: there an honest network of float32 may move by up to 1e-4.
+        for rows, kept, limit in ((np.where(even, every, 0), even, 1e-6), (np.where(even, 1, every), ~even, 1e-6),
+                                  (every[-1:], slice(None), 1e-3)):
+            moved = (np.abs(ask(rows) - probs[rows]) > limit).any(axis=1)
+            for i in rows[kept][moved[kept]][:1]:
                 raise ValueError(f"probabilities of row {i} changed when other rows changed. Each answer may depend on "
                                  "its own row only, not on other rows or on chance. A network must be in evaluation "
                                  "mode")
@@ -465,9 +466,21 @@ def _iterations(iterations):
     return checked("iterations", number, 1, 2**64 - 1)
 
 
+def _refuse_own_act(policy):
+    if policy.act != Policy.act.__get__(policy):  # in its class, set on the object, or lent from another policy
+        raise ValueError(f"{type(policy).__name__} has an act of its own, so it may play differently from its "
+                         "probabilities, which is what exploitability measures. Remove act, or use StepLimit or TimeLimit")
+
+
 def _check(policy):
-    if not isinstance(policy, TabularPolicy):
-        kind = type(policy).__name__
+    """Refuse what is no table, and a table that does not play the rows it stores."""
+    kind = type(policy).__name__
+    if isinstance(policy, TabularPolicy):
+        _refuse_own_act(policy)
+        if policy.probabilities != TabularPolicy.probabilities.__get__(policy):
+            raise ValueError(f"{kind} has probabilities of its own, so it does not play the rows it stores. Make a table "
+                             "of what it plays with TabularPolicy.from_policy(spec, policy)")
+    else:
         way = ("Make one with TabularPolicy.from_policy(spec, policy)" if isinstance(policy, Policy) else
                "A mapping of keys to probabilities becomes one with TabularPolicy.from_mapping(spec, rows)")
         raise ValueError(f"policy is {'an' if kind[0] in 'aeiou' else 'a'} {kind}, but must be a TabularPolicy. {way}")
