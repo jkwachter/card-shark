@@ -143,6 +143,7 @@ ASKS.batch_fields = ("joint_action",)
     (object(), "object has no method observe, which a learner needs. It needs observe, update, policy, state_dict and "
      "load_state_dict"),
     (ASKS, 'Null asks for the batch_fields "joint_action", which are planned but not available yet. Leave it out'),
+    (Null("random"), "policy() returned a str, which has no method act. Return a cardshark.Policy or another agent"),
     (Null(Answers(None, stateful=True)), "Answers says stateful = True, but agents with memory are planned and not "
      "available yet. Leave it out and decide from the observation alone"),
     (Null(Answers(np.zeros(64, int))), "act returned an array, but must return two things: the actions and None"),
