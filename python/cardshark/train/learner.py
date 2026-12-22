@@ -13,7 +13,8 @@ class Learner(Protocol):
 
     A learner may also have `on_start(context)`. It is called once, before anything else, also in a
     resumed run, with a `TrainingContext`. The order is `on_start`, in a resumed run
-    `load_state_dict`, `policy`; then again and again `observe`, `update`, `policy`.
+    `load_state_dict`, `policy`; then again and again `observe`, `update`, `policy`. After each call of
+    `on_evaluate`, `policy` is asked once more, because the call may have changed the learner.
     """
 
     def observe(self, batch):
@@ -31,7 +32,8 @@ class Learner(Protocol):
 
         A dict with str or int keys. Its values are NumPy arrays and scalars of numbers or bools, int,
         float, bool, str, None, and lists, tuples and dicts of these. Put your random generator in it:
-        `rng.bit_generator.state`.
+        `rng.bit_generator.state`. If two entries are one array, they come back as two: make them one
+        again in `load_state_dict`. It is asked for only with a `checkpoint_dir`.
         """
 
     def load_state_dict(self, state):

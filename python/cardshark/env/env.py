@@ -141,6 +141,8 @@ class VecEnv(_Environment):
 
         If a game cannot be rebuilt, a `ValueError` says so. After any error, nothing has changed.
         """
+        if unfinished is None:  # it would deal new games
+            raise ValueError("there are no games to go on with")
         _, tables = self._start(self.seed, unfinished)
         columns = self._moving(tables.observe)
         self._tables = tables
