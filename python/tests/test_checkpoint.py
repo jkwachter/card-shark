@@ -377,6 +377,7 @@ class Tied(Full):
     def on_start(self, context):
         super().on_start(context)
         self.slots[2] = self.weights
+        self.slots[0] = np.asfortranarray(self.slots[0])
 
     def update(self):
         self.slots[2] += 0.01
@@ -389,6 +390,7 @@ def test_an_array_that_stands_twice_comes_back_as_one(tmp_path):
     train(Tied(), tmp_path / "run", looks=2).run()
     assert ends(Trainer.resume(tmp_path / "run", learner, stop=StepLimit(STEPS * 4)), learner) == later(end, 2)
     assert learner.weights is learner.slots[2] and learner.weights is not learner.slots[0]
+    assert not learner.slots[0].flags.c_contiguous  # still stored by columns, or sums could differ in their last bit
 
 
 class Tensor:

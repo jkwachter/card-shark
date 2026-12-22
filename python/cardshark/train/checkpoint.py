@@ -22,24 +22,27 @@ FILE = "checkpoint.npz"
 NEW = FILE + ".new"
 
 
-def pack(value, place, arrays):
+def pack(value, place, arrays, numbers=None):
     """`value` as JSON can hold it. Arrays and NumPy scalars go into `arrays`; what contains others says
     its kind, so that all comes back with its type. That is why a subclass is refused."""
+    if numbers is None:  # by `id`, which no other array can take over while `arrays` keeps its own alive
+        numbers = {id(array): i for i, array in enumerate(arrays)}
     kind = type(value)
     if value is None or kind in (bool, int, float, str):
         return value
     if (kind is np.ndarray or isinstance(value, np.generic)) and value.dtype.kind in "biufc":
-        number = next((i for i, array in enumerate(arrays) if array is value), len(arrays))
-        if number == len(arrays):  # an array that stands twice is stored once, and comes back as one
-            arrays.append(np.asarray(value))
-        return ["array" if kind is np.ndarray else "scalar", number]
+        array = np.asarray(value)  # an array stays the same object
+        if id(array) not in numbers:  # one that stands twice is stored once, and comes back as one
+            numbers[id(array)] = len(arrays)
+            arrays.append(array)
+        return ["array" if kind is np.ndarray else "scalar", numbers[id(array)]]
     if kind is dict:
         for key in value:
             if type(key) not in (str, int):
                 raise ValueError(f"{place} has the key {key!r}, but in a checkpoint a key must be text or a whole number")
-        return ["dict", [[key, pack(item, _at(place, key), arrays)] for key, item in value.items()]]
+        return ["dict", [[key, pack(item, _at(place, key), arrays, numbers)] for key, item in value.items()]]
     if kind in (list, tuple):
-        return [kind.__name__, [pack(item, _at(place, i), arrays) for i, item in enumerate(value)]]
+        return [kind.__name__, [pack(item, _at(place, i), arrays, numbers) for i, item in enumerate(value)]]
     what = f"an array of {value.dtype}" if kind is np.ndarray else a_or_an(value)
     raise ValueError(f"{place} is {what}, but a checkpoint holds only NumPy arrays, numbers, text, None, and lists, "
                      "tuples and dicts of them. Turn it into an array, and back in load_state_dict")
