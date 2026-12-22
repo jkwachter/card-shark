@@ -91,8 +91,9 @@ class Trainer:
     steps_per_env     How many steps each table plays before each update.
     updates_per_look  How many updates lie between two looks. For Kuhn, start with 256 tables, 16
                       steps and 25 updates.
-    seed              One number, as in `make`. The same seed and settings give the same run, if your
-                      learner repeats itself and no limit of time stops it.
+    seed              One number, as in `make`. The same seed and settings give the same run on the same
+                      machine and operating system, with the same NumPy and the same number of threads,
+                      if your learner repeats itself and no limit of time stops it.
     checkpoint_dir    None, or a new or empty folder where the run saves itself at each look, for
                       `Trainer.resume`. Only the newest state is kept. With the seed in it, it gives
                       away every hand of the run: it is for training only.
@@ -146,10 +147,10 @@ class Trainer:
         on_evaluate  Give the same one if it changes the learner. What it remembers itself is not saved.
                      It must change the learner given here, not the old one.
 
-        A resumed run ends bit for bit like an uninterrupted one on the same machine with the same NumPy
-        and the same number of threads, if the learner's update is deterministic and no `TimeLimit` stops
-        it. Deterministic means: all chance comes from generators in `state_dict`, and nothing depends on
-        the order of a set. The work since the last look is done again.
+        A resumed run ends bit for bit like an uninterrupted one on the same machine and operating system,
+        with the same NumPy and the same number of threads, if the learner's update is deterministic and
+        no `TimeLimit` stops it. Deterministic means: all chance comes from generators in `state_dict`,
+        and nothing depends on the order of a set. The work since the last look is done again.
 
         `run` replaces the checkpoint. Copy the folder before you try something.
         """
