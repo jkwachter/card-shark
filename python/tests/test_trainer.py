@@ -163,6 +163,14 @@ def test_a_figure_is_made_from_the_policy_as_it_is_at_the_look(monkeypatch):
     assert [look.figures["exploitability"].value for look in looks] == [pytest.approx(11 / 24)] * 3
 
 
+def test_the_tables_play_the_policy_that_the_last_update_left(monkeypatch):
+    played, act = [], LinearPolicy.act
+    monkeypatch.setattr(LinearPolicy, "act", lambda self, *given, **named: (
+        played.append(self.weights[0, 0]) or act(self, *given, **named)))
+    Script().train().run()
+    assert played == [updates for updates in range(4) for _step in range(4)]
+
+
 def test_the_seed_of_an_interrupted_run_repeats_it_from_the_start():
     script, again = Script(fails=("show", KeyboardInterrupt())), Script()
     trainer = script.train(seed=None)
