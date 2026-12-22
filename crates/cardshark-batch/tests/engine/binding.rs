@@ -155,6 +155,7 @@ fn python_gets_what_the_engine_writes() {
             origin,
             first_env: 3,
             first_game: 5,
+            unfinished: None,
             units_per_point,
         };
         let binding = visit_game(&variant, set_up).ok().unwrap();

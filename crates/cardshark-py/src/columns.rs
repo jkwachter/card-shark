@@ -103,6 +103,9 @@ pub struct Facts {
     pub actions: Vec<String>,
 }
 
+/// The number of a game that is not over, and the actions taken in it so far.
+pub type Unfinished = (u64, Vec<i64>);
+
 /// Tables at which some game is played. Every step is written into `memory`, which
 /// has one piece for each of the [`columns`](Facts::columns), in their order.
 /// Whatever the pieces held before is gone afterwards.
@@ -118,6 +121,8 @@ pub trait AnyTables: Send {
     fn info_state_key(&mut self) -> Result<Vec<Vec<u8>>, BatchError>;
     /// For each row, what the deciding seat may do now.
     fn legal_actions(&self) -> Result<Vec<Vec<LegalAction>>, BatchError>;
+    /// For each row, what [`SetUp`] needs to go on with its game.
+    fn unfinished(&self) -> Result<Vec<Unfinished>, BatchError>;
 }
 
 struct Tables<G: Game, E> {
@@ -203,6 +208,12 @@ impl<G: Game, E: Encoder<G>> AnyTables for Tables<G, E> {
         let tables = 0..self.games.len();
         tables.map(|at| self.batch.legal_actions(at)).collect()
     }
+
+    fn unfinished(&self) -> Result<Vec<Unfinished>, BatchError> {
+        let tables = 0..self.games.len();
+        let table = |at| Ok((self.batch.number(at).game, self.batch.unfinished(at)?));
+        tables.map(table).collect()
+    }
 }
 
 fn whole(number: impl TryInto<i64>) -> i64 {
@@ -247,6 +258,8 @@ pub struct SetUp {
     /// The number of the first table, if all have the same seed.
     pub first_env: u32,
     pub first_game: u64,
+    /// The game that each table goes on with, instead of `first_game`.
+    pub unfinished: Option<Vec<Unfinished>>,
     pub units_per_point: u32,
 }
 
@@ -267,16 +280,21 @@ impl GameVisitor for SetUp {
         if !system_gives(needed) {
             return Err(SetUpError::Memory(needed));
         }
+        let unfinished = self.unfinished.as_deref();
         let counter = |table: u32| {
             let (seed, env) = match self.seeds.as_slice() {
                 [seed] => (*seed, self.first_env + table),
                 seeds => (seeds[table as usize], 0),
             };
-            GameCounter::resume(RootKey::from_seed(seed), self.origin, env, self.first_game)
+            let game = unfinished.map_or(self.first_game, |games| games[table as usize].0);
+            GameCounter::resume(RootKey::from_seed(seed), self.origin, env, game)
         };
         let counters: Vec<_> = (0..self.tables).map(counter).collect();
         let rows = counters.len();
-        let batch = Batch::new(game, encoder, counters, &[]).map_err(SetUpError::Batch)?;
+        let mut batch = Batch::new(game, encoder, counters, &[]).map_err(SetUpError::Batch)?;
+        for (at, (_, actions)) in unfinished.into_iter().flatten().enumerate() {
+            batch.replay(at, actions).map_err(SetUpError::Batch)?;
+        }
         Ok(Box::new(Tables {
             games: (0..rows).map(|row| whole(batch.number(row).game)).collect(),
             batch,
