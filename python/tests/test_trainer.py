@@ -162,6 +162,20 @@ def test_a_figure_is_made_from_the_policy_as_it_is_at_the_look(monkeypatch):
     assert [look.figures["exploitability"].value for look in looks] == [pytest.approx(11 / 24)] * 3
 
 
+def test_the_seed_of_an_interrupted_run_repeats_it_from_the_start():
+    script, again = Script(fails=("show", KeyboardInterrupt())), Script()
+    trainer = script.train(seed=None)
+    seed = trainer.seed
+    with pytest.raises(KeyboardInterrupt):
+        trainer.run()
+    result = again.train(seed=trainer.seed).run()
+    assert result.looks[:2] == trainer.looks and result.seed == trainer.seed == seed
+    for one, other in zip(script.batches, again.batches[:2], strict=True):
+        assert np.array_equal(one.observation, other.observation) and np.array_equal(one.action, other.action)
+    with pytest.raises(AttributeError):
+        trainer.seed = 1
+
+
 def test_looks_are_equal_if_all_but_their_seconds_is_equal():
     figure = exploitability(solve("kuhn", "cfr+", iterations=10).average_policy)
     look = Look(6, 150, 614_400, 20.04, {"exploitability": figure}, {"loss": np.nan})

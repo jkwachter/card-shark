@@ -91,7 +91,9 @@ class Trainer:
     A Trainer runs once, also if the run is interrupted, for example by Ctrl-C. `looks` then still holds
     the looks so far, and your learner stays as it was at that moment, perhaps in the middle of an
     update. Take `learner.policy()` before you give the learner to a new Trainer: that calls `on_start`,
-    where most learners begin afresh.
+    where most learners begin afresh. With the same settings, a fresh learner and `seed=trainer.seed`, a
+    new Trainer repeats the run from the start, under the conditions named at `seed`; it does not go on
+    with it.
     """
 
     def __init__(self, learner, game_id, variant=None, *, stop, num_envs, steps_per_env, updates_per_look, seed=None,
@@ -124,6 +126,11 @@ class Trainer:
         """All looks so far, also during a run and after an interrupted one."""
         return self._looks
 
+    @property
+    def seed(self) -> int:
+        """The seed in use, also if the system chose it."""
+        return self._collector.env.seed
+
     def run(self) -> TrainingResult:
         """Train until the stopping rule is met."""
         if self._ran:
@@ -133,7 +140,7 @@ class Trainer:
         while not (met := self._look(metrics)):
             for _ in range(self._updates_per_look):
                 metrics = self._collector.update()
-        return TrainingResult(self._collector.agent, met, self._looks, self._collector.env.seed)
+        return TrainingResult(self._collector.agent, met, self._looks, self.seed)
 
     def _look(self, metrics) -> tuple:
         """Measure, read the clock once, judge, then tell the user. Gives the rules that are met."""
