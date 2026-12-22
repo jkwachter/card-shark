@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 sys.dont_write_bytecode = True
 from container import pinned_rust  # noqa: E402
+from python_tests import BUSY  # noqa: E402
 
 # Overflow checks do not see a cast that cuts a number short, so Clippy refuses it.
 CASTS = ["cast_possible_truncation", "cast_sign_loss", "cast_possible_wrap"]
@@ -142,7 +143,7 @@ def broken_limit(output: str, limits: dict[str, float]) -> str | None:
             return f"no test of {crate} ran. It moved: change SECONDS or PATHS in ci/check.py."
         if seconds > limit:
             return (f"the tests of {crate} ran {seconds:.1f} s; the check allows {limit:.0f} s. "
-                    'Mark long ones #[ignore = "why"]; python ci/check.py --close runs them.')
+                    f'Mark long ones #[ignore = "why"]; python ci/check.py --close runs them. {BUSY}')
     return None
 
 
@@ -253,6 +254,9 @@ def at_once(containers: list[list[str]], here) -> int:
 
 
 def main() -> int:
+    # Into a file or a pipe, Python on Windows writes cp1252, and stops at the first character that it lacks:
+    # the bars of pip, for example. Then nobody learns what failed.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--native", action="store_true", help="on this computer")

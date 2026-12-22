@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 import check  # noqa: E402
+import container  # noqa: E402
 from python_tests import too_slow  # noqa: E402
 
 
@@ -40,6 +41,7 @@ class Limits(unittest.TestCase):
     def test_a_slow_crate_is_named_and_no_other(self):
         self.assertIsNone(check.broken_limit(BOTH, LIMITS))
         self.assertIn("cardshark-core ran 2.5 s; the check allows 2 s", check.broken_limit(BOTH + program("cardshark-core", 1.25, "cards"), LIMITS))
+        self.assertIn("run the check once more while nothing else builds", check.broken_limit(BOTH + program("cardshark-core", 1.25, "cards"), LIMITS))
         self.assertIn("cardshark-games ran 7.0 s", check.broken_limit(BOTH.replace("5.00s", "7.00s"), LIMITS))
 
     def test_a_program_that_escapes_the_limits_fails(self):
@@ -77,6 +79,23 @@ class Limits(unittest.TestCase):
         self.assertEqual(too_slow(output, 2.0), ["python/tests/a.py::slow 3.05 s"])
 
 
+class Image(unittest.TestCase):
+    def test_only_a_missing_image_is_built(self):
+        for code, error, wanted in ((0, "", ["image", "run"]), (1, "Error response from daemon: No such image: cardshark-build:1", ["image", "version", "build", "run"]),
+                                    (1, "context deadline exceeded", ["image", "version"])):
+            asked = []
+
+            def answer(words, **_):
+                asked.append(words[1])
+                return subprocess.CompletedProcess(words, code if words[1] == "image" else 0, "", error)
+
+            with (unittest.mock.patch.object(container.subprocess, "run", answer), unittest.mock.patch.object(container.shutil, "which", lambda _: "docker"),
+                  contextlib.redirect_stderr(io.StringIO()) as told):
+                result = container.run(["true"], [])
+            self.assertEqual((asked, result), (wanted, 0 if "run" in wanted else 1))
+            self.assertEqual("deadline" in told.getvalue(), "run" not in wanted)
+
+
 class AtOnce(unittest.TestCase):
     def test_both_halves_run_together_and_print_in_order(self):
         away = [sys.executable, "-c", "import time; time.sleep(1); print('container'); raise SystemExit(1)"]
@@ -92,6 +111,15 @@ class AtOnce(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(check.at_once([[sys.executable, "-c", "print('PASSED')"]], lambda: print("PASSED here") or 1), 1)
         self.assertTrue(out.getvalue().endswith("PASSED here\n\nFAILED in this computer; the lines above say where.\n"), out.getvalue())
+
+    def test_a_failure_keeps_its_text_in_a_pipe_of_windows(self):
+        code = ("import sys; sys.path.insert(0, 'ci'); import check; real = check.at_once; sys.argv = ['check.py', '--both']; "
+                "fails = [sys.executable, '-c', 'import sys; sys.stdout.buffer.write((chr(0x2501) * 40).encode()); sys.exit(1)']; "
+                "check.at_once = lambda halves, here: real([fails], lambda: 0); sys.exit(check.main())")
+        environment = {name: value for name, value in os.environ.items() if name != "PYTHONUTF8"} | {"PYTHONIOENCODING": "cp1252"}
+        done = subprocess.run([sys.executable, "-c", code], cwd=check.ROOT, env=environment, capture_output=True)
+        self.assertTrue(done.stdout.decode().replace("\r", "").endswith("\u2501" * 40 + "\nFAILED in the container; the lines above say where.\n"), done)
+        self.assertEqual(done.returncode, 1)
 
     def test_the_container_half_runs_its_commands_in_turn(self):
         say = [[sys.executable, "-c", f"print('{word}')"] for word in ("first", "second")]
