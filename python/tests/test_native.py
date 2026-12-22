@@ -224,8 +224,9 @@ GOOD = {"format": 1, "game": [4, 0], "actions": [[1, 3], []]}
 ])
 def test_unfinished_games_that_do_not_fit_are_refused(saved, text):
     assert Tables("leduc", {}, 2, [7], "training", 0, 0, unfinished=GOOD).unfinished() == GOOD
-    with pytest.raises(ValueError, match=text):
+    with pytest.raises(ValueError, match=text) as error:
         Tables("leduc", {}, 2, [7], "training", 0, 0, unfinished=saved)
+    assert "[1, 3]" not in str(error.value)  # with the seed, the actions give away every hand
 
 
 def test_what_cannot_be_set_up_is_refused():
