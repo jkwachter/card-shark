@@ -1,5 +1,6 @@
 """The loop of a training run: play, learn, look, stop."""
 
+import platform
 import time
 import warnings
 from collections.abc import Mapping
@@ -23,7 +24,7 @@ FIGURES = {"exploitability": lambda spec, policy: exploitability(TabularPolicy.f
 # What a checkpoint holds, beside the learner's state and the unfinished games.
 RUN = "spec settings looks segments tables"
 SETTINGS = "game_id variant num_envs steps_per_env updates_per_look seed"
-SEGMENT = "first_look stop stopped_by cardshark numpy processor learner"
+SEGMENT = "first_look stop stopped_by cardshark numpy system processor learner"
 
 
 @dataclass(frozen=True, eq=False)
@@ -128,7 +129,8 @@ class Trainer:
         self._looks, self._ran = (), False
         # Where the run began or went on, under which rule and with what.
         self._segments = [{"first_look": 0, "stop": stop.to_dict(), "stopped_by": [], "cardshark": _native.__version__,
-                           "numpy": np.__version__, "processor": processor(), "learner": type(learner).__qualname__}]
+                           "numpy": np.__version__, "system": platform.system(), "processor": processor(),
+                           "learner": type(learner).__qualname__}]
         self._folder = None if checkpoint_dir is None else Folder(checkpoint_dir)
         if self._folder:
             self._folder.claim()
@@ -263,8 +265,8 @@ def _parse(content, arrays):
 
 def _warn(before, now):
     """Say what may make this run end otherwise: parts of it ran with something else."""
-    for name, called in (("cardshark", "cardshark "), ("numpy", "NumPy "), ("processor", "the processor "),
-                         ("learner", "the learner ")):
+    for name, called in (("cardshark", "cardshark "), ("numpy", "NumPy "), ("system", ""),
+                         ("processor", "the processor "), ("learner", "the learner ")):
         if others := [other for other in dict.fromkeys(part[name] for part in before) if other != now[name]]:
             text = f"parts of this run used {called}{' and '.join(others)} and it goes on with {now[name]}"
             text += (". If that is another method, start a new run" if name == "learner" else

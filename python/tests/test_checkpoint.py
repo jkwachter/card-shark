@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import pickle
+import platform
 import shutil
 from pathlib import Path
 
@@ -171,7 +172,7 @@ def test_a_checkpoint_without_any_one_of_its_fields_is_damaged(paused):
     fields = [(name,) for name in content] + [("run", name) for name in run]
     fields += [("run", "settings", name) for name in run["settings"]] + [("run", "segments", 0, name) for name in run["segments"][0]]
     fields += [("run", "looks", -1, name) for name in run["looks"][-1] if name != "games"]  # None anyway
-    assert len(fields) == 5 + 5 + 6 + 7 + 6
+    assert len(fields) == 5 + 5 + 6 + 8 + 6
     for field in fields:
         change(folder, without(*field), parts)
         with pytest.raises(ValueError, match="is damaged, so the run cannot go on from it"):
@@ -458,7 +459,7 @@ def test_a_run_that_goes_on_with_something_else_says_so(paused):
 
     def put(content):
         first = content["run"]["segments"][0]
-        content["run"]["segments"] = [first | {"numpy": "1.0", "learner": "Reinforce"}, first | {"numpy": "1.1"}, first]
+        content["run"]["segments"] = [first | {"numpy": "1.0", "system": "Plan 9", "learner": "Reinforce"}, first | {"numpy": "1.1"}, first]
 
     change(folder, put)
     learner = Full()
@@ -466,7 +467,8 @@ def test_a_run_that_goes_on_with_something_else_says_so(paused):
         resumed = Trainer.resume(folder, learner)
     assert [str(one.message) for one in told] == [
         f"parts of this run used NumPy 1.0 and 1.1 and it goes on with {np.__version__}, so it may not end bit for bit like an "
-        "uninterrupted one", "parts of this run used the learner Reinforce and it goes on with Full. If that is another method, "
+        "uninterrupted one", f"parts of this run used Plan 9 and it goes on with {platform.system()}, so it may not end bit for "
+        "bit like an uninterrupted one", "parts of this run used the learner Reinforce and it goes on with Full. If that is another method, "
         "start a new run"]
     assert told[0].filename == __file__ and ends(resumed, learner) == later(whole, 2)
 
