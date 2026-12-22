@@ -12,40 +12,20 @@
 //! average would not be weighted by a seat's own reach there. See NOTICE.
 //!
 //! # Random numbers
-//! For the [contract](cardshark_core::rng), a *game* of the origin
-//! [`Origin::Solver`] is one iteration, counted from 0, in environment 0, and its
-//! *shuffle* s is the traversal of seat s. Chance draws as the dealer. The other
-//! seat draws as an agent, one number below 2^53 for each decision; the decisions
-//! of all branches of the traversal are counted together. So a run depends on
-//! nothing but the tree, the seed and the number of iterations.
-
-use std::fmt;
+//! For the [contract](cardshark_core::rng), a *game* of [`Origin::Solver`] is one
+//! iteration, from 0, in environment 0; its *shuffle* s is the traversal of seat s.
+//! Chance draws as the dealer. The other seat draws as an agent, one number below
+//! 2^53 a decision, and counts the decisions of all branches together.
 
 use cardshark_core::game::Seat;
 use cardshark_core::rng::{GameAddress, Origin, RootKey, ShuffleDraws, ShuffleKey};
-use cardshark_core::tree::{InfoStateIndex, NodeId, NodeKind, TreeHandle};
+use cardshark_core::tree::{NodeId, NodeKind, TreeHandle};
 
-use crate::cfr::normalise;
+use crate::cfr::{average, match_regrets};
 use crate::policy::{Algorithm, TabularPolicy};
 
 /// How many numbers a decision can draw: as many as an f64 keeps apart below 1.
 const NUMBERS: u64 = 1 << 53;
-
-/// The solver was asked for a game that does not have two seats.
-#[derive(Clone, Debug, PartialEq)]
-pub struct NotTwoSeats {
-    seats: usize,
-    game: &'static str,
-}
-
-impl fmt::Display for NotTwoSeats {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let NotTwoSeats { seats, game } = self;
-        write!(f, "es-mccfr solves games with two seats, but {game} has {seats}: its average policy would be wrong. Use cfr+, dcfr or pcfr+")
-    }
-}
-
-impl std::error::Error for NotTwoSeats {}
 
 /// External-sampling MCCFR, one iteration at a time.
 pub struct Solver<'t> {
@@ -61,15 +41,16 @@ pub struct Solver<'t> {
 }
 
 impl<'t> Solver<'t> {
-    pub fn new(tree: &'t TreeHandle, seed: u64) -> Result<Solver<'t>, NotTwoSeats> {
-        if tree.seats() != 2 {
-            return Err(NotTwoSeats {
-                seats: tree.seats(),
-                game: tree.variant().game(),
-            });
-        }
+    /// Panics if the game does not have two seats.
+    pub fn new(tree: &'t TreeHandle, seed: u64) -> Solver<'t> {
+        assert!(
+            tree.seats() == 2,
+            "es-mccfr runs with two seats only, but {} has {}",
+            tree.variant().game(),
+            tree.seats()
+        );
         let current = TabularPolicy::uniform(tree).probs().to_vec();
-        Ok(Solver {
+        Solver {
             tree,
             seed,
             done: 0,
@@ -79,7 +60,7 @@ impl<'t> Solver<'t> {
             sum: vec![0.0; current.len()],
             current,
             values: Vec::new(),
-        })
+        }
     }
 
     /// The iterations run so far.
@@ -105,13 +86,7 @@ impl<'t> Solver<'t> {
 
     /// The average policy, uniform where a seat has never decided.
     pub fn average_policy(&self) -> TabularPolicy {
-        let mut probs = self.sum.clone();
-        for (index, row) in (0..).zip(probs.chunks_mut(self.width)) {
-            normalise(row, self.tree.info_state_actions(index));
-        }
-        TabularPolicy::new(self.tree, probs)
-            .expect("normalised rows are distributions over the legal actions")
-            .made_by(Algorithm::EsMccfr, self.done, Some(self.seed))
+        average(self.tree, &self.sum).made_by(Algorithm::EsMccfr, self.done, Some(self.seed))
     }
 
     /// The sampled value of `node` for the traversing seat, in chips.
@@ -121,9 +96,7 @@ impl<'t> Solver<'t> {
         let actor = match tree.kind(node) {
             NodeKind::Terminal => return tree.returns(node)[seat.index()] as f64 * self.scale,
             NodeKind::Chance => {
-                let total = u32::try_from(tree.total_weight(node)).expect("weights fit the draw");
-                let weights = tree.weights(node).iter().map(|&w| f64::from(w));
-                let next = place(f64::from(numbers.chance(total)), weights);
+                let next = numbers.chance(tree.weights(node));
                 return self.walk(children[next], seat, numbers);
             }
             NodeKind::Decision(actor) => actor,
@@ -151,26 +124,18 @@ impl<'t> Solver<'t> {
         for (slot, v) in slots.zip(self.values.drain(start..)) {
             self.regret[slot] += v - value;
         }
-        self.match_regrets(index);
+        let row = base..base + self.width;
+        let legal = tree.info_state_actions(index);
+        match_regrets(&self.regret[row.clone()], &mut self.current[row], legal);
         value
-    }
-
-    /// The current strategy of one information state: its positive regrets,
-    /// normalised, or uniform if there are none.
-    fn match_regrets(&mut self, index: InfoStateIndex) {
-        let row = index as usize * self.width..(index as usize + 1) * self.width;
-        for slot in row.clone() {
-            self.current[slot] = self.regret[slot].max(0.0);
-        }
-        normalise(&mut self.current[row], self.tree.info_state_actions(index));
     }
 }
 
 /// Where one traversal gets its random numbers; the tests put in every number
 /// there is.
 trait Numbers {
-    /// A uniform number below `total`, for an event of chance.
-    fn chance(&mut self, total: u32) -> u32;
+    /// The outcome of an event of chance with these weights.
+    fn chance(&mut self, weights: &[u32]) -> usize;
     /// A uniform number below [`NUMBERS`], for a decision of `seat`.
     fn decision(&mut self, seat: Seat) -> u64;
 }
@@ -182,12 +147,13 @@ struct Drawn {
 }
 
 impl Numbers for Drawn {
-    fn chance(&mut self, total: u32) -> u32 {
-        self.chance.below(total)
+    fn chance(&mut self, weights: &[u32]) -> usize {
+        self.chance.choose(weights.iter().copied())
     }
 
     fn decision(&mut self, seat: Seat) -> u64 {
-        let mut draws = self.key.agent(seat.index() as u32, self.decided);
+        let seat = u32::try_from(seat.index()).expect("there are two seats");
+        let mut draws = self.key.agent(seat, self.decided);
         self.decided += 1;
         draws.below(NUMBERS)
     }

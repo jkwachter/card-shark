@@ -81,6 +81,13 @@ pub fn tree(game: &str) -> TreeHandle {
     TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000_000).unwrap()
 }
 
+/// Kuhn with [`Weighted`]'s unequal chance weights.
+pub fn weighted() -> TreeHandle {
+    let variant = kuhn().default_variant();
+    let game = Weighted(SmallPoker::new(&variant));
+    TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000_000).unwrap()
+}
+
 /// Our action numbers (fold 0, check 1, call 2, bet 3, raise 4) as 9a's
 /// letters (conventions, D1).
 pub fn letters(game: &str) -> [char; 5] {

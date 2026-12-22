@@ -6,11 +6,9 @@
 #[path = "../../tests/common/mod.rs"]
 mod common;
 
-use cardshark_games::small_poker::{kuhn, metadata, SmallPoker};
-
 use super::*;
 use crate::best_response::exploitability;
-use common::{tree, Weighted};
+use common::{tree, weighted};
 
 /// Puts in every number, one path after the other: for chance each number
 /// below the total, for a decision both ends of every interval between two
@@ -48,9 +46,16 @@ impl Script {
 }
 
 impl Numbers for Script {
-    fn chance(&mut self, total: u32) -> u32 {
-        let each = |number| (u64::from(number), 1.0 / f64::from(total));
-        self.take(&(0..total).map(each).collect::<Vec<_>>()) as u32
+    /// Every number below the total stands for the outcome that the contract
+    /// (section 4) gives it: each outcome owns as many as its weight. The weights
+    /// are those that the solver passes in, so wrong or ignored ones show against
+    /// the full walk on the tree with unequal weights.
+    fn chance(&mut self, weights: &[u32]) -> usize {
+        let each = 1.0 / f64::from(weights.iter().sum::<u32>());
+        let numbers = (0..)
+            .zip(weights)
+            .flat_map(|(i, &w)| (0..w).map(move |_| (i, each)));
+        usize::try_from(self.take(&numbers.collect::<Vec<_>>())).unwrap()
     }
 
     fn decision(&mut self, _: Seat) -> u64 {
@@ -110,11 +115,13 @@ fn full(
 /// Starts from regrets of 0 and from uneven ones, some negative, with averages
 /// that hold something already, on Kuhn with equal and unequal chance weights.
 #[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a cut is a whole number from 0 to 2^53"
+)]
 fn all_random_numbers_together_give_the_full_walk() {
-    let variant = kuhn().default_variant();
-    let game = Weighted(SmallPoker::new(&variant));
-    let weighted =
-        TreeHandle::build(&game, variant.clone(), metadata(&variant), &[], 1_000).unwrap();
+    let weighted = weighted();
     assert!(weighted.weights(0).windows(2).any(|w| w[0] != w[1]));
     let uneven = [
         [3.0, 0.0],
@@ -130,11 +137,12 @@ fn all_random_numbers_together_give_the_full_walk() {
         (tree("kuhn"), Some(uneven)),
         (weighted, Some(uneven)),
     ] {
-        let mut solver = Solver::new(&t, 0).unwrap();
+        let mut solver = Solver::new(&t, 0);
+        let width = solver.width;
         let (mut policy, mut cuts) = (solver.current.clone(), vec![0, NUMBERS / 2, NUMBERS]);
         for (index, row) in (0..)
             .take(t.info_state_count())
-            .zip(start.iter().flatten().cycle())
+            .zip(start.unwrap_or([[0.0; 2]; 7]).iter().cycle())
         {
             let slots = [0, 1]
                 .map(|k| index as usize * solver.width + t.info_state_actions(index)[k].index());
@@ -146,7 +154,11 @@ fn all_random_numbers_together_give_the_full_walk() {
             (policy[slots[0]], policy[slots[1]]) = (first, 1.0 - first);
             cuts.push((first * NUMBERS as f64).ceil() as u64);
             (solver.regret[slots[0]], solver.regret[slots[1]]) = (row[0], row[1]);
-            solver.match_regrets(index);
+            let (row, legal) = (
+                width * index as usize..width * (index as usize + 1),
+                t.info_state_actions(index),
+            );
+            match_regrets(&solver.regret[row.clone()], &mut solver.current[row], legal);
         }
         cuts.sort_unstable();
         cuts.dedup();
@@ -198,7 +210,7 @@ fn all_random_numbers_together_give_the_full_walk() {
 fn medians(checkpoints: &[u64]) -> Vec<f64> {
     let t = tree("kuhn");
     let run = |seed| {
-        let mut solver = Solver::new(&t, seed).unwrap();
+        let mut solver = Solver::new(&t, seed);
         let mut at = |&end: &u64| {
             (solver.done()..end).for_each(|_| solver.iterate());
             exploitability(&t, &solver.average_policy()).unwrap().value
@@ -233,7 +245,7 @@ fn the_median_goes_on_falling_on_kuhn() {
 /// FNV-1a over the bits of all probabilities.
 fn digest(game: &str, seed: u64, iterations: u64) -> u64 {
     let t = tree(game);
-    let mut solver = Solver::new(&t, seed).unwrap();
+    let mut solver = Solver::new(&t, seed);
     (0..iterations).for_each(|_| solver.iterate());
     let policy = solver.average_policy();
     assert_eq!(
@@ -252,14 +264,13 @@ fn digest(game: &str, seed: u64, iterations: u64) -> u64 {
 /// The pins hold on every system: Windows and the container run this test.
 #[test]
 fn a_seed_fixes_every_bit() {
-    assert_eq!(digest("kuhn", 7, 1_000), 0);
-    assert_eq!(digest("leduc", 7, 1_000), 0);
-    assert_eq!(digest("kuhn", 7, 1_000), digest("kuhn", 7, 1_000));
+    assert_eq!(digest("kuhn", 7, 1_000), 12_356_695_907_009_974_063);
+    assert_eq!(digest("leduc", 7, 1_000), 18_193_533_611_333_677_896);
     assert_ne!(digest("kuhn", 7, 1_000), digest("kuhn", 8, 1_000));
 }
 
 #[test]
+#[should_panic(expected = "two seats only, but kuhn has 3")]
 fn three_seats_are_refused() {
-    let error = Solver::new(&tree("kuhn3"), 0).err().unwrap();
-    assert!(error.to_string().contains("kuhn has 3"), "{error}");
+    Solver::new(&tree("kuhn3"), 0);
 }
