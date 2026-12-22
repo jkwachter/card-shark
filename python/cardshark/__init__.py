@@ -10,8 +10,9 @@ from cardshark.errors import BuffersExhausted, IllegalActionError, StaleStepErro
 from cardshark.solver import (BestResponse, Evaluation, Situation, Solution, TabularPolicy, best_response,
                               exploitability, nash_conv, solve)
 from cardshark.train.learner import Batch, Learner, TrainingContext
+from cardshark.train.trainer import Look, Trainer, TrainingResult
 
 __all__ = ["Agent", "Batch", "BestResponse", "BuffersExhausted", "Env", "Evaluation", "GameSpec", "IllegalActionError",
-           "Learner", "LinearPolicy", "Policy", "Situation", "Solution", "StaleStepError", "Step", "TabularPolicy",
-           "TrainingContext", "VecEnv", "VecStep", "__version__", "best_response", "exploitability", "make", "make_vec",
-           "nash_conv", "solve"]
+           "Learner", "LinearPolicy", "Look", "Policy", "Situation", "Solution", "StaleStepError", "Step",
+           "TabularPolicy", "Trainer", "TrainingContext", "TrainingResult", "VecEnv", "VecStep", "__version__",
+           "best_response", "exploitability", "make", "make_vec", "nash_conv", "solve"]
