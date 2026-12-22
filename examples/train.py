@@ -53,7 +53,7 @@ class Reinforce:
         vars(self).update(state)
 
 
-def learn(limit, updates_per_look, minutes=10):
+def learn(limit, updates_per_look, minutes):
     enough = ExploitabilityAtMost(limit)
     rule = enough | TimeLimit(minutes=minutes)
     print("\nA learner written in this script (class Reinforce) plays Kuhn poker against itself.\n"
@@ -108,11 +108,11 @@ def sample(iterations):
     print("  All probabilities of the two policies are", "equal, bit for bit." if same else "NOT equal.")
 
 
-def main(limit=0.05, updates_per_look=25, iterations=100_000):
+def main(limit=0.05, updates_per_look=25, iterations=100_000, minutes=10):
     print(f"cardshark {cardshark.__version__}: training.\n"
           "Exploitability is what an opponent who knows the policy and plays best against it wins per\n"
           "game, in chips, averaged over both seats. Lower is better; 0 is an equilibrium.")
-    learn(limit, updates_per_look)
+    learn(limit, updates_per_look, minutes)
     interrupt(updates_per_look)
     sample(iterations)
 

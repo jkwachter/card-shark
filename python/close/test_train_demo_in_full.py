@@ -12,4 +12,4 @@ def test_the_demonstration_with_its_real_sizes(capsys):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.load().main()
-    module.check(capsys.readouterr().out, 0.05)
+    module.check(capsys.readouterr().out, 0.05, 600)

@@ -10,7 +10,7 @@ import pytest
 from cardshark import LinearPolicy, StepLimit, Trainer, solve
 
 SCRIPT = Path(__file__).resolve().parents[2] / "examples/train.py"
-SHORT = {"limit": 0.3, "updates_per_look": 3, "iterations": 1_000}
+SHORT = {"limit": 0.3, "updates_per_look": 3, "iterations": 1_000, "minutes": 0.1}  # a learner that fails ends too
 
 
 def load():
@@ -25,10 +25,10 @@ def demo():
     return load()
 
 
-def check(shown, limit):
+def check(shown, limit, seconds):
     """The run starts at 11/24, stops by itself at the first look within the limit, and sampling repeats itself."""
     rule = f"exploitability at most {limit}"
-    assert f"  {rule} or 600 s\n" in shown and f"  stopped by: {rule}\n" in shown
+    assert f"  {rule} or {seconds} s\n" in shown and f"  stopped by: {rule}\n" in shown
     assert "This look met the limit." in shown and "The time ran out" not in shown
     first, *between, last = [float(value) for value in re.findall(r"look \d+: .* exploitability (\S+) chips", shown)]
     assert first == pytest.approx(11 / 24, abs=1e-6) and last <= limit < min([first, *between])
@@ -40,7 +40,7 @@ def check(shown, limit):
 
 def test_the_demonstration_prints_what_is_promised(demo, capsys):
     demo.main(**SHORT)
-    check(capsys.readouterr().out, SHORT["limit"])
+    check(capsys.readouterr().out, SHORT["limit"], 6)
 
 
 def test_a_run_that_only_the_time_stopped_does_not_claim_the_limit(demo, capsys):
